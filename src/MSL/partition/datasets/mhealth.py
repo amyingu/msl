@@ -4,29 +4,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-
-def _validate_subject_splits(train_subjects, test_subjects, dataset_name):
-    splits = {
-        "train": {int(v) for v in train_subjects},
-        "test": {int(v) for v in test_subjects},
-    }
-    for split_name, subjects in splits.items():
-        if not subjects:
-            raise ValueError(f"{dataset_name} {split_name}_subjects must not be empty.")
-    overlap = sorted(splits["train"] & splits["test"])
-    if overlap:
-        raise ValueError(
-            f"{dataset_name} subject splits must be disjoint, train/test overlap={overlap}."
-        )
-    return splits
-
-
-def _fold_number(split_protocol: str) -> int:
-    import re
-    match = re.search(r"fold(\d+)", str(split_protocol or ""))
-    if not match:
-        raise ValueError(f"split_protocol must contain fold<N>: {split_protocol!r}")
-    return int(match.group(1))
+from MSL.partition.split_validation import (
+    fold_number_from_protocol,
+    resolve_project_path,
+    validate_disjoint_groups,
+)
 
 
 MHEALTH_SENSOR_TYPE_MODALITIES = {
@@ -49,13 +31,6 @@ MHEALTH_FOLD_SUBJECTS = {
 def _mhealth_resolve_modalities(_dataset_cfg=None):
     # 固定按传感器类型划分模态（acc / gyro / mag / ecg）。
     return MHEALTH_SENSOR_TYPE_MODALITIES
-
-
-def _mhealth_resolve_project_path(project_root: Path, value: str) -> Path:
-    path = Path(value)
-    if not path.is_absolute():
-        path = project_root / path
-    return path.resolve()
 
 
 def _mhealth_subject_path(root: Path, subject_id: int) -> Path:
@@ -179,10 +154,10 @@ def _mhealth_input_shapes(modalities):
 
 def load_mhealth_dataset(cfg, project_root: Path):
     dataset_cfg = cfg.get("dataset", {})
-    root = _mhealth_resolve_project_path(project_root, dataset_cfg.get("root", "./local/datasets/MHEALTH"))
-    fold = _fold_number(dataset_cfg.get("split_protocol", ""))
+    root = resolve_project_path(project_root, dataset_cfg.get("root", "./local/datasets/MHEALTH"))
+    fold = fold_number_from_protocol(dataset_cfg.get("split_protocol", ""))
     train_subjects, test_subjects = MHEALTH_FOLD_SUBJECTS[fold]
-    _validate_subject_splits(train_subjects, test_subjects, "MHEALTH")
+    validate_disjoint_groups(train_subjects, test_subjects, "MHEALTH")
     all_subjects = sorted(set(int(s) for s in train_subjects + test_subjects))
 
     validate_mhealth_root(root, all_subjects)

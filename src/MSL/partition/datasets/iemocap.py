@@ -2,43 +2,18 @@
 import json
 from pathlib import Path
 
-import numpy as np
 import torch
 
-
-def _validate_subject_splits(train_subjects, test_subjects, dataset_name):
-    splits = {
-        "train": {int(v) for v in train_subjects},
-        "test": {int(v) for v in test_subjects},
-    }
-    for split_name, subjects in splits.items():
-        if not subjects:
-            raise ValueError(f"{dataset_name} {split_name}_subjects must not be empty.")
-    overlap = sorted(splits["train"] & splits["test"])
-    if overlap:
-        raise ValueError(
-            f"{dataset_name} subject splits must be disjoint, train/test overlap={overlap}."
-        )
-    return splits
-
-
-def _fold_number(split_protocol: str) -> int:
-    import re
-    match = re.search(r"fold(\d+)", str(split_protocol or ""))
-    if not match:
-        raise ValueError(f"split_protocol must contain fold<N>: {split_protocol!r}")
-    return int(match.group(1))
+from MSL.partition.split_validation import (
+    fold_number_from_protocol,
+    resolve_project_path,
+    validate_disjoint_groups,
+)
+from MSL.preprocessing.iemocap import assert_complete_cache
 
 
 IEMOCAP_MODALITY_NAMES = ["audio", "video", "text"]
 IEMOCAP_ENCODER_TYPES = ["conv_gru", "gru", "gru"]
-IEMOCAP_LABEL_MAPPING = {
-    "ang": 0,
-    "hap": 1,
-    "exc": 1,
-    "sad": 2,
-    "neu": 3,
-}
 IEMOCAP_CLASS_NAMES = ["angry", "happy", "sad", "neutral"]
 
 # IEMOCAP 5 折 session-LOSO：每折 test 1 个 Session，train 为其余 4 个。
@@ -46,13 +21,6 @@ IEMOCAP_FOLD_SESSIONS = {
     fold: ([s for s in range(1, 6) if s != fold], [fold])
     for fold in range(1, 6)
 }
-
-
-def _resolve_project_path(project_root: Path, value: str) -> Path:
-    path = Path(value)
-    if not path.is_absolute():
-        path = project_root / path
-    return path.resolve()
 
 
 def _validate_iemocap_protocol(dataset_cfg: dict) -> None:
@@ -74,8 +42,7 @@ def _load_feature_payload(path: Path, modality_name: str) -> dict:
     if not path.exists():
         raise FileNotFoundError(
             f"Missing IEMOCAP {modality_name} feature cache: {path}. "
-            "Generate the IEMOCAP processed feature cache before partitioning; "
-            "the preprocessing implementation belongs under MSL.partition."
+            "Run tools/preprocessing/prepare_iemocap.py before partitioning."
         )
     payload = torch.load(path, map_location="cpu")
     required = {"sample_ids", "features", "lengths", "feature_extractor"}
@@ -105,8 +72,7 @@ def load_manifest(processed_root: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(
             f"Missing IEMOCAP manifest: {path}. "
-            "Generate the IEMOCAP processed feature cache before partitioning; "
-            "the preprocessing implementation belongs under MSL.partition."
+            "Run tools/preprocessing/prepare_iemocap.py before partitioning."
         )
     with path.open("r", encoding="utf-8") as f:
         payload = json.load(f)
@@ -143,14 +109,14 @@ def _standardize_sequences(train, test):
 def load_iemocap_dataset(cfg: dict, project_root: Path) -> dict:
     dataset_cfg = cfg.get("dataset", {})
     _validate_iemocap_protocol(dataset_cfg)
-    raw_root = _resolve_project_path(
+    raw_root = resolve_project_path(
         project_root,
         dataset_cfg.get(
             "root",
             "./local/datasets/IEMOCAP/IEMOCAP_full/IEMOCAP_full_release",
         ),
     )
-    processed_root = _resolve_project_path(
+    processed_root = resolve_project_path(
         project_root,
         dataset_cfg.get(
             "processed_root",
@@ -160,6 +126,7 @@ def load_iemocap_dataset(cfg: dict, project_root: Path) -> dict:
     if not raw_root.exists():
         raise FileNotFoundError(f"IEMOCAP full root not found: {raw_root}")
 
+    assert_complete_cache(processed_root)
     manifest = load_manifest(processed_root)
     rows = manifest["samples"]
     manifest_ids = [str(row["utterance_id"]) for row in rows]
@@ -181,9 +148,9 @@ def load_iemocap_dataset(cfg: dict, project_root: Path) -> dict:
 
     # IEMOCAP 固定 5 折 session-LOSO：划分内置于代码（IEMOCAP_FOLD_SESSIONS），
     # 由 split_protocol 中的 fold<N> 决定当前折；无验证集。
-    fold = _fold_number(dataset_cfg.get("split_protocol", ""))
+    fold = fold_number_from_protocol(dataset_cfg.get("split_protocol", ""))
     train_sessions, test_sessions = IEMOCAP_FOLD_SESSIONS[fold]
-    session_splits = _validate_subject_splits(train_sessions, test_sessions, "IEMOCAP")
+    session_splits = validate_disjoint_groups(train_sessions, test_sessions, "IEMOCAP")
     available_sessions = {int(value) for value in sessions.tolist()}
     requested_sessions = set(session_splits["train"]) | set(session_splits["test"])
     if requested_sessions != available_sessions:

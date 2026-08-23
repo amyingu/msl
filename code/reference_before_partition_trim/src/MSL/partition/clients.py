@@ -58,9 +58,6 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from MSL.partition.utils import partition_result_root, partition_signature
-
-
 def _validate_subject_splits(train_subjects, test_subjects, dataset_name):
     splits = {
         "train": {int(v) for v in train_subjects},
@@ -205,8 +202,9 @@ def prepare_clients(cfg: dict, project_root: Path):
     dataset = load_dataset(cfg, project_root)
     partition_cfg = cfg.get("partition", {})
     dataset_type = str(cfg.get("dataset", {}).get("type", dataset.get("name", "uci_har")))
-    default_output_dir = partition_result_root(dataset_type)
-    output_dir = resolve_project_path(project_root, partition_cfg.get("output_dir", str(default_output_dir)))
+    if "output_dir" not in partition_cfg:
+        raise ValueError("partition.output_dir is required for Stage-1 partition generation.")
+    output_dir = resolve_project_path(project_root, partition_cfg["output_dir"])
     train = dataset["train"]
     test = dataset["test"]
     modality_names = dataset["modality_names"]
@@ -217,36 +215,46 @@ def prepare_clients(cfg: dict, project_root: Path):
         modality_encoder_types = [str(default_encoder_type)] * len(modality_names)
     clients_per_modality = int(partition_cfg.get("clients_per_modality", cfg.get("clients_per_modality", 10)))
     split_protocol = str(cfg.get("dataset", {}).get("split_protocol", "subject_disjoint"))
-    if bool(partition_cfg.get("auto_signature_dir", False)):
-        output_dir = output_dir / partition_signature(modality_names, clients_per_modality, split_protocol)
-    if output_dir.exists() and any(output_dir.iterdir()) and not bool(partition_cfg.get("allow_existing", False)):
+    output_split_protocol = str(partition_cfg.get("split_protocol_name", split_protocol))
+    if output_dir.exists() and any(output_dir.iterdir()):
         raise FileExistsError(f"Refusing to overwrite existing client partition directory: {output_dir}")
     train_clients_dir = output_dir / "train_clients"
     train_clients_dir.mkdir(parents=True, exist_ok=True)
 
     seed = int(cfg.get("seed", 42))
+    num_classes = int(cfg.get("num_classes", int(torch.max(torch.cat([train["labels"], test["labels"]])).item()) + 1))
+    for split_name, labels in (("train", train["labels"]), ("test", test["labels"])):
+        if labels.numel() == 0:
+            raise ValueError(f"{dataset_type} {split_name} split is empty.")
+        if int(labels.min().item()) < 0 or int(labels.max().item()) >= num_classes:
+            raise ValueError(
+                f"{dataset_type} {split_name} labels must be within [0, {num_classes - 1}], "
+                f"got min={int(labels.min().item())} max={int(labels.max().item())}."
+            )
 
     client_rows = []
     client_id_num = 0
     for modality_id, modality_name in enumerate(modality_names):
         # splits = _split_indices(int(train["labels"].shape[0]), clients_per_modality, seed + modality_id)
         splits = _split_indices_stratified(train["labels"], clients_per_modality, seed + modality_id)
-        _debug_client_label_distribution(train["labels"], splits, modality_name)
+        if bool(partition_cfg.get("debug_label_distribution", False)):
+            _debug_client_label_distribution(train["labels"], splits, modality_name)
         for idx in splits:
             client_id = f"client_{client_id_num:03d}"
             encoder_type = str(modality_encoder_types[modality_id])
             modality_lengths = train.get("modality_lengths")
             sequence_lengths = None if modality_lengths is None else modality_lengths[modality_id][idx].contiguous()
-            payload = Client(
-                client_id=client_id,
-                hidden_modality_id=int(modality_id),
-                samples=train["modalities"][modality_id][idx].contiguous(),
-                labels=train["labels"][idx].contiguous(),
-                encoder_type=str(encoder_type),
-                input_shape=[int(v) for v in input_shapes[modality_id]],
-                sequence_lengths=sequence_lengths,
-            ).to_payload()
-            payload["hidden_modality_name"] = modality_name
+            payload = {
+                "client_id": client_id,
+                "hidden_modality_id": int(modality_id),
+                "hidden_modality_name": modality_name,
+                "samples": train["modalities"][modality_id][idx].contiguous(),
+                "labels": train["labels"][idx].contiguous(),
+                "encoder_type": str(encoder_type),
+                "input_shape": [int(v) for v in input_shapes[modality_id]],
+            }
+            if sequence_lengths is not None:
+                payload["sequence_lengths"] = sequence_lengths
             torch.save(payload, train_clients_dir / f"{client_id}.pt")
             client_rows.append(
                 {
@@ -295,61 +303,55 @@ def prepare_clients(cfg: dict, project_root: Path):
         writer.writeheader()
         writer.writerows(client_rows)
 
-    partition_config = {
-        "dataset_type": cfg.get("dataset", {}).get("type", "uci_har"),
-        "dataset_root": dataset["root"],
-        "dataset_config": cfg.get("dataset", {}),
-        "label_mapping": dataset.get("label_mapping"),
-        "output_dir": str(output_dir),
-        "clients_per_modality": clients_per_modality,
-        "num_clients": len(client_rows),
-        "split_protocol": split_protocol,
-        "split_subjects": dataset.get("split_subjects", {}),
-        "split_num_samples": {
-            "train": int(train["labels"].shape[0]),
-            "test": int(test["labels"].shape[0]),
-        },
-        "split_sample_ids": {
-            "train": list(train.get("sample_ids", [])),
-            "test": list(test.get("sample_ids", [])),
-        },
-        "split_group_ids": {
-            "train_subjects": (
-                sorted({int(v) for v in train["subject_ids"].tolist()})
-                if train.get("subject_ids") is not None
-                else None
-            ),
-            "test_subjects": (
-                sorted({int(v) for v in test["subject_ids"].tolist()})
-                if test.get("subject_ids") is not None
-                else None
-            ),
-            "train_sessions": (
-                sorted({int(v) for v in train["session_ids"].tolist()})
-                if train.get("session_ids") is not None
-                else None
-            ),
-            "test_sessions": (
-                sorted({int(v) for v in test["session_ids"].tolist()})
-                if test.get("session_ids") is not None
-                else None
-            ),
-        },
+    train_subjects = (
+        sorted({int(v) for v in train["subject_ids"].tolist()})
+        if train.get("subject_ids") is not None
+        else None
+    )
+    test_subjects = (
+        sorted({int(v) for v in test["subject_ids"].tolist()})
+        if test.get("subject_ids") is not None
+        else None
+    )
+    train_sessions = (
+        sorted({int(v) for v in train["session_ids"].tolist()})
+        if train.get("session_ids") is not None
+        else None
+    )
+    test_sessions = (
+        sorted({int(v) for v in test["session_ids"].tolist()})
+        if test.get("session_ids") is not None
+        else None
+    )
+    dataset_partition = {
+        "dataset": dataset_type,
+        "unit": str(cfg.get("unit")),
+        "split_protocol": output_split_protocol,
+        "num_classes": num_classes,
         "modalities": [
             {
-                "hidden_modality_id": i,
-                "hidden_modality_name": name,
-                "input_shape": [int(v) for v in input_shapes[i]],
-                "encoder_type": str(modality_encoder_types[i]),
+                "modality_id": i,
+                "modality_name": name,
             }
             for i, name in enumerate(modality_names)
         ],
-        "seed": seed,
+        "clients_per_modality": clients_per_modality,
+        "num_clients": len(client_rows),
+        "client_partition_method": "label_stratified_balanced",
+        "partition_seed": seed,
     }
-    with (output_dir / "partition_config.json").open("w", encoding="utf-8") as f:
-        json.dump(partition_config, f, indent=2)
+    if train_sessions is not None or test_sessions is not None:
+        dataset_partition["train_sessions"] = list(train_sessions or [])
+        dataset_partition["test_sessions"] = list(test_sessions or [])
+    else:
+        dataset_partition["train_subjects"] = list(train_subjects or [])
+        dataset_partition["test_subjects"] = list(test_subjects or [])
+    if dataset.get("excluded_subjects"):
+        dataset_partition["excluded_subjects"] = [int(value) for value in dataset["excluded_subjects"]]
+    with (output_dir / "dataset_partition.json").open("w", encoding="utf-8") as f:
+        json.dump(dataset_partition, f, indent=2)
 
-    return partition_config
+    return dataset_partition
 
 DatasetLoader = Callable[[dict, Path], dict]
 

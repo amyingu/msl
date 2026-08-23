@@ -3,7 +3,7 @@ from MSL.partition.datasets.mhealth import MHEALTH_FOLD_SUBJECTS
 from MSL.partition.datasets.pamap2 import PAMAP2_EVALUATION_SUBJECTS
 from MSL.partition.datasets.uci_har import UCI_HAR_TEST_SUBJECTS, UCI_HAR_TRAIN_SUBJECTS
 from MSL.partition.datasets.iemocap import IEMOCAP_FOLD_SESSIONS
-from MSL.partition.protocol import DATASET_PROTOCOLS
+from MSL.partition.dataset_protocols import DATASET_PROTOCOLS
 
 
 def formal_folds(dataset: str) -> list[int | None]:

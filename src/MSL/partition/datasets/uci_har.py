@@ -4,21 +4,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-
-def _validate_subject_splits(train_subjects, test_subjects, dataset_name):
-    splits = {
-        "train": {int(v) for v in train_subjects},
-        "test": {int(v) for v in test_subjects},
-    }
-    for split_name, subjects in splits.items():
-        if not subjects:
-            raise ValueError(f"{dataset_name} {split_name}_subjects must not be empty.")
-    overlap = sorted(splits["train"] & splits["test"])
-    if overlap:
-        raise ValueError(
-            f"{dataset_name} subject splits must be disjoint, train/test overlap={overlap}."
-        )
-    return splits
+from MSL.partition.split_validation import resolve_project_path, validate_disjoint_groups
 
 REQUIRED_SIGNAL_FILES = {
     "train": [
@@ -113,31 +99,6 @@ def _build_modality_vectors(root: Path, split: str):
     }
 
 
-def _validate_subject_splits(train_subjects, test_subjects, dataset_name):
-    splits = {
-        "train": {int(v) for v in train_subjects},
-        "test": {int(v) for v in test_subjects},
-    }
-    for split_name, subjects in splits.items():
-        if not subjects:
-            raise ValueError(f"{dataset_name} {split_name}_subjects must not be empty.")
-    overlap = sorted(splits["train"] & splits["test"])
-    if overlap:
-        raise ValueError(
-            f"{dataset_name} subject splits must be disjoint, train/test overlap={overlap}."
-        )
-    return splits
-
-
-def _fold_number(split_protocol: str) -> int:
-    """从 split_protocol（如 subject_5fold_fold1 / session_5fold_loso_fold3）提取折号。"""
-    import re
-    match = re.search(r"fold(\d+)", str(split_protocol or ""))
-    if not match:
-        raise ValueError(f"split_protocol must contain fold<N>: {split_protocol!r}")
-    return int(match.group(1))
-
-
 UCI_HAR_TRAIN_SUBJECTS = [1, 3, 5, 6, 7, 8, 11, 14, 15, 16, 17, 19, 21, 22, 23, 25, 26, 27, 28, 29, 30]
 UCI_HAR_TEST_SUBJECTS = [2, 4, 9, 10, 12, 13, 18, 20, 24]
 
@@ -159,16 +120,12 @@ def _select_subjects(split, subjects, split_name):
 
 def load_uci_har_dataset(cfg, project_root: Path):
     dataset_cfg = cfg.get("dataset", {})
-    root_cfg = dataset_cfg.get("root", "./local/datasets/UCI-HAR")
-    root = Path(root_cfg)
-    if not root.is_absolute():
-        root = project_root / root
-    root = root.resolve()
+    root = resolve_project_path(project_root, dataset_cfg.get("root", "./local/datasets/UCI-HAR"))
 
     validate_uci_har_root(root)
     train_subjects = list(UCI_HAR_TRAIN_SUBJECTS)
     test_subjects = list(UCI_HAR_TEST_SUBJECTS)
-    _validate_subject_splits(train_subjects, test_subjects, "UCI-HAR")
+    validate_disjoint_groups(train_subjects, test_subjects, "UCI-HAR")
 
     official_train = _build_modality_vectors(root, "train")
     official_test = _build_modality_vectors(root, "test")

@@ -1,8 +1,7 @@
 # 通用设备选择、随机种子、路径签名和配置哈希工具。
-import torch
-
-
 def select_device(device_cfg: str):
+    import torch
+
     choice = str(device_cfg or "auto").lower().strip()
     if choice == "cpu":
         return torch.device("cpu")
@@ -101,10 +100,11 @@ def experiment_config_signature(cfg: dict) -> str:
 
 import random
 import numpy as np
-import torch
 
 
 def set_seed(seed: int) -> None:
+    import torch
+
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
