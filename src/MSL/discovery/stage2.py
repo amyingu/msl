@@ -45,6 +45,8 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     clients = load_client_payloads(partition_root)
 
     client_ids = []
+    modality_labels = []
+    modality_names = {}
     rows = []
     pretrain_summaries = []
     cfg = PRETRAIN_CONFIGS[dataset]
@@ -53,6 +55,9 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
         z, labels = latent_table(encoder, client, cfg.batch_size)
         fp = class_centroid_distance(z, labels, NUM_CLASSES[dataset])
         client_ids.append(str(client["client_id"]))
+        modality_id = int(client["hidden_modality_id"])
+        modality_labels.append(modality_id)
+        modality_names[modality_id] = str(client["hidden_modality_name"])
         rows.append(fp)
         pretrain_summaries.append(summary)
         torch.save(checkpoint_payload(dataset, client, encoder), encoder_root / f"{client['client_id']}.pt")
@@ -64,7 +69,7 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     (fp_root / "standardization.json").write_text(json.dumps(scaler, indent=2), encoding="utf-8")
     coords = pca_coordinates(standardized)
     np.save(fp_root / "pca_coordinates.npy", coords.astype(np.float32))
-    save_before_clustering(fp_root, coords)
+    save_before_clustering(fp_root, coords, np.asarray(modality_labels, dtype=int), modality_names)
     (fp_root / "fingerprints.json").write_text(
         json.dumps(
             {

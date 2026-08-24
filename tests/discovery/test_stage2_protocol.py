@@ -21,6 +21,7 @@ from MSL.discovery.metrics import discovery_metrics, hungarian_acc
 from MSL.discovery.pretrain import BASE_SEED, PRETRAIN_CONFIGS, set_client_seed
 from MSL.discovery.search.isodata import build_grid, local_8_neighbor_stability, stratified_development_indices
 from MSL.discovery.stage2 import discover
+import MSL.discovery.visualization as visualization
 from MSL.models.encoders import LATENT_DIM, create_encoder
 
 
@@ -181,6 +182,32 @@ def test_assignments_schema_and_path_layout(tmp_path: Path):
     payload = json.loads((out / "discovery.json").read_text(encoding="utf-8"))
     assert payload["true_q"] == 3
     assert payload["method"] == "kmeans_3"
+
+
+def test_visualization_uses_discrete_legends_and_keeps_titles(monkeypatch, tmp_path: Path):
+    calls = []
+
+    def fake_save(path, coords, labels, legend_names, title):
+        calls.append(
+            {
+                "path": path.name,
+                "labels": None if labels is None else np.asarray(labels).tolist(),
+                "legend_names": dict(legend_names),
+                "title": title,
+            }
+        )
+
+    monkeypatch.setattr(visualization, "_save_discrete", fake_save)
+    coords = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.5]], dtype=np.float32)
+    visualization.save_before_clustering(tmp_path, coords, np.array([0, 1, 1]), {0: "acc", 1: "gyro"})
+    visualization.save_after_clustering(tmp_path, coords, np.array([2, 2, 5]), "auto_kmeans")
+
+    assert calls[0]["path"] == "before_clustering.png"
+    assert calls[0]["title"] == "Before clustering"
+    assert calls[0]["legend_names"] == {0: "acc", 1: "gyro"}
+    assert calls[2]["path"] == "after_clustering.png"
+    assert calls[2]["title"] == "auto_kmeans clusters"
+    assert calls[2]["legend_names"] == {2: "Cluster 2", 5: "Cluster 5"}
 
 
 def test_development_search_grid_and_stratified_subset_reproducibility():
