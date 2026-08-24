@@ -1,3 +1,5 @@
+[1] 2155118
+
 nohup bash -c '
 set -u
 
@@ -11,8 +13,6 @@ echo "=================================================="
 # ============================================================
 
 while ps -p 2038866,2051349,2052273 >/dev/null 2>&1; do
-    echo "[$(date)] Existing jobs are still running..."
-    ps -p 2038866,2051349,2052273 -o pid,etime,cmd 2>/dev/null || true
     sleep 10
 done
 
