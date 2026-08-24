@@ -7,7 +7,7 @@ cd /home/shuang/myWorkspace/semantic_split_multimodal
 conda activate mpsl
 ```
 
-## 2. 预处理
+## 2. 数据集预处理
 
 UCI-HAR 和 MHEALTH 不需要单独运行预处理命令，数据划分时直接读取 `local/datasets/` 下的数据。
 
@@ -30,7 +30,9 @@ python tools/preprocessing/prepare_iemocap.py \
 
 ## 3. 数据划分
 
-UCI-HAR：unit [repeat_01……repeat_05]
+UCI-HAR：
+
+unit取值：repeat_01……repeat_05
 
 ```bash
 python experiments/partition/build.py \
@@ -40,7 +42,9 @@ python experiments/partition/build.py \
   --results-root results
 ```
 
-MHEALTH：unit [fold_01……fold_05]
+MHEALTH：
+
+unit取值：fold_01……fold_05
 
 ```bash
 python experiments/partition/build.py \
@@ -50,7 +54,9 @@ python experiments/partition/build.py \
   --results-root results
 ```
 
-PAMAP2：unit [fold_01……fold_08]
+PAMAP2：
+
+unit取值：fold_01……fold_08
 
 ```bash
 python experiments/partition/build.py \
@@ -60,7 +66,9 @@ python experiments/partition/build.py \
   --results-root results
 ```
 
-IEMOCAP：unit [fold_01……fold_05]
+IEMOCAP：
+
+unit取值：fold_01……fold_05
 
 ```bash
 python experiments/partition/build.py \
@@ -79,3 +87,111 @@ results/partition/<dataset>/clients_per_modality_<N>/<unit>/
 ├── train_clients/
 └── test_multimodal.pt
 ```
+
+# 二、Unknown-Modality Discovery
+
+Stage 2 读取已经冻结的 Stage 1 partition 产物，不重新生成数据划分。该阶段先对每个 unimodal client 独立进行 supervised encoder pretraining，再生成 `class_centroid_distance` fingerprint，随后对标准化 fingerprint 进行 unknown-modality clustering。
+
+## 2.1 生成 fingerprints
+
+CLI参数中：dataset及其unit同数据划分部分的选值
+
+```bash
+python experiments/discovery/build_fingerprints.py \
+  --dataset pamap2 \
+  --clients-per-modality 10 \
+  --unit fold_03 \
+  --results-root results
+```
+
+该命令读取：
+
+```text
+results/partition/<dataset>/clients_per_modality_<N>/<unit>/
+```
+
+并写入：
+
+```text
+results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/
+├── raw.csv
+├── standardized.csv
+├── before_clustering.png
+├── before_clustering.pdf
+└── client_encoders/
+```
+
+## 2.2 运行 discovery
+
+```bash
+python experiments/discovery/discover.py \
+  --dataset pamap2 \
+  --clients-per-modality 10 \
+  --unit fold_03 \
+  --method auto_kmeans \
+  --results-root results
+```
+
+正式 `--method` 只允许：
+
+```text
+isodata
+kmeans_2
+kmeans_3
+kmeans_4
+kmeans_5
+auto_kmeans
+gmm_bic
+```
+
+输出：
+
+```text
+results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
+├── assignments.csv
+├── discovery.json
+├── after_clustering.png
+└── after_clustering.pdf
+```
+
+`assignments.csv` 是 Stage 3 的输入接口，只包含：
+
+```text
+client_id,pred_cluster
+```
+
+## 2.3 重要约束
+
+- `build_fingerprints.py` 只消费冻结的 Stage 1 partition。
+- clustering 输入只包含 client IDs 和标准化后的 `class_centroid_distance` fingerprint matrix。
+- hidden modality truth 和 true Q 不参与 fingerprint generation 或 clustering，只用于最后的 post-hoc metrics。
+- ISODATA threshold search 属于 development-only 流程，不写入正式 `results/discovery/`。
+- formal ISODATA 参数必须在人工检查 development search 结果后冻结；未冻结前正式 `--method isodata` 会清晰失败。
+
+## 2.4 Development-only ISODATA threshold search
+
+该命令只用于离线开发阶段搜索 ISODATA 阈值，不是正式实验步骤：
+
+```bash
+python tools/discovery/search_isodata.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --results-root results
+```
+
+运行前必须已经为该数据集的所有 formal units 生成 fingerprints。该工具只读取：
+
+```text
+results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/standardized.csv
+results/partition/<dataset>/clients_per_modality_<N>/<unit>/train_clients/client_*.pt
+```
+
+它使用 training-side client hidden truth 做 offline development scoring，并写入：
+
+```text
+local/development/discovery_search/<dataset>/
+├── grid_results.csv
+└── selected.json
+```
+
+该工具不会自动修改 formal ISODATA 参数。`selected.json` 中的阈值必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
