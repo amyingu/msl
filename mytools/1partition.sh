@@ -5,7 +5,7 @@ python tools/preprocessing/prepare_iemocap.py \
   --raw-root ./local/datasets/IEMOCAP/IEMOCAP_full/IEMOCAP_full_release \
   --processed-root ./local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1 \
   --cache-dir ./local/datasets/IEMOCAP/model_cache \
-  --device cuda
+  --device auto
 
 
 # 数据集预处理后，生成每个数据集的数据划分

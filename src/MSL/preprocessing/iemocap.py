@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import re
 
+from MSL.config.device import resolve_device
+
 FEATURE_RECIPE = "mfcc_mobilevit_xs_distilbert_v1"
 TASK = "emotion_4class"
 LABEL_PROTOCOL = "ang_hap_exc_sad_neu_v1"
@@ -450,15 +452,13 @@ def prepare_iemocap(
     *,
     cache_dir: Path | None = None,
     steps: list[str] | tuple[str, ...] = ("manifest", "audio", "text", "video"),
-    device: str = "cuda",
+    device: str = "auto",
     text_batch_size: int = 32,
     max_audio_frames: int = 1200,
     max_text_tokens: int = 64,
     video_frames: int = 16,
     resume: bool = True,
 ) -> dict:
-    import torch
-
     validate_feature_recipe(FEATURE_RECIPE)
     raw_root = Path(raw_root).resolve()
     processed_root = Path(processed_root).resolve()
@@ -469,9 +469,8 @@ def prepare_iemocap(
     os.environ.setdefault("TORCH_HOME", str(cache_dir / "torch"))
     if not raw_root.exists():
         raise FileNotFoundError(f"IEMOCAP full root not found: {raw_root}")
-    torch_device = torch.device(device)
-    if torch_device.type == "cuda" and not torch.cuda.is_available():
-        raise RuntimeError("CUDA was requested but is not available in this process.")
+    torch_device = resolve_device(device)
+    print(f"IEMOCAP preprocessing runtime device: {torch_device}", flush=True)
 
     selected_steps = tuple(steps)
     manifest_path = processed_root / "manifest.json"

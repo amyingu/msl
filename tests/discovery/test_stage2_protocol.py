@@ -11,6 +11,7 @@ import pytest
 import torch
 
 from MSL.config.paths import development_search_root, discovery_unit_root, partition_unit_root
+from MSL.config.device import resolve_device
 from MSL.discovery import FORMAL_METHODS
 from MSL.discovery.clustering.auto_kmeans import run_auto_kmeans
 from MSL.discovery.clustering.gmm_bic import run_gmm_bic
@@ -20,7 +21,7 @@ from MSL.discovery.fingerprints import class_centroid_distance, class_pair_colum
 from MSL.discovery.metrics import discovery_metrics, hungarian_acc
 from MSL.discovery.pretrain import BASE_SEED, PRETRAIN_CONFIGS, set_client_seed
 from MSL.discovery.search.isodata import build_grid, local_8_neighbor_stability, stratified_development_indices
-from MSL.discovery.stage2 import discover
+from MSL.discovery.stage2 import build_fingerprints, discover
 import MSL.discovery.visualization as visualization
 from MSL.models.encoders import LATENT_DIM, create_encoder
 
@@ -34,12 +35,138 @@ def _load_search_runner():
     return module
 
 
+def _load_iemocap_prepare_runner():
+    path = Path(__file__).resolve().parents[2] / "tools" / "preprocessing" / "prepare_iemocap.py"
+    spec = importlib.util.spec_from_file_location("prepare_iemocap_runner", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_script(path: str):
+    script_path = Path(__file__).resolve().parents[2] / path
+    spec = importlib.util.spec_from_file_location(script_path.stem, script_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_resolve_device_auto_cpu_when_cuda_unavailable(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert resolve_device("auto") == torch.device("cpu")
+
+
+def test_resolve_device_auto_cuda_when_cuda_available(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    assert resolve_device("auto") == torch.device("cuda")
+
+
+def test_resolve_device_explicit_cpu():
+    assert resolve_device("cpu") == torch.device("cpu")
+
+
+def test_resolve_device_cuda_and_gpu_fail_fast_without_cuda(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    with pytest.raises(RuntimeError, match="CUDA was requested"):
+        resolve_device("cuda")
+    with pytest.raises(RuntimeError, match="CUDA was requested"):
+        resolve_device("gpu")
+
+
+def test_resolve_device_gpu_alias_and_cuda_index(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 2)
+    assert resolve_device("gpu") == torch.device("cuda")
+    assert resolve_device("cuda:1") == torch.device("cuda:1")
+
+
+def test_resolve_device_invalid_string_and_cuda_index(monkeypatch):
+    with pytest.raises(ValueError, match="Unsupported device"):
+        resolve_device("tpu")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "device_count", lambda: 1)
+    with pytest.raises(RuntimeError, match="device index 3 is invalid"):
+        resolve_device("cuda:3")
+
+
+def test_iemocap_prepare_cli_device_default_and_values():
+    runner = _load_iemocap_prepare_runner()
+    assert runner.parse_args([]).device == "auto"
+    for value in ("cpu", "cuda", "gpu", "cuda:1"):
+        assert runner.parse_args(["--device", value]).device == value
+
+
+def test_iemocap_prepare_uses_common_device_resolver(monkeypatch, tmp_path: Path):
+    import MSL.preprocessing.iemocap as iemocap
+
+    calls = []
+
+    def fake_resolve(value):
+        calls.append(value)
+        return torch.device("cpu")
+
+    monkeypatch.setattr(iemocap, "resolve_device", fake_resolve)
+    raw_root = tmp_path / "IEMOCAP_full_release"
+    processed_root = tmp_path / "processed"
+    raw_root.mkdir()
+    processed_root.mkdir()
+    (processed_root / "manifest.json").write_text(json.dumps({"samples": [{"utterance_id": "utt_001"}], "num_samples": 1}), encoding="utf-8")
+    out = iemocap.prepare_iemocap(raw_root, processed_root, cache_dir=tmp_path / "cache", steps=(), device="gpu")
+    assert out["status"] == "complete"
+    assert calls == ["gpu"]
+
+
 def test_encoder_output_shape_and_sequence_lengths_path():
     model = create_encoder("iemocap", "gru", [7, 11])
     x = torch.randn(4, 7, 11)
     lengths = torch.tensor([7, 5, 3, 1])
     out = model(x, lengths)
     assert tuple(out.shape) == (4, LATENT_DIM)
+
+
+def test_conv_gru_sequence_output_shape_and_sequence_lengths_path():
+    model = create_encoder("iemocap", "conv_gru", [7, 11])
+    x = torch.randn(4, 7, 11)
+    lengths = torch.tensor([7, 5, 3, 1])
+    out = model(x, lengths)
+    assert tuple(out.shape) == (4, LATENT_DIM)
+
+
+@pytest.mark.parametrize("encoder_type", ["gru", "conv_gru"])
+def test_variable_length_sequence_padding_tail_does_not_change_output(encoder_type: str):
+    torch.manual_seed(7)
+    model = create_encoder("iemocap", encoder_type, [8, 11])
+    model.eval()
+    valid_length = 4
+    prefix = torch.randn(1, valid_length, 11)
+    zeros_tail = torch.zeros(1, 8 - valid_length, 11)
+    noisy_tail = torch.randn(1, 8 - valid_length, 11) * 10.0
+    lengths = torch.tensor([valid_length])
+    with torch.no_grad():
+        out_zero = model(torch.cat([prefix, zeros_tail], dim=1), lengths)
+        out_noisy = model(torch.cat([prefix, noisy_tail], dim=1), lengths)
+    assert torch.allclose(out_zero, out_noisy, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.parametrize("encoder_type", ["gru", "conv_gru"])
+def test_variable_length_sequence_mixed_lengths_and_backprop(encoder_type: str):
+    model = create_encoder("iemocap", encoder_type, [8, 11])
+    x = torch.randn(3, 8, 11)
+    lengths = torch.tensor([8, 5, 2])
+    out = model(x, lengths)
+    assert tuple(out.shape) == (3, LATENT_DIM)
+    loss = out.pow(2).mean()
+    loss.backward()
+    assert any(param.grad is not None for param in model.parameters())
+
+
+@pytest.mark.parametrize("encoder_type", ["gru", "conv_gru"])
+def test_variable_length_sequence_none_lengths_path(encoder_type: str):
+    model = create_encoder("iemocap", encoder_type, [8, 11])
+    out = model(torch.randn(2, 8, 11), None)
+    assert tuple(out.shape) == (2, LATENT_DIM)
 
 
 def test_temporal_encoder_alias_for_current_stage1_payload():
@@ -182,6 +309,79 @@ def test_assignments_schema_and_path_layout(tmp_path: Path):
     payload = json.loads((out / "discovery.json").read_text(encoding="utf-8"))
     assert payload["true_q"] == 3
     assert payload["method"] == "kmeans_3"
+
+
+def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tmp_path: Path):
+    import MSL.discovery.stage2 as stage2
+
+    results_root = tmp_path / "results"
+    part = partition_unit_root(results_root, "pamap2", 10, "fold_01")
+    train = part / "train_clients"
+    train.mkdir(parents=True)
+    for idx, truth in enumerate([0, 1]):
+        torch.save(
+            {
+                "client_id": f"client_{idx:03d}",
+                "hidden_modality_id": truth,
+                "hidden_modality_name": f"modality_{truth}",
+                "samples": torch.randn(12, 1, 8),
+                "labels": torch.arange(12),
+                "encoder_type": "time_series",
+                "input_shape": [1, 8],
+            },
+            train / f"client_{idx:03d}.pt",
+        )
+    (part / "dataset_partition.json").write_text(json.dumps({"num_classes": 12}), encoding="utf-8")
+
+    resolved = torch.device("cpu")
+    resolve_calls = []
+    pretrain_devices = []
+    latent_devices = []
+
+    def fake_resolve(value):
+        resolve_calls.append(value)
+        return resolved
+
+    def fake_pretrain(dataset, client, index, device):
+        pretrain_devices.append(device)
+        return torch.nn.Identity(), {"client_id": client["client_id"], "loss": 0.0}
+
+    def fake_latent(encoder, client, batch_size, device):
+        latent_devices.append(device)
+        labels = np.arange(12, dtype=int)
+        z = np.stack([labels.astype(np.float32), labels.astype(np.float32) + int(client["hidden_modality_id"])], axis=1)
+        return z, labels
+
+    monkeypatch.setattr(stage2, "resolve_device", fake_resolve)
+    monkeypatch.setattr(stage2, "pretrain_client_encoder", fake_pretrain)
+    monkeypatch.setattr(stage2, "latent_table", fake_latent)
+    monkeypatch.setattr(stage2, "save_before_clustering", lambda *args, **kwargs: None)
+
+    fp_root = build_fingerprints("pamap2", 10, "fold_01", results_root)
+    payload = json.loads((fp_root / "fingerprints.json").read_text(encoding="utf-8"))
+    assert resolve_calls == ["auto"]
+    assert pretrain_devices == [resolved, resolved]
+    assert latent_devices == [resolved, resolved]
+    assert payload["runtime_device"] == "cpu"
+    serialized = json.dumps(payload)
+    assert "truth" not in serialized
+    assert "hidden_modality" not in serialized
+
+
+def test_formal_cli_protocol_has_no_device_argument(monkeypatch):
+    scripts = [
+        ("experiments/discovery/build_fingerprints.py", ["prog", "--dataset", "pamap2", "--clients-per-modality", "10", "--unit", "fold_01"]),
+        (
+            "experiments/discovery/discover.py",
+            ["prog", "--dataset", "pamap2", "--clients-per-modality", "10", "--unit", "fold_01", "--method", "kmeans_3"],
+        ),
+        ("experiments/partition/build.py", ["prog", "--dataset", "pamap2", "--clients-per-modality", "10", "--unit", "fold_01"]),
+    ]
+    for path, argv in scripts:
+        module = _load_script(path)
+        monkeypatch.setattr(sys, "argv", argv)
+        args = module.parse_args()
+        assert not hasattr(args, "device")
 
 
 def test_visualization_uses_discrete_legends_and_keeps_titles(monkeypatch, tmp_path: Path):

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import torch
 from torch import nn
+from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
 LATENT_DIM = 128
 
@@ -48,6 +49,31 @@ def _length_mask(lengths: torch.Tensor | None, max_len: int, device: torch.devic
     lengths = lengths.to(device=device, dtype=torch.long).clamp(min=1, max=max_len)
     steps = torch.arange(max_len, device=device).unsqueeze(0)
     return steps < lengths.unsqueeze(1)
+
+
+def _validated_lengths(lengths: torch.Tensor, batch_size: int, max_len: int, device: torch.device) -> torch.Tensor:
+    lengths = lengths.to(device=device, dtype=torch.long).view(-1)
+    if int(lengths.numel()) != int(batch_size):
+        raise ValueError(f"sequence_lengths count mismatch: expected {batch_size}, got {lengths.numel()}")
+    return lengths.clamp(min=1, max=int(max_len))
+
+
+def _zero_padded_timesteps(x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
+    mask = _length_mask(lengths, x.shape[1], x.device)
+    if mask is None:
+        return x
+    return x.masked_fill(~mask.unsqueeze(-1), 0.0)
+
+
+def _length_aware_gru(gru: nn.GRU, x: torch.Tensor, lengths: torch.Tensor | None) -> torch.Tensor:
+    if lengths is None:
+        y, _ = gru(x)
+        return y
+    valid_lengths = _validated_lengths(lengths, x.shape[0], x.shape[1], x.device)
+    packed = pack_padded_sequence(x, valid_lengths.cpu(), batch_first=True, enforce_sorted=False)
+    packed_y, _ = gru(packed)
+    y, _ = pad_packed_sequence(packed_y, batch_first=True, total_length=x.shape[1])
+    return y
 
 
 class AttentionPool(nn.Module):
@@ -131,8 +157,10 @@ class ConvGRUSequence(nn.Module):
 
     def forward(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
         y = x.float().transpose(1, 2)
+        if lengths is not None:
+            y = _zero_padded_timesteps(y.transpose(1, 2), lengths).transpose(1, 2)
         y = self.conv(y).transpose(1, 2)
-        y, _ = self.gru(y)
+        y = _length_aware_gru(self.gru, y, lengths)
         return self.proj(self.pool(y, lengths))
 
 
@@ -152,7 +180,7 @@ class GRUSequence(nn.Module):
         self.proj = nn.Linear(gru_dim, LATENT_DIM)
 
     def forward(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
-        y, _ = self.gru(x.float())
+        y = _length_aware_gru(self.gru, x.float(), lengths)
         return self.proj(self.pool(y, lengths))
 
 

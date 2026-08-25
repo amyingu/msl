@@ -22,7 +22,7 @@ def parse_args(argv=None):
         choices=["manifest", "audio", "text", "video"],
         default=["manifest", "audio", "text", "video"],
     )
-    parser.add_argument("--device", default="cuda")
+    parser.add_argument("--device", default="auto")
     parser.add_argument("--text-batch-size", type=int, default=32)
     parser.add_argument("--max-audio-frames", type=int, default=1200)
     parser.add_argument("--max-text-tokens", type=int, default=64)

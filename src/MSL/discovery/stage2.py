@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from MSL.config.device import resolve_device
 from MSL.config.paths import discovery_unit_root, partition_unit_root
 from MSL.discovery import FORMAL_METHODS
 from MSL.discovery.clustering.auto_kmeans import run_auto_kmeans
@@ -43,6 +44,8 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     encoder_root = fp_root / "client_encoders"
     encoder_root.mkdir(parents=True, exist_ok=True)
     clients = load_client_payloads(partition_root)
+    runtime_device = resolve_device("auto")
+    print(f"Stage 2 fingerprint runtime device: {runtime_device}", flush=True)
 
     client_ids = []
     modality_labels = []
@@ -51,8 +54,8 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     pretrain_summaries = []
     cfg = PRETRAIN_CONFIGS[dataset]
     for index, client in enumerate(clients):
-        encoder, summary = pretrain_client_encoder(dataset, client, index)
-        z, labels = latent_table(encoder, client, cfg.batch_size)
+        encoder, summary = pretrain_client_encoder(dataset, client, index, device=runtime_device)
+        z, labels = latent_table(encoder, client, cfg.batch_size, device=runtime_device)
         fp = class_centroid_distance(z, labels, NUM_CLASSES[dataset])
         client_ids.append(str(client["client_id"]))
         modality_id = int(client["hidden_modality_id"])
@@ -79,6 +82,7 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
                 "fingerprint_type": "class_centroid_distance",
                 "pretrain_epochs": 5,
                 "partition_source": str(partition_root),
+                "runtime_device": str(runtime_device),
                 "num_clients": len(client_ids),
                 "num_classes": NUM_CLASSES[dataset],
                 "client_pretraining": pretrain_summaries,

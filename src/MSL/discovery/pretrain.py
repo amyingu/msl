@@ -11,6 +11,7 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from MSL.config.device import resolve_device
 from MSL.models.encoders import LATENT_DIM, create_encoder, encoder_spec
 
 BASE_SEED = 42
@@ -82,11 +83,11 @@ class ClientClassifier(nn.Module):
         return self.classifier(self.encoder(x, lengths))
 
 
-def pretrain_client_encoder(dataset: str, client_payload: dict, client_index: int, device: str | torch.device = "cpu") -> tuple[nn.Module, dict]:
+def pretrain_client_encoder(dataset: str, client_payload: dict, client_index: int, device: str | torch.device = "auto") -> tuple[nn.Module, dict]:
     dataset = str(dataset)
     cfg = PRETRAIN_CONFIGS[dataset]
     seed = set_client_seed(client_index)
-    device = torch.device(device)
+    device = torch.device(device) if isinstance(device, torch.device) else resolve_device(device)
     model = ClientClassifier(dataset, client_payload).to(device)
     ds = _dataset(client_payload, dataset)
     generator = torch.Generator()
@@ -129,9 +130,9 @@ def latent_table(
     encoder: nn.Module,
     client_payload: dict,
     batch_size: int,
-    device: str | torch.device = "cpu",
+    device: str | torch.device = "auto",
 ) -> tuple[np.ndarray, np.ndarray]:
-    device = torch.device(device)
+    device = torch.device(device) if isinstance(device, torch.device) else resolve_device(device)
     encoder = encoder.to(device)
     encoder.eval()
     samples = client_payload["samples"].float()
