@@ -5,22 +5,36 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from sklearn.cluster import KMeans
 
-# FROZEN_ISODATA_THRESHOLDS: dict[str, tuple[float, float]] = {}
-
-FROZEN_ISODATA_THRESHOLDS: dict[str, tuple[float, float]] = {
-    "uci_har": (0.43061120212078097, 0.48642109632492064),
-    # "mhealth": (0.123456, 1.234567),
-    # "pamap2": (0.123456, 1.234567),
-    # "iemocap": (0.123456, 1.234567),
+FROZEN_ISODATA_THRESHOLDS: dict[str, dict[str, float]] = {
+    "uci_har": {
+        "split_std_threshold": 1.3166753135621547,
+        "merge_center_distance_threshold": 0.46232569217681885,
+        "split_gamma": 0.25,
+    },
+    "mhealth": {
+        "split_std_threshold": 1.0334122627973557,
+        "merge_center_distance_threshold": 6.805460495874286,
+        "split_gamma": 0.5,
+    },
+    "pamap2": {
+        "split_std_threshold": 0.44237129390239716,
+        "merge_center_distance_threshold": 1.4517733454704285,
+        "split_gamma": 0.5,
+    },
+    "iemocap": {
+        "split_std_threshold": 0.7683531045913696,
+        "merge_center_distance_threshold": 2.1845233673229814,
+        "split_gamma": 0.5,
+    },
 }
 
 @dataclass(frozen=True)
 class ISODATAParams:
     split_std_threshold: float
     merge_center_distance_threshold: float
-    initial_clusters: int = 1
-    bootstrap_min_clusters: int = 2
+    initial_clusters: int = 2
     q_max: int = 8
     min_cluster_size: int = 2
     max_iter: int = 20
@@ -28,6 +42,7 @@ class ISODATAParams:
     split_gamma: float = 0.5
     schedule: str = "alternate_split_merge"
     random_state: int = 42
+    n_init: int = 10
 
 
 def frozen_params_for_dataset(dataset: str) -> ISODATAParams:
@@ -36,8 +51,15 @@ def frozen_params_for_dataset(dataset: str) -> ISODATAParams:
             f"ISODATA thresholds for dataset={dataset!r} are not frozen. "
             "Run development search and obtain approval before formal ISODATA discovery."
         )
-    split, merge = FROZEN_ISODATA_THRESHOLDS[dataset]
-    return ISODATAParams(float(split), float(merge))
+    config = FROZEN_ISODATA_THRESHOLDS[dataset]
+    required = {"split_std_threshold", "merge_center_distance_threshold", "split_gamma"}
+    if set(config) != required:
+        raise RuntimeError(f"Invalid frozen ISODATA config fields for dataset={dataset!r}: {sorted(config)}")
+    return ISODATAParams(
+        split_std_threshold=float(config["split_std_threshold"]),
+        merge_center_distance_threshold=float(config["merge_center_distance_threshold"]),
+        split_gamma=float(config["split_gamma"]),
+    )
 
 
 def relabel_contiguous(labels: np.ndarray) -> np.ndarray:
@@ -54,6 +76,13 @@ def assign_to_centers(x: np.ndarray, centers: np.ndarray) -> np.ndarray:
 def centers_from_labels(x: np.ndarray, labels: np.ndarray) -> np.ndarray:
     labels = relabel_contiguous(labels)
     return np.stack([x[labels == k].mean(axis=0) for k in sorted(np.unique(labels))]).astype(float)
+
+
+def initial_labels(x: np.ndarray, params: ISODATAParams) -> np.ndarray:
+    k = max(1, min(int(params.initial_clusters), int(params.q_max), int(len(x))))
+    if k == 1:
+        return np.zeros(len(x), dtype=int)
+    return KMeans(n_clusters=k, random_state=int(params.random_state), n_init=int(params.n_init)).fit_predict(x).astype(int)
 
 
 def repair_small_clusters(x: np.ndarray, labels: np.ndarray, min_cluster_size: int) -> np.ndarray:
@@ -124,29 +153,23 @@ def merge_allowed(iteration: int, q: int, params: ISODATAParams) -> bool:
     return bool(iteration % 2 == 0)
 
 
-def cluster_sizes_uniform(labels: np.ndarray) -> bool:
-    counts = np.bincount(relabel_contiguous(labels))
-    return bool(len(counts) <= 1 or np.all(counts == counts[0]))
-
-
 def apply_best_split(x: np.ndarray, labels: np.ndarray, stats: list[dict], global_delta: float, params: ISODATAParams) -> tuple[np.ndarray, dict]:
     q = len(stats)
-    bootstrap = q < int(params.bootstrap_min_clusters)
     candidates = []
     for stat in stats:
         size_guard = int(stat["size"]) >= 2 * (int(params.min_cluster_size) + 1)
         std_guard = float(stat["sigma_max"]) > float(params.split_std_threshold)
         dispersion_guard = float(stat["delta_j"]) > float(global_delta)
-        eligible = bool(size_guard and std_guard and (dispersion_guard or bootstrap))
+        eligible = bool(size_guard and std_guard and dispersion_guard)
         candidates.append(
             {
                 "cluster_id": int(stat["cluster_id"]),
                 "size_guard": size_guard,
                 "std_guard": std_guard,
                 "dispersion_guard": dispersion_guard,
-                "bootstrap_exception": bootstrap,
                 "sigma_max": float(stat["sigma_max"]),
                 "delta_j": float(stat["delta_j"]),
+                "global_delta": float(global_delta),
                 "eligible": eligible,
             }
         )
@@ -169,7 +192,7 @@ def apply_best_split(x: np.ndarray, labels: np.ndarray, stats: list[dict], globa
     out = relabel_contiguous(out)
     if len(np.unique(out)) > int(params.q_max):
         return labels, {"accepted": False, "reason": "q_max_safety_cap", "candidates": candidates}
-    return out, {"accepted": True, "chosen": chosen, "candidates": candidates, "split_dimension": sigma_index}
+    return out, {"accepted": True, "chosen": chosen, "candidates": candidates, "split_dimension": sigma_index, "split_gamma": float(params.split_gamma)}
 
 
 def merge_candidates(stats: list[dict], threshold: float) -> list[dict]:
@@ -206,48 +229,88 @@ def apply_merge(labels: np.ndarray, stats: list[dict], params: ISODATAParams) ->
     return relabel_contiguous(out), {"accepted": bool(accepted), "candidates": candidates, "accepted_merges": accepted}
 
 
+def iteration_phase(iteration: int, params: ISODATAParams) -> str:
+    if params.schedule != "alternate_split_merge":
+        raise ValueError(f"unsupported ISODATA schedule: {params.schedule}")
+    return "split" if iteration % 2 == 1 else "merge"
+
+
 def run_isodata(x: np.ndarray, params: ISODATAParams) -> tuple[np.ndarray, dict]:
     x = np.asarray(x, dtype=float)
     if x.ndim != 2 or len(x) == 0:
         raise ValueError("ISODATA requires a non-empty 2D matrix")
     if not np.all(np.isfinite(x)):
         raise ValueError("ISODATA received non-finite values")
-    labels = np.zeros(len(x), dtype=int)
-    trace = [{"iteration": 0, "q": 1, "event": "initial_q_1"}]
+    labels = relabel_contiguous(initial_labels(x, params))
+    trace = [
+        {
+            "iteration": 0,
+            "phase": "initialize",
+            "q_before": 0,
+            "q_after": int(len(np.unique(labels))),
+            "q": int(len(np.unique(labels))),
+            "event": "initial_kmeans",
+            "initial_clusters": int(params.initial_clusters),
+            "random_state": int(params.random_state),
+            "n_init": int(params.n_init),
+        }
+    ]
     convergence = "max_iter"
+    hit_q_max = len(np.unique(labels)) >= int(params.q_max)
+    cycle_start_labels = labels.copy()
+    cycle_had_structural_operation = False
     for iteration in range(1, int(params.max_iter) + 1):
-        before = labels.copy()
+        if iteration % 2 == 1:
+            cycle_start_labels = labels.copy()
+            cycle_had_structural_operation = False
+        before_assignment = labels.copy()
         labels, stats, global_delta = assignment_update(x, labels, params)
+        q_before = int(len(np.unique(labels)))
         split_info = {"accepted": False, "reason": "phase_not_allowed"}
         merge_info = {"accepted": False, "reason": "phase_not_allowed"}
-        if split_allowed(iteration, len(stats), params):
+        phase = iteration_phase(iteration, params)
+        if phase == "split" and split_allowed(iteration, len(stats), params):
             labels, split_info = apply_best_split(x, labels, stats, global_delta, params)
             if split_info["accepted"]:
                 labels, stats, global_delta = assignment_update(x, labels, params)
-        elif merge_allowed(iteration, len(stats), params):
+        elif phase == "merge" and merge_allowed(iteration, len(stats), params):
             labels, merge_info = apply_merge(labels, stats, params)
             if merge_info["accepted"]:
                 labels, stats, global_delta = assignment_update(x, labels, params)
-        changed = not np.array_equal(before, labels)
+        q_after = int(len(np.unique(labels)))
+        assignment_changed = not np.array_equal(before_assignment, labels)
+        structural_accepted = bool(split_info["accepted"] or merge_info["accepted"])
+        cycle_had_structural_operation = bool(cycle_had_structural_operation or structural_accepted)
+        hit_q_max = bool(hit_q_max or q_after >= int(params.q_max))
+        full_cycle_complete = phase == "merge"
+        cycle_assignment_stable = bool(np.array_equal(cycle_start_labels, labels))
+        stop_reason = None
+        if full_cycle_complete and cycle_assignment_stable and not cycle_had_structural_operation:
+            convergence = "stable_full_cycle_no_structural_operation"
+            stop_reason = convergence
         trace.append(
             {
                 "iteration": iteration,
-                "phase": "split" if split_info.get("reason") != "phase_not_allowed" or split_info.get("accepted") else "merge",
-                "q": int(len(np.unique(labels))),
+                "phase": phase,
+                "q_before": q_before,
+                "q_after": q_after,
+                "q": q_after,
                 "global_delta": float(global_delta),
+                "assignment_changed": bool(assignment_changed),
+                "membership_changed": bool(assignment_changed),
+                "split_accepted": bool(split_info["accepted"]),
+                "merge_accepted": bool(merge_info["accepted"]),
                 "split": split_info,
                 "merge": merge_info,
-                "membership_changed": bool(changed),
+                "selected_split_candidate": split_info.get("chosen"),
+                "selected_merge_pairs": merge_info.get("accepted_merges", []),
+                "full_cycle_complete": bool(full_cycle_complete),
+                "cycle_assignment_stable": bool(cycle_assignment_stable),
+                "cycle_had_structural_operation": bool(cycle_had_structural_operation),
+                "stop_reason": stop_reason,
             }
         )
-        inactive_phase = not changed and not split_info["accepted"] and not merge_info["accepted"]
-        inactive_merge_with_unbalanced_clusters = (
-            inactive_phase
-            and merge_info.get("reason") != "phase_not_allowed"
-            and not cluster_sizes_uniform(labels)
-        )
-        if inactive_phase and not inactive_merge_with_unbalanced_clusters:
-            convergence = "stable_membership_no_structural_operation"
+        if stop_reason:
             break
     labels = relabel_contiguous(labels)
     return labels.astype(int), {
@@ -255,6 +318,11 @@ def run_isodata(x: np.ndarray, params: ISODATAParams) -> tuple[np.ndarray, dict]
         "q_hat": int(len(np.unique(labels))),
         "split_std_threshold": float(params.split_std_threshold),
         "merge_center_distance_threshold": float(params.merge_center_distance_threshold),
+        "initial_clusters": int(params.initial_clusters),
+        "q_max": int(params.q_max),
+        "random_state": int(params.random_state),
+        "n_init": int(params.n_init),
+        "hit_q_max": bool(hit_q_max),
         "trace": trace,
         "convergence": convergence,
     }

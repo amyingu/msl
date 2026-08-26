@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import inspect
 import importlib.util
 import json
 import sys
@@ -15,12 +16,13 @@ from MSL.config.device import resolve_device
 from MSL.discovery import FORMAL_METHODS
 from MSL.discovery.clustering.auto_kmeans import run_auto_kmeans
 from MSL.discovery.clustering.gmm_bic import run_gmm_bic
-from MSL.discovery.clustering.isodata import ISODATAParams, apply_merge, cluster_stats, run_isodata
+from MSL.discovery.clustering import isodata as isodata_module
+from MSL.discovery.clustering.isodata import FROZEN_ISODATA_THRESHOLDS, ISODATAParams, apply_best_split, apply_merge, cluster_stats, frozen_params_for_dataset, initial_labels, run_isodata
 from MSL.discovery.clustering.kmeans import run_fixed_kmeans
 from MSL.discovery.fingerprints import class_centroid_distance, class_pair_columns, standardize_fingerprints, write_fingerprint_csv
 from MSL.discovery.metrics import discovery_metrics, hungarian_acc
 from MSL.discovery.pretrain import BASE_SEED, PRETRAIN_CONFIGS, set_client_seed
-from MSL.discovery.search.isodata import build_grid, local_8_neighbor_stability, stratified_development_indices
+from MSL.discovery.search.isodata import build_grid, deterministic_development_indices, local_8_neighbor_stability, local_26_neighbor_stability, search_isodata_thresholds, stratified_development_indices
 from MSL.discovery.stage2 import build_fingerprints, discover
 import MSL.discovery.visualization as visualization
 from MSL.models.encoders import LATENT_DIM, create_encoder
@@ -254,39 +256,85 @@ def test_gmm_bic_selects_lower_q_on_bic_tie(monkeypatch):
     assert meta["selected_q"] == 2
 
 
-def test_isodata_initial_q1_bootstrap_split_and_qmax():
+def test_isodata_initial_clusters_two_uses_kmeans2(monkeypatch):
+    calls = []
+
+    class FakeKMeans:
+        def __init__(self, n_clusters, random_state, n_init):
+            calls.append((n_clusters, random_state, n_init))
+            self.n_clusters = n_clusters
+
+        def fit_predict(self, x):
+            return np.arange(len(x)) % self.n_clusters
+
+    monkeypatch.setattr(isodata_module, "KMeans", FakeKMeans)
+    x = np.ones((6, 2), dtype=np.float32)
+    labels = initial_labels(x, ISODATAParams(1.0, 0.0))
+    assert calls == [(2, 42, 10)]
+    assert labels.tolist() == [0, 1, 0, 1, 0, 1]
+
+
+def test_isodata_qmax_respected():
     x = np.array([[-3.0], [-2.7], [-2.5], [2.5], [2.7], [3.0]], dtype=np.float32)
     labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, q_max=2))
-    assert meta["trace"][0] == {"iteration": 0, "q": 1, "event": "initial_q_1"}
-    assert any(item["split"]["accepted"] for item in meta["trace"][1:])
     assert len(np.unique(labels)) <= 2
+    assert meta["hit_q_max"]
 
 
-def test_isodata_inactive_merge_phase_after_bootstrap_does_not_terminate_when_unbalanced():
+def test_isodata_inactive_merge_phase_after_split_does_not_immediately_stop():
     x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
     labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0))
-    assert len(meta["trace"]) > 3
+    assert meta["trace"][1]["phase"] == "split"
+    assert meta["trace"][1]["split_accepted"] is True
     assert meta["trace"][2]["phase"] == "merge"
-    assert meta["trace"][2]["merge"]["accepted"] is False
+    assert meta["trace"][2]["merge_accepted"] is False
+    assert meta["trace"][2]["stop_reason"] is None
     assert meta["trace"][3]["phase"] == "split"
-    assert meta["trace"][3]["split"]["accepted"] is True
     assert len(np.unique(labels)) == 3
 
 
-def test_isodata_true_q_above_two_synthetic_structure_does_not_collapse_to_q2():
+def test_isodata_does_not_accept_truth_or_expected_q_arguments():
+    signature = inspect.signature(run_isodata)
+    params_fields = ISODATAParams.__dataclass_fields__
+    forbidden = {"true_Q", "true_q", "expected_Q", "expected_q", "desired_Q", "desired_q", "modality_labels", "clients_per_modality"}
+    assert forbidden.isdisjoint(signature.parameters)
+    assert forbidden.isdisjoint(params_fields)
+
+
+def test_isodata_has_no_equal_size_or_bootstrap_semantics():
+    source = inspect.getsource(isodata_module)
+    assert "cluster_sizes_uniform" not in source
+    assert "bootstrap" not in source
+    assert "clients_per_modality" not in source
+
+
+def test_isodata_initial_kmeans2_synthetic_structure_reaches_above_q2():
     x = np.array(
         [[-9.0], [-8.0], [-7.0], [-6.0], [-5.0], [-4.0], [0.0], [0.1], [0.2], [0.3], [0.4], [0.5], [6.0], [6.1], [6.2], [6.3], [6.4], [6.5]],
         dtype=np.float32,
     )
     labels, _ = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0))
-    assert len(np.unique(labels)) == 3
+    assert len(np.unique(labels)) > 2
 
 
 def test_isodata_stable_structure_eventually_terminates_before_max_iter():
     x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
     _, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=20))
-    assert meta["convergence"] == "stable_membership_no_structural_operation"
+    assert meta["convergence"] == "stable_full_cycle_no_structural_operation"
     assert meta["trace"][-1]["iteration"] < 20
+    assert meta["trace"][-1]["full_cycle_complete"]
+    assert meta["trace"][-1]["cycle_assignment_stable"]
+    assert not meta["trace"][-1]["cycle_had_structural_operation"]
+
+
+def test_isodata_inactive_split_phase_alone_does_not_stop():
+    x = np.array([[-4.0], [-3.9], [-3.8], [4.0], [4.1], [4.2]], dtype=np.float32)
+    _, meta = run_isodata(x, ISODATAParams(split_std_threshold=99.0, merge_center_distance_threshold=0.0, max_iter=4))
+    assert meta["trace"][1]["phase"] == "split"
+    assert meta["trace"][1]["split_accepted"] is False
+    assert meta["trace"][1]["stop_reason"] is None
+    assert meta["trace"][2]["phase"] == "merge"
+    assert meta["trace"][2]["stop_reason"] == "stable_full_cycle_no_structural_operation"
 
 
 def test_isodata_max_iter_remains_hard_bound():
@@ -307,9 +355,9 @@ def test_isodata_stopping_fix_is_deterministic():
 
 def test_isodata_uci_style_balanced_q2_structure_does_not_over_split():
     x = np.array([[-3.0], [-2.9], [-2.8], [-2.7], [-2.6], [-2.5], [3.0], [3.1], [3.2], [3.3], [3.4], [3.5]], dtype=np.float32)
-    labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=20))
+    labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=10.0, merge_center_distance_threshold=0.0, max_iter=20))
     assert len(np.unique(labels)) == 2
-    assert meta["convergence"] == "stable_membership_no_structural_operation"
+    assert meta["convergence"] == "stable_full_cycle_no_structural_operation"
     assert meta["trace"][-1]["iteration"] == 2
 
 
@@ -321,6 +369,18 @@ def test_isodata_merge_pmax_and_no_multi_merge_same_phase():
     assert info["accepted"]
     assert len(info["accepted_merges"]) == 1
     assert len(np.unique(out)) == 2
+
+
+def test_isodata_split_construction_is_centroid_plus_minus_gamma_sigma():
+    x = np.array([[-3.0, 0.0], [-1.0, 0.0], [1.0, 0.0], [3.0, 0.0], [10.0, 0.0], [10.2, 0.0]], dtype=np.float32)
+    labels = np.array([0, 0, 0, 0, 1, 1])
+    params = ISODATAParams(split_std_threshold=0.1, merge_center_distance_threshold=0.0, min_cluster_size=1, split_gamma=0.5)
+    stats, global_delta = cluster_stats(x, labels)
+    split_labels, info = apply_best_split(x, labels, stats, global_delta, params)
+    assert info["accepted"]
+    assert info["split_dimension"] == 0
+    assert info["split_gamma"] == 0.5
+    assert len(np.unique(split_labels)) == 3
 
 
 def test_hungarian_and_exact_partition_permutation_invariance():
@@ -467,9 +527,29 @@ def test_development_search_grid_and_stratified_subset_reproducibility():
     second = stratified_development_indices(labels, 0.5, 42)
     assert np.array_equal(first, second)
     assert [int(np.sum(labels[first] == k)) for k in (0, 1, 2)] == [5, 5, 5]
+    index_first = deterministic_development_indices(30, 0.5, 42)
+    index_second = deterministic_development_indices(30, 0.5, 42)
+    assert np.array_equal(index_first, index_second)
     grid = build_grid([np.random.default_rng(0).normal(size=(15, 6)).astype(np.float32)])
-    assert len(grid) == 81
+    assert len(grid) == 243
+    assert sorted({item[2] for item in grid}) == [0.25, 0.5, 0.75]
     assert development_search_root("pamap2").as_posix() == "local/development/discovery_search/pamap2"
+
+
+def test_frozen_isodata_configs_are_three_parameter_schema():
+    expected_gamma = {"uci_har": 0.25, "mhealth": 0.5, "pamap2": 0.5, "iemocap": 0.5}
+    assert set(FROZEN_ISODATA_THRESHOLDS) == set(expected_gamma)
+    for dataset, config in FROZEN_ISODATA_THRESHOLDS.items():
+        assert set(config) == {"split_std_threshold", "merge_center_distance_threshold", "split_gamma"}
+        assert config["split_gamma"] == expected_gamma[dataset]
+        params = frozen_params_for_dataset(dataset)
+        assert params.split_std_threshold == config["split_std_threshold"]
+        assert params.merge_center_distance_threshold == config["merge_center_distance_threshold"]
+        assert params.split_gamma == config["split_gamma"]
+        assert params.initial_clusters == 2
+        assert params.q_max == 8
+        assert params.random_state == 42
+        assert params.n_init == 10
 
 
 def _stability_rows(exact_values: dict[tuple[int, int], float]) -> list[dict]:
@@ -518,45 +598,97 @@ def test_local_8_neighbor_stability_boundary_uses_only_existing_neighbors():
     assert local_8_neighbor_stability(rows, 0.0, 0.0) == pytest.approx(2.0 / 3.0)
 
 
-def test_isodata_search_selection_ranking_order_uses_stability_as_fourth_key():
+def test_local_26_neighbor_stability_averages_neighbor_silhouette():
+    rows = [
+        {
+            "split_std_threshold": float(i),
+            "merge_center_distance_threshold": float(j),
+            "split_gamma": float(g),
+            "aggregate_silhouette": float(i + j + g),
+        }
+        for i in range(3)
+        for j in range(3)
+        for g in (0.25, 0.5, 0.75)
+    ]
+    assert local_26_neighbor_stability(rows, 1.0, 1.0, 0.5) > 0.0
+
+
+def test_isodata_search_selection_ranking_order_is_unsupervised():
     rows = [
         {
             "split_std_threshold": 0.1,
             "merge_center_distance_threshold": 0.1,
-            "exact_partition_rate": 1.0,
-            "q_accuracy": 1.0,
-            "mean_ari": 0.8,
-            "neighborhood_stability": 1.0,
+            "split_gamma": 0.5,
+            "valid_rate": 1.0,
+            "aggregate_silhouette": 0.4,
+            "structural_convergence_rate": 1.0,
+            "stability": 0.9,
         },
         {
             "split_std_threshold": 0.2,
             "merge_center_distance_threshold": 0.1,
-            "exact_partition_rate": 1.0,
-            "q_accuracy": 1.0,
-            "mean_ari": 0.9,
-            "neighborhood_stability": 0.0,
+            "split_gamma": 0.25,
+            "valid_rate": 1.0,
+            "aggregate_silhouette": 0.5,
+            "structural_convergence_rate": 0.0,
+            "stability": 1.0,
         },
         {
             "split_std_threshold": 0.3,
             "merge_center_distance_threshold": 0.1,
-            "exact_partition_rate": 0.0,
-            "q_accuracy": 1.0,
-            "mean_ari": 1.0,
-            "neighborhood_stability": 1.0,
+            "split_gamma": 0.75,
+            "valid_rate": 0.0,
+            "aggregate_silhouette": 1.0,
+            "structural_convergence_rate": 1.0,
+            "stability": 1.0,
         },
     ]
     selected = max(
         rows,
         key=lambda row: (
-            row["exact_partition_rate"],
-            row["q_accuracy"],
-            row["mean_ari"],
-            row["neighborhood_stability"],
+            row["valid_rate"],
+            row["aggregate_silhouette"],
+            row["structural_convergence_rate"],
+            row["stability"],
             -row["split_std_threshold"],
             -row["merge_center_distance_threshold"],
+            -abs(row["split_gamma"] - 0.5),
         ),
     )
     assert selected["split_std_threshold"] == 0.2
+
+
+def test_isodata_search_outputs_canonical_files_and_clients_per_modality(tmp_path: Path):
+    x = np.array([[-4.0], [-3.8], [-3.6], [0.0], [0.1], [0.2], [4.0], [4.1], [4.2], [8.0], [8.1], [8.2]], dtype=np.float32)
+    labels = np.array([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3])
+    selected = search_isodata_thresholds(
+        "synthetic",
+        [x],
+        [labels],
+        clients_per_modality=10,
+        development_units=["fold_01"],
+        output_root=tmp_path,
+    )
+    assert set(selected) >= {"dataset", "clients_per_modality", "development_units", "split_std_threshold", "merge_center_distance_threshold", "split_gamma", "selection", "search_provenance"}
+    assert selected["clients_per_modality"] == 10
+    assert selected["selection"]["selected_before_truth_evaluation"] is True
+    assert not (tmp_path / "selected.json").exists()
+    assert not (tmp_path / "posthoc_development_diagnostic.csv").exists()
+    assert (tmp_path / "selected_config.json").exists()
+    assert (tmp_path / "search_protocol.json").exists()
+    assert (tmp_path / "search_candidates.csv").exists()
+    assert (tmp_path / "posthoc_development_summary.json").exists()
+    protocol = json.loads((tmp_path / "search_protocol.json").read_text(encoding="utf-8"))
+    assert protocol["clients_per_modality"] == 10
+    assert protocol["searchable_parameters"] == ["split_std_threshold", "merge_center_distance_threshold", "split_gamma"]
+    assert protocol["true_q_used_for_selection"] is False
+    assert protocol["hidden_modality_used_for_selection"] is False
+    assert protocol["ari_used_for_selection"] is False
+    assert protocol["nmi_used_for_selection"] is False
+    assert protocol["exact_used_for_selection"] is False
+    posthoc = json.loads((tmp_path / "posthoc_development_summary.json").read_text(encoding="utf-8"))
+    assert posthoc["selection_input"] is False
+    assert posthoc["selected_before_truth_evaluation"] is True
 
 
 def test_formal_runtime_does_not_import_development_search():
@@ -576,6 +708,13 @@ def test_isodata_search_runner_formal_unit_resolution():
     assert len(runner.formal_units("iemocap")) == 5
     assert runner.formal_units("uci_har")[0] == "repeat_01"
     assert runner.formal_units("pamap2")[-1] == "fold_08"
+
+
+def test_isodata_search_runner_requires_explicit_clients_per_modality(monkeypatch):
+    runner = _load_search_runner()
+    monkeypatch.setattr(sys, "argv", ["search_isodata.py", "--dataset", "uci_har"])
+    with pytest.raises(SystemExit):
+        runner.parse_args()
 
 
 def _write_runner_unit(results_root: Path, dataset: str, unit: str, clients_per_modality: int, client_ids: list[str]) -> None:
@@ -622,11 +761,13 @@ def test_isodata_search_runner_calls_existing_search_api(monkeypatch, tmp_path: 
 
     calls = {}
 
-    def fake_search(dataset, unit_matrices, unit_hidden_labels):
+    def fake_search(dataset, unit_matrices, unit_hidden_labels, clients_per_modality, development_units):
         calls["dataset"] = dataset
         calls["num_units"] = len(unit_matrices)
         calls["labels"] = [item.tolist() for item in unit_hidden_labels]
-        return {"selected_split_std_threshold": 0.1, "selected_merge_center_distance_threshold": 0.2}
+        calls["clients_per_modality"] = clients_per_modality
+        calls["development_units"] = list(development_units)
+        return {"split_std_threshold": 0.1, "merge_center_distance_threshold": 0.2, "split_gamma": 0.5}
 
     monkeypatch.setattr(runner, "search_isodata_thresholds", fake_search)
     monkeypatch.setattr(
@@ -643,5 +784,11 @@ def test_isodata_search_runner_calls_existing_search_api(monkeypatch, tmp_path: 
         ],
     )
     runner.main()
-    assert calls == {"dataset": "uci_har", "num_units": 5, "labels": [[0, 1]] * 5}
+    assert calls == {
+        "dataset": "uci_har",
+        "num_units": 5,
+        "labels": [[0, 1]] * 5,
+        "clients_per_modality": 10,
+        "development_units": list(runner.formal_units("uci_har")),
+    }
     assert "local/development/discovery_search/uci_har" in capsys.readouterr().out

@@ -112,12 +112,15 @@ def main() -> None:
         dataset=args.dataset,
         unit_matrices=unit_matrices,
         unit_hidden_labels=unit_hidden_labels,
+        clients_per_modality=args.clients_per_modality,
+        development_units=formal_units(args.dataset),
     )
     print(
         "Development-only ISODATA search complete: "
         f"output=local/development/discovery_search/{args.dataset} "
-        f"split={selected['selected_split_std_threshold']} "
-        f"merge={selected['selected_merge_center_distance_threshold']}"
+        f"split={selected['split_std_threshold']} "
+        f"merge={selected['merge_center_distance_threshold']} "
+        f"gamma={selected['split_gamma']}"
     )
 
 

@@ -186,12 +186,14 @@ results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/standar
 results/partition/<dataset>/clients_per_modality_<N>/<unit>/train_clients/client_*.pt
 ```
 
-它使用 training-side client hidden truth 做 offline development scoring，并写入：
+它搜索 `split_std_threshold`、`merge_center_distance_threshold`、`split_gamma`。selection 使用 development-unit silhouette 做 unsupervised dataset-level selection；training-side hidden truth 只用于 selected config 之后的 post-hoc diagnostic，并写入：
 
 ```text
 local/development/discovery_search/<dataset>/
-├── grid_results.csv
-└── selected.json
+├── search_candidates.csv
+├── selected_config.json
+├── search_protocol.json
+└── posthoc_development_summary.json
 ```
 
-该工具不会自动修改 formal ISODATA 参数。`selected.json` 中的阈值必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
+该工具不会自动修改 formal ISODATA 参数。`selected_config.json` 中的 dataset-level config 必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
