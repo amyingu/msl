@@ -124,6 +124,11 @@ def merge_allowed(iteration: int, q: int, params: ISODATAParams) -> bool:
     return bool(iteration % 2 == 0)
 
 
+def cluster_sizes_uniform(labels: np.ndarray) -> bool:
+    counts = np.bincount(relabel_contiguous(labels))
+    return bool(len(counts) <= 1 or np.all(counts == counts[0]))
+
+
 def apply_best_split(x: np.ndarray, labels: np.ndarray, stats: list[dict], global_delta: float, params: ISODATAParams) -> tuple[np.ndarray, dict]:
     q = len(stats)
     bootstrap = q < int(params.bootstrap_min_clusters)
@@ -235,7 +240,13 @@ def run_isodata(x: np.ndarray, params: ISODATAParams) -> tuple[np.ndarray, dict]
                 "membership_changed": bool(changed),
             }
         )
-        if not changed and not split_info["accepted"] and not merge_info["accepted"]:
+        inactive_phase = not changed and not split_info["accepted"] and not merge_info["accepted"]
+        inactive_merge_with_unbalanced_clusters = (
+            inactive_phase
+            and merge_info.get("reason") != "phase_not_allowed"
+            and not cluster_sizes_uniform(labels)
+        )
+        if inactive_phase and not inactive_merge_with_unbalanced_clusters:
             convergence = "stable_membership_no_structural_operation"
             break
     labels = relabel_contiguous(labels)

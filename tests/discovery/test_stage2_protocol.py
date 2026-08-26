@@ -262,6 +262,57 @@ def test_isodata_initial_q1_bootstrap_split_and_qmax():
     assert len(np.unique(labels)) <= 2
 
 
+def test_isodata_inactive_merge_phase_after_bootstrap_does_not_terminate_when_unbalanced():
+    x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
+    labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0))
+    assert len(meta["trace"]) > 3
+    assert meta["trace"][2]["phase"] == "merge"
+    assert meta["trace"][2]["merge"]["accepted"] is False
+    assert meta["trace"][3]["phase"] == "split"
+    assert meta["trace"][3]["split"]["accepted"] is True
+    assert len(np.unique(labels)) == 3
+
+
+def test_isodata_true_q_above_two_synthetic_structure_does_not_collapse_to_q2():
+    x = np.array(
+        [[-9.0], [-8.0], [-7.0], [-6.0], [-5.0], [-4.0], [0.0], [0.1], [0.2], [0.3], [0.4], [0.5], [6.0], [6.1], [6.2], [6.3], [6.4], [6.5]],
+        dtype=np.float32,
+    )
+    labels, _ = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0))
+    assert len(np.unique(labels)) == 3
+
+
+def test_isodata_stable_structure_eventually_terminates_before_max_iter():
+    x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
+    _, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=20))
+    assert meta["convergence"] == "stable_membership_no_structural_operation"
+    assert meta["trace"][-1]["iteration"] < 20
+
+
+def test_isodata_max_iter_remains_hard_bound():
+    x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
+    _, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=1))
+    assert meta["convergence"] == "max_iter"
+    assert meta["trace"][-1]["iteration"] == 1
+
+
+def test_isodata_stopping_fix_is_deterministic():
+    x = np.array([[-8.0], [-7.0], [-6.0], [0.0], [0.1], [0.2], [8.0], [8.1], [8.2]], dtype=np.float32)
+    params = ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=20)
+    first_labels, first_meta = run_isodata(x, params)
+    second_labels, second_meta = run_isodata(x, params)
+    assert np.array_equal(first_labels, second_labels)
+    assert first_meta["trace"] == second_meta["trace"]
+
+
+def test_isodata_uci_style_balanced_q2_structure_does_not_over_split():
+    x = np.array([[-3.0], [-2.9], [-2.8], [-2.7], [-2.6], [-2.5], [3.0], [3.1], [3.2], [3.3], [3.4], [3.5]], dtype=np.float32)
+    labels, meta = run_isodata(x, ISODATAParams(split_std_threshold=0.01, merge_center_distance_threshold=0.0, max_iter=20))
+    assert len(np.unique(labels)) == 2
+    assert meta["convergence"] == "stable_membership_no_structural_operation"
+    assert meta["trace"][-1]["iteration"] == 2
+
+
 def test_isodata_merge_pmax_and_no_multi_merge_same_phase():
     x = np.array([[0.0], [0.1], [0.2], [5.0], [5.1], [5.2]], dtype=np.float32)
     labels = np.array([0, 0, 1, 1, 2, 2])
