@@ -318,6 +318,7 @@ def run_isodata(x: np.ndarray, params: ISODATAParams) -> tuple[np.ndarray, dict]
         "q_hat": int(len(np.unique(labels))),
         "split_std_threshold": float(params.split_std_threshold),
         "merge_center_distance_threshold": float(params.merge_center_distance_threshold),
+        "split_gamma": float(params.split_gamma),
         "initial_clusters": int(params.initial_clusters),
         "q_max": int(params.q_max),
         "random_state": int(params.random_state),
