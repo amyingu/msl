@@ -1,12 +1,12 @@
 # 1. 数据准备与划分
 
-本文档只记录当前仓库的数据准备和第一阶段数据划分运行方式。所有命令默认在项目根目录执行，并使用 `mpsl` 环境。
+本文档记录当前仓库的数据准备、Stage 1 数据划分、Stage 2 discovery 和 Stage 3 training 运行方式。所有命令默认在项目根目录执行，并使用 `msl` 环境。
 
 当前步骤的有效代码只保留在 `experiments/partition/`、`src/MSL/partition/`、`src/MSL/preprocessing/` 和 `tools/preprocessing/`。根目录 `code/` 下的内容仅作为后续参考保留，不参与当前实验框架。
 
 ```bash
-cd /home/shuang/myWorkspace/semantic_split_multimodal
-conda activate mpsl
+cd /home/shuang/myWorkspace/msl
+conda activate msl
 ```
 
 可先确认当前环境：
@@ -288,3 +288,195 @@ local/development/discovery_search/<dataset>/
 ```
 
 该工具不会自动修改 formal ISODATA 参数。`selected_config.json` 中的 dataset-level config 必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
+
+# 3. Stage 3 No-D2D Training
+
+Stage 3 训练 No-D2D distributed multimodal Split Learning learner。训练阶段使用 distributed unimodal clients，经 scheduler 选择固定预算客户端，再进行 common-label weak multimodal binding、Split Learning cut/gradient return 和 server set fusion。训练 batch 是 weak/pseudo multimodal sets，不是 naturally paired training；formal test 使用 Stage 1 保存的 naturally paired `test_multimodal.pt`。
+
+## 3.1 正式数据单元
+
+| 数据集 | `--unit` 取值 |
+| --- | --- |
+| `uci_har` | `repeat_01`、`repeat_02`、`repeat_03`、`repeat_04`、`repeat_05` |
+| `mhealth` | `fold_01`、`fold_02`、`fold_03`、`fold_04`、`fold_05` |
+| `pamap2` | `fold_01`、`fold_02`、`fold_03`、`fold_04`、`fold_05`、`fold_06`、`fold_07`、`fold_08` |
+| `iemocap` | `fold_01`、`fold_02`、`fold_03`、`fold_04`、`fold_05` |
+
+正式主设置使用 `--clients-per-modality 10`，但 CLI 继续允许其他正整数。
+
+## 3.2 RandomSL 训练命令
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler random \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+## 3.3 Ours 训练命令
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler ours \
+  --discovery-method isodata \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+Ours 只读取 `assignments.csv` 的 `client_id,pred_cluster` 用于 scheduling。`pred_cluster` 不用于 binding、fusion slot、projection ownership、classifier 或 test routing。
+
+## 3.4 Oracle 训练命令
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler oracle \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+Oracle 只作为 upper bound，不是 unknown-modality 方法。
+
+## 3.5 训练 CLI 参数
+
+| 参数 | 取值范围 | 默认值 | 正式建议 |
+| --- | --- | --- | --- |
+| `--dataset` | `uci_har`、`mhealth`、`pamap2`、`iemocap` | 必填 | 按实验数据集选择 |
+| `--clients-per-modality` | 正整数 | 必填 | `10` |
+| `--unit` | 见正式数据单元表 | 必填 | 每个 formal unit 跑一条 trajectory |
+| `--scheduler` | `random`、`ours`、`oracle` | 必填 | 三种条件都跑 |
+| `--discovery-method` | `isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic` | 无 | 仅 `--scheduler ours` 使用 |
+| `--fusion` | `mean`、`attention`、`deepsets`、`set_transformer` | 必填 | 第一版主结果可用 `mean` |
+| `--clients-per-round` | 正整数 | `8` | 主设置 `8` |
+| `--seed` | 整数 | `101` | 主设置 `101`，每个 unit 一条 trajectory |
+| `--eval-every` | 大于等于 0 的整数 | `5` | `5`；`0` 表示只保留 final evaluation |
+| `--device` | `auto`、`cpu`、`cuda`、`cuda:<编号>`、`mps` | `auto` | `auto` |
+| `--results-root` | 可写目录 | `results` | `results` |
+
+`auto` device resolver 顺序为 CUDA、MPS、CPU。Random 和 Oracle 传入 `--discovery-method` 会 fail-fast；Ours 不传 `--discovery-method` 会 fail-fast。
+
+## 3.6 Fusion 选择
+
+`mean`、`attention`、`deepsets`、`set_transformer` 都使用同一 Stage3 server topology：shared projection、permutation-invariant fusion、shared backbone、classifier。训练和 paired test 使用相同 fusion type 和训练后的参数；没有 cluster-specific fusion。
+
+## 3.7 单次训练输出
+
+输出目录格式：
+
+```text
+results/training/<dataset>/clients_per_modality_<N>/<unit>/<condition>/<fusion>/seed_<seed>/
+```
+
+`condition` 命名：
+
+```text
+random
+oracle
+ours_<discovery_method>
+```
+
+正式成功 run 至少包含：
+
+```text
+config.json
+training_log.csv
+posthoc_coverage.csv
+convergence.csv
+metrics_final.json
+run_summary.json
+checkpoint_final.pt
+```
+
+当 `--eval-every > 0` 时，还会生成 derived PNG：
+
+```text
+convergence_accuracy.png
+convergence_macro_f1.png
+convergence_weighted_f1.png
+```
+
+`convergence.csv` 使用 `cumulative_training_seconds` 表示不包含 diagnostic paired evaluation 的累计训练时间。`--eval-every 0` 关闭 intermediate evaluation，但训练结束仍写入 final evaluation row。
+
+## 3.8 单独 paired evaluation
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/evaluate.py \
+  --checkpoint <path/to/checkpoint_final.pt> \
+  --device auto
+```
+
+`checkpoint_final.pt` 是 round-200 final learner。评估会重建相同 fusion type，加载训练后的 client encoders 和 server 参数，并在 naturally paired `test_multimodal.pt` 上计算 `accuracy`、`macro_f1`、`weighted_f1`。
+
+## 3.9 Dataset-level aggregation
+
+正式聚合命令：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/aggregate.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --fusion mean \
+  --clients-per-round 8 \
+  --results-root results
+```
+
+默认输出目录：
+
+```text
+results/training/<dataset>/clients_per_modality_<N>/_aggregate/scheduler_comparison_<fusion>_B<clients_per_round>/
+```
+
+正式聚合默认要求所有 formal units 和默认 conditions `random`、`ours_isodata`、`oracle` 都存在，并且只接收 `metrics_final.json` 中 `training_completed=true` 且 `round=200` 的结果。debug 时可显式使用 `--allow-incomplete`，正式结果不推荐。
+
+聚合输出：
+
+```text
+final_metrics_summary.csv
+convergence_summary.csv
+target_per_unit.csv
+target_summary.csv
+coverage_summary.csv
+aggregate_manifest.json
+```
+
+target protocol 固定为 `macro_f1`，target ratios 为 `0.60`、`0.75`、`0.90`。每个 unit 的 target 定义为：
+
+```text
+target_value = target_ratio * Oracle_final_macro_f1_of_same_unit
+```
+
+target crossing 使用 first crossing；target time 使用 `cumulative_training_seconds`，不包含 diagnostic evaluation 时间。未达到 target 的 unit 在 `target_per_unit.csv` 中 `first_round` 和 `training_time_seconds` 为空，不会强行记为 round 200。
+
+## 3.10 独立 convergence analysis
+
+如果只需要对少量 curves 做 Oracle-relative target analysis，可以使用：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/analyze_convergence.py \
+  --curve ours <path/to/ours/convergence.csv> \
+  --oracle-final-metrics <path/to/oracle/metrics_final.json> \
+  --output-csv <path/to/target_analysis.csv> \
+  --output-json <path/to/target_analysis.json>
+```
+
+该入口默认 target ratios 同样是 `0.60`、`0.75`、`0.90`，target metric 是 `macro_f1`。

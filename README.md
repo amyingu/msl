@@ -3,8 +3,8 @@
 ## 1. 进入环境
 
 ```bash
-cd /home/shuang/myWorkspace/semantic_split_multimodal
-conda activate mpsl
+cd /home/shuang/myWorkspace/msl
+conda activate msl
 ```
 
 ## 2. 数据集预处理
@@ -197,3 +197,77 @@ local/development/discovery_search/<dataset>/
 ```
 
 该工具不会自动修改 formal ISODATA 参数。`selected_config.json` 中的 dataset-level config 必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
+
+# 三、Stage 3 No-D2D Training
+
+完整 Stage 3 参数表、输出 schema 和 aggregation 说明见 `README.zh-CN.md`。常用训练入口如下。
+
+RandomSL：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler random \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+Ours：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler ours \
+  --discovery-method isodata \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+Oracle upper bound：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --scheduler oracle \
+  --fusion mean \
+  --clients-per-round 8 \
+  --seed 101 \
+  --eval-every 5 \
+  --device auto \
+  --results-root results
+```
+
+单独 paired evaluation：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/evaluate.py \
+  --checkpoint <path/to/checkpoint_final.pt> \
+  --device auto
+```
+
+Dataset-level aggregation：
+
+```bash
+PYTHONPATH=src conda run -n msl python experiments/training/aggregate.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --fusion mean \
+  --clients-per-round 8 \
+  --results-root results
+```
+
+Stage 3 target ratios 固定为 `0.60`、`0.75`、`0.90`，target metric 为 `macro_f1`，并按每个 unit 的 Oracle final macro-F1 归一化。

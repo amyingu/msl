@@ -21,13 +21,21 @@ def resolve_device(requested: str = "auto") -> torch.device:
 
     value = str(requested).strip().lower()
     if value == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if torch.cuda.is_available():
+            return torch.device("cuda")
+        if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+            return torch.device("mps")
+        return torch.device("cpu")
     if value == "cpu":
         return torch.device("cpu")
     if value in {"cuda", "gpu"}:
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA was requested but is not available in this process.")
         return torch.device("cuda")
+    if value == "mps":
+        if getattr(torch.backends, "mps", None) is None or not torch.backends.mps.is_available():
+            raise RuntimeError("MPS was requested but is not available in this process.")
+        return torch.device("mps")
 
     match = _CUDA_INDEX_RE.match(value)
     if match is not None:
