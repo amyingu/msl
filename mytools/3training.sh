@@ -65,7 +65,7 @@ for i in {01..05}; do
             --unit fold_$i \
             --scheduler oracle \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 8 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -82,7 +82,7 @@ for i in {01..05}; do
             --unit fold_$i \
             --scheduler random \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 8 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -101,7 +101,7 @@ for i in {01..05}; do
                 --scheduler ours \
                 --discovery-method $j \
                 --fusion $k \
-                --clients-per-round 4 \
+                --clients-per-round 8 \
                 --seed 101 \
                 --eval-every 5 \
                 --device auto \
@@ -120,7 +120,7 @@ for i in {01..08}; do
             --unit fold_$i \
             --scheduler oracle \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 6 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -137,7 +137,7 @@ for i in {01..08}; do
             --unit fold_$i \
             --scheduler random \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 6 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -156,7 +156,7 @@ for i in {01..08}; do
                 --scheduler ours \
                 --discovery-method $j \
                 --fusion $k \
-                --clients-per-round 4 \
+                --clients-per-round 6 \
                 --seed 101 \
                 --eval-every 5 \
                 --device auto \
@@ -175,7 +175,7 @@ for i in {01..05}; do
             --unit fold_$i \
             --scheduler oracle \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 6 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -192,7 +192,7 @@ for i in {01..05}; do
             --unit fold_$i \
             --scheduler random \
             --fusion $k \
-            --clients-per-round 4 \
+            --clients-per-round 6 \
             --seed 101 \
             --eval-every 5 \
             --device auto \
@@ -211,7 +211,7 @@ for i in {01..05}; do
                 --scheduler ours \
                 --discovery-method $j \
                 --fusion $k \
-                --clients-per-round 4 \
+                --clients-per-round 6 \
                 --seed 101 \
                 --eval-every 5 \
                 --device auto \
