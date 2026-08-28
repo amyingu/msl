@@ -1,281 +1,802 @@
-# MSL 项目代码库详细说明
+# MSL 当前论文实现与论文写作参考
 
-本文档面向论文写作与代码查阅，独立说明当前仓库的真实实现。实验主线以 `src/`、`experiments/`、`tools/` 与当前正式产物目录约定为准；`code/` 与 `local/old-archive/` 下的内容属于历史参考或本地归档，不作为当前复现实验入口。
+本文档不是主要 reproduction manual。`README.md` 负责环境、命令、CLI、运行步骤与输出路径；本文档负责把当前 active implementation 组织为可供论文“方法”和“实验设置”改写的技术说明。本文档只描述当前 `src/`、`experiments/`、`tools/`、`mytools/nohup-server2.sh` 所对应的 Stage1 / Stage2 / Stage3 协议，不混入历史 `code/` 协议，也不把尚未实现的 D2D 阶段写成当前结果。
 
-## 1. 数据集详情
+## 1. 论文问题定义与总体方法
 
-| 数据集名称 | 模态名称 | 使用原生数据还是预处理后的数据 | 划分方式 | 总体样本量 | 任务类型 | 数据集类型 |
-| --- | --- | --- | --- | --- | --- | --- |
-| UCI-HAR | `acc`、`gyro` | 原生惯性信号；读取 `train/test/Inertial Signals` | 官方 subject-disjoint split；`repeat_01` 至 `repeat_05` 只改变客户端划分 seed | 10299 | 6 类活动分类 | 人类活动识别 |
-| MHEALTH | `acc`、`gyro`、`mag`、`ecg` | 原生日志文件；代码内滑窗与训练集统计归一化 | 5-fold subject split；每折 train 8 人、test 2 人 | 5254 | 12 类活动分类 | 人类活动识别 |
-| PAMAP2 | `acc`、`gyro`、`mag` | 预处理滑窗缓存；未使用外部特征模型 | 8-fold LOSO；使用 subject 101-108，排除 subject 109 | 19322 | 12 类活动分类 | 人类活动识别 |
-| IEMOCAP | `audio`、`video`、`text` | 预处理冻结特征；MFCC、MobileViT-XS、DistilBERT | 5-fold session-LOSO；每折 test 1 个 Session | 5531 | 4 类情感分类 | 情感识别 |
+### 1.1 Distributed Multimodal Split Learning 场景
 
-总体样本量指配对样本数。Stage 1 会把每个真实模态拆成单模态客户端，因此 `client_meta.csv` 中各客户端样本数之和会按模态重复计数，不能直接当作配对样本总量。
+当前论文实现面向 Distributed Multimodal Split Learning。训练环境满足：
 
-### 1.1 默认数据目录
+- every distributed client is individually unimodal；
+- client population jointly spans multiple physical modalities；
+- server initially does not know client modality identity；
+- true number of modalities \(Q\) is not assumed known by Ours；
+- naturally paired multimodal samples are not required across distributed clients during training；
+- all clients share the same downstream classification task。
+
+因此，训练阶段的核心难点不是“如何在单个客户端上完成本地多模态推理”，而是：在服务器不知道客户端真实模态身份、且训练客户端都是单模态的条件下，如何调度客户端并构造可用于多模态融合训练的 weak semantic sets。
+
+### 1.2 训练阶段与测试阶段
+
+训练阶段只使用 distributed unimodal training clients。不同客户端之间没有 naturally paired multimodal training samples，也没有 D2D sample exchange。Stage3 通过 common-label weak binding 构造 label-conditioned weak multimodal set。
+
+Formal inference 阶段允许并且预期使用 naturally paired multimodal test samples。测试集来自 Stage1 保存的 `test_multimodal.pt`，代表最终多模态任务设置。
+
+### 1.3 三个贡献点
+
+| Contribution | 问题 | 方法 | 作用 |
+| --- | --- | --- | --- |
+| C1 | server 不知道客户端模态 | class-centroid-distance fingerprint + unknown-Q discovery | 得到 latent modality clusters |
+| C2 | 随机调度可能不能覆盖多模态信息 | predicted-cluster-aware fixed-budget scheduling | 提升每轮真实 modality coverage 与训练质量 |
+| C3 | D2D acceleration | 当前 No-D2D 文档中只标记为后续阶段 | 不在当前 active Stage3 中实现 |
+
+C3 不应写成当前已经实现。当前 active Stage3 是 No-D2D Split Learning。
+
+### 1.4 整体数据流
 
 ```text
-local/datasets/
-├── UCI-HAR/
-├── MHEALTH/
-├── PAMAP2/
-└── IEMOCAP/
-    ├── IEMOCAP_full/IEMOCAP_full_release/
-    ├── processed/mfcc_mobilevit_xs_distilbert_v1/
-    └── model_cache/
+distributed unimodal clients
+-> task-conditioned modality fingerprint
+-> unknown-modality discovery
+-> predicted-cluster-aware client scheduling
+-> label-conditioned weak multimodal binding
+-> Split Learning
+-> permutation-invariant multimodal fusion
+-> naturally paired multimodal inference
 ```
 
-Stage 1 输出目录：
+## 2. 数据集与正式实验单位
 
-```text
-results/partition/<dataset>/clients_per_modality_<N>/<unit>/
-├── dataset_partition.json
-├── client_meta.csv
-├── train_clients/client_*.pt
-└── test_multimodal.pt
-```
+### 2.1 数据集概览
 
-`train_clients/client_*.pt` 是单模态客户端文件，包含 `client_id`、隐藏真实模态字段 `hidden_modality_id` / `hidden_modality_name`、单模态 `samples`、`labels`、`encoder_type`、`input_shape`；IEMOCAP 还包含 `sequence_lengths`。`test_multimodal.pt` 保存自然配对的多模态测试集。
+| Dataset | Physical modalities | Q | Classes | Formal units | Test protocol |
+| --- | --- | ---: | ---: | --- | --- |
+| UCI-HAR | `acc`, `gyro` | 2 | 6 | 5 repeats | official subject-disjoint test |
+| MHEALTH | `acc`, `gyro`, `mag`, `ecg` | 4 | 12 | 5 subject folds | subject 5-fold test |
+| PAMAP2 | `acc`, `gyro`, `mag` | 3 | 12 | 8 LOSO folds | subject LOSO test |
+| IEMOCAP | `audio`, `video`, `text` | 3 | 4 | 5 session-LOSO folds | session-LOSO test |
 
-### 1.2 数据预处理与划分细节
+| Dataset | Input per modality | Preprocessing |
+| --- | --- | --- |
+| UCI-HAR | `acc [6,128]`, `gyro [3,128]` | 读取官方 `train/test/Inertial Signals`；标签 `1..6` 映射到 `0..5` |
+| MHEALTH | `acc [9,128]`, `gyro [6,128]`, `mag [6,128]`, `ecg [2,128]` | 原始日志滑窗：`window_size=128`、`stride=64`、`min_label_purity=0.6`；丢弃 label 0；train 统计归一化 |
+| PAMAP2 | `acc [9,200]`, `gyro [9,200]`, `mag [9,200]` | 预处理 subject cache；列均值补 NaN；`window_size=200`、`stride=100`、`min_label_purity=0.6`、`drop_other=True` |
+| IEMOCAP | `audio [1200,40]`, `video [16,384]`, `text [64,768]` | frozen features：MFCC、MobileViT-XS frame embedding、DistilBERT token embedding |
 
-UCI-HAR 读取官方 9 个 inertial signal 文件。`acc` 由 `body_acc_x/y/z` 与 `total_acc_x/y/z` 组成，形状为 `[6,128]`；`gyro` 由 `body_gyro_x/y/z` 组成，形状为 `[3,128]`。标签从官方 `1..6` 映射到 `0..5`。训练 subject 为 `[1,3,5,6,7,8,11,14,15,16,17,19,21,22,23,25,26,27,28,29,30]`，测试 subject 为 `[2,4,9,10,12,13,18,20,24]`。
+| Dataset | Clients per modality | Total clients per formal unit |
+| --- | ---: | ---: |
+| UCI-HAR | 10 | 20 |
+| MHEALTH | 10 | 40 |
+| PAMAP2 | 10 | 30 |
+| IEMOCAP | 10 | 30 |
 
-MHEALTH 读取 `mHealth_subject<SUBJECT_ID>.log`，每行 23 维特征加 1 维标签。按传感器类型拆分：`acc` 使用 9 通道，`gyro` 使用 6 通道，`mag` 使用 6 通道，`ecg` 使用 2 通道。滑窗参数固定为 `window_size=128`、`stride=64`、`min_label_purity=0.6`，丢弃空标签 `0`，标签减 1 后用于 12 类分类。每折先在训练集统计均值和标准差，再用于归一化 train/test。
+总体样本量口径为配对样本数：
 
-PAMAP2 预处理读取 protocol subject 文件，先用列均值补全 NaN，再按传感器类型取列：`acc`、`gyro`、`mag` 均为 9 通道。滑窗参数固定为 `window_size=200`、`stride=100`、`min_label_purity=0.6`、`drop_other=True`。使用活动 ID `[1,2,3,4,5,6,7,12,13,16,17,24]` 并重映射为 `0..11`。缓存目录为 `processed/window_cache/sensor_type_w200_s100_purity0p6_dropother/`。当前本地缓存中 subject 101-108 的总窗口数为 19322；正式 loader 会校验缓存元数据，若原始文件变化则要求重新运行 `tools/preprocessing/prepare_pamap2.py`。
+| Dataset | Paired samples | Task type | Dataset type |
+| --- | ---: | --- | --- |
+| UCI-HAR | 10299 | 6-class activity classification | 人类活动识别 |
+| MHEALTH | 5254 | 12-class activity classification | 人类活动识别 |
+| PAMAP2 | 19322 | 12-class activity classification | 人类活动识别 |
+| IEMOCAP | 5531 | 4-class emotion classification | 情感识别 |
 
-IEMOCAP 只保留 `ang`、`hap`、`exc`、`sad`、`neu`，其中 `hap` 与 `exc` 合并为 happy 类；最终标签为 angry、happy_or_excited、sad、neutral。manifest 固定要求 5531 条 utterance。音频使用 16 kHz MFCC，`n_mfcc=40`、`n_fft=400`、`win_length=400`、`hop_length=160`、`n_mels=64`、`max_frames=1200`，长序列通过 adaptive average pooling 压到最大帧数。文本使用 `distilbert-base-uncased` 的 frozen token embeddings，`max_tokens=64`。视频使用 `timm` 的 `mobilevit_xs.cvnets_in1k` frozen frame embedding，`num_classes=0`、`global_pool="avg"`，每条 utterance 取 16 帧，按说话人裁剪左右半屏并保留垂直 `[0.20,0.80]` 区域。三模态缓存形状分别为 `audio [1200,40]`、`video [16,384]`、`text [64,768]`。
+### 2.2 数据预处理
 
-## 2. 模态编码器
+| Dataset | Native / processed | Active implementation details |
+| --- | --- | --- |
+| UCI-HAR | 原生数据 | `acc` 合并 `body_acc_x/y/z` 与 `total_acc_x/y/z`；`gyro` 使用 `body_gyro_x/y/z`。 |
+| MHEALTH | 原生数据 + 代码内滑窗 | 每行 23 维特征和 1 维标签，按传感器列拆成四个模态；每折 train/test 按训练统计归一化。 |
+| PAMAP2 | 预处理滑窗缓存 | 使用 activity IDs `[1,2,3,4,5,6,7,12,13,16,17,24]`，subject 109 不进入正式 folds。 |
+| IEMOCAP | 预处理冻结特征 | `hap` 与 `exc` 合并；保留 angry、happy_or_excited、sad、neutral 四类。 |
 
-所有 Stage 2 与 Stage 3 客户端编码器由 `src/MSL/models/encoders.py` 创建，输出 latent 维度固定为 `LATENT_DIM=128`。
+IEMOCAP frozen feature recipe 为 `mfcc_mobilevit_xs_distilbert_v1`。音频 MFCC 参数为 `sample_rate=16000`、`n_mfcc=40`、`n_fft=400`、`win_length=400`、`hop_length=160`、`n_mels=64`、`max_frames=1200`。文本模型为 `distilbert-base-uncased`，`max_tokens=64`。视频模型为 `mobilevit_xs.cvnets_in1k`，每条 utterance 取 `16` 帧，使用说话人半屏裁剪和垂直 `[0.20,0.80]` 裁剪。
 
-| 数据集 | 模态 | 输入形状 | 编码器类型 | 具体参数 |
+### 2.3 Stage1 客户端构造
+
+Stage1 将每个 physical modality 的 training samples 划分成多个 independently stored unimodal clients。客户端 ID 使用 neutral client ID，如 `client_000`，不在 ID 中编码模态名。
+
+| Artifact | Semantic role | 论文含义 |
+| --- | --- | --- |
+| `train_clients/client_*.pt` | distributed unimodal training clients | 每个文件只包含一个真实模态的本地训练样本 |
+| `client_meta.csv` | client metadata | 记录隐藏真实模态，用于 oracle、post-hoc 和 evaluation provenance |
+| `dataset_partition.json` | split/client protocol metadata | 记录 unit、类别数、模态列表、客户端数与 split protocol |
+| `test_multimodal.pt` | naturally paired formal multimodal test set | 保存最终测试所需的配对多模态样本 |
+
+`hidden_modality_id` / `hidden_modality_name` 仅用于：
+
+- Oracle upper bound；
+- post-hoc analysis；
+- formal paired-test encoder-bank provenance。
+
+它们不得作为 Ours 的训练输入。Ours 训练输入中的模态相关信息只能来自 C1 输出的 `pred_cluster`。
+
+### 2.4 正式 train/test split 与 unit
+
+| Dataset | Train/test split | Units | Number of units |
+| --- | --- | --- | ---: |
+| UCI-HAR | official subject split | `repeat_01` ... `repeat_05` | 5 |
+| MHEALTH | subject 5-fold | `fold_01` ... `fold_05` | 5 |
+| PAMAP2 | subject 8-fold LOSO | `fold_01` ... `fold_08` | 8 |
+| IEMOCAP | session 5-fold LOSO | `fold_01` ... `fold_05` | 5 |
+
+Formal protocol 是：每个 unit、每个 condition 运行一条 training trajectory，`seed=101`。不要写成每个 fold 运行 5 个 training seeds。
+
+## 3. 客户端编码器
+
+### 3.1 编码器统一输出空间
+
+所有 Stage2 与 Stage3 客户端 encoder 均输出 128 维 latent：
+
+\[
+E_i(x)\in\mathbb R^{128}.
+\]
+
+该统一 latent dimension 使不同数据集、不同模态 encoder 都能连接到同一个 Stage3 server projection 与 fusion 接口。
+
+### 3.2 各数据集 encoder architecture
+
+| Dataset | Modality | Input shape | Encoder type | Architecture |
 | --- | --- | --- | --- | --- |
-| UCI-HAR | `acc` | `[6,128]` | `temporal_conv_gru` | Conv1d 通道 `(64,128,128)`，kernel `(7,5,3)`；GRU hidden `128`，2 层，双向；attention pooling；dropout `0.2` |
-| UCI-HAR | `gyro` | `[3,128]` | `temporal_conv_gru` | Conv1d 通道 `(64,128,128)`，kernel `(7,5,3)`；GRU hidden `128`，2 层，双向；attention pooling；dropout `0.2` |
-| MHEALTH | `acc` | `[9,128]` | `temporal_conv_gru` | Conv1d 通道 `(64,128,128)`，kernel `(7,5,3)`；GRU hidden `128`，2 层，双向；attention pooling；dropout `0.15` |
+| UCI-HAR | `acc` | `[6,128]` | `temporal_conv_gru` | Conv1d `(64,128,128)`, kernels `(7,5,3)`, BiGRU hidden 128 x 2 layers, attention pooling, dropout 0.2 |
+| UCI-HAR | `gyro` | `[3,128]` | `temporal_conv_gru` | 同 UCI-HAR `acc` |
+| MHEALTH | `acc` | `[9,128]` | `temporal_conv_gru` | Conv1d `(64,128,128)`, kernels `(7,5,3)`, BiGRU hidden 128 x 2 layers, attention pooling, dropout 0.15 |
 | MHEALTH | `gyro` | `[6,128]` | `temporal_conv_gru` | 同 MHEALTH `acc` |
 | MHEALTH | `mag` | `[6,128]` | `temporal_conv_gru` | 同 MHEALTH `acc` |
 | MHEALTH | `ecg` | `[2,128]` | `temporal_conv_gru` | 同 MHEALTH `acc` |
-| PAMAP2 | `acc` | `[9,200]` | `temporal_conv_gru` | Conv1d 通道 `(64,128,256)`，kernel `(7,5,3)`；GRU hidden `128`，2 层，双向；attention pooling；dropout `0.2` |
+| PAMAP2 | `acc` | `[9,200]` | `temporal_conv_gru` | Conv1d `(64,128,256)`, kernels `(7,5,3)`, BiGRU hidden 128 x 2 layers, attention pooling, dropout 0.2 |
 | PAMAP2 | `gyro` | `[9,200]` | `temporal_conv_gru` | 同 PAMAP2 `acc` |
 | PAMAP2 | `mag` | `[9,200]` | `temporal_conv_gru` | 同 PAMAP2 `acc` |
-| IEMOCAP | `audio` | `[1200,40]` | `conv_gru` | Conv1d 通道 `(64,128,256)`，kernel `5`；GRU hidden `256`，2 层，双向；length-aware attention pooling；dropout `0.2` |
-| IEMOCAP | `video` | `[16,384]` | `gru` | GRU hidden `256`，2 层，双向；length-aware attention pooling；dropout `0.2` |
-| IEMOCAP | `text` | `[64,768]` | `gru` | GRU hidden `256`，2 层，双向；length-aware attention pooling；dropout `0.2` |
+| IEMOCAP | `audio` | `[1200,40]` | `conv_gru` | Conv1d `(64,128,256)`, kernel `5`, BiGRU hidden 256 x 2 layers, length-aware attention pooling, dropout 0.2 |
+| IEMOCAP | `video` | `[16,384]` | `gru` | BiGRU hidden 256 x 2 layers, length-aware attention pooling, dropout 0.2 |
+| IEMOCAP | `text` | `[64,768]` | `gru` | 同 IEMOCAP `video` |
 
-`temporal_conv_gru` 的输入为 `[batch, channels, time]`，先经过 Conv1d/BatchNorm/ReLU/Dropout 堆叠，再转为时间序列输入 GRU，最后 attention pooling 并线性投影到 128 维。`conv_gru` 与 `gru` 的输入为 `[batch, time, dim]`；若提供 `sequence_lengths`，GRU 使用 `pack_padded_sequence`，attention pooling 也会 mask padding timestep。
+`temporal_conv_gru` 输入为 `[batch, channels, time]`。`conv_gru` 与 `gru` 输入为 `[batch, time, dim]`，并支持 `sequence_lengths` mask。
 
-## 3. Discovery 过程
+### 3.3 Stage2 supervised pretraining
 
-### 3.1 客户端预训练使用的是什么
+对 client \(i\)，Stage2 使用本地监督分类训练独立 encoder：
 
-Stage 2 在每个单模态客户端上独立训练一个监督分类模型 `ClientClassifier`：客户端 encoder 后接 `Linear(128,num_classes)` 分类头。优化目标是本地标签的交叉熵分类损失。预训练结束后只保存 encoder checkpoint，分类头不会进入 Stage 3。
+\[
+z=E_i(x),\qquad
+\mathrm{logits}=W_i z+b_i,
+\]
 
-| 数据集 | epochs | batch size | lr | weight decay | class weighting | max grad norm |
-| --- | --- | --- | --- | --- | --- | --- |
-| UCI-HAR | 5 | 64 | `5e-4` | `1e-4` | `none` | 5.0 |
-| MHEALTH | 5 | 64 | `5e-4` | `1e-4` | `inverse_sqrt` | 5.0 |
-| PAMAP2 | 5 | 64 | `3e-4` | `1e-4` | `inverse_sqrt` | 5.0 |
-| IEMOCAP | 5 | 32 | `2e-4` | `1e-4` | `inverse_sqrt` | 5.0 |
+\[
+\mathcal L_i=\mathrm{CE}(\mathrm{logits},y).
+\]
 
-随机种子为 `BASE_SEED + client_index`，其中 `BASE_SEED=42`。优化器为 `Adam`。`inverse_sqrt` 类权重按客户端标签计数的平方根倒数构造，并按出现类别的均值归一化。
+分类头 \(W_i,b_i\) 只用于预训练；Stage3 只继承 encoder \(E_i\)。
 
-### 3.2 Fingerprint 的构造与原理
+| Dataset | Epochs | Batch size | LR | Weight decay | Class weighting | Optimizer |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| UCI-HAR | 5 | 64 | `5e-4` | `1e-4` | `none` | Adam |
+| MHEALTH | 5 | 64 | `5e-4` | `1e-4` | `inverse_sqrt` | Adam |
+| PAMAP2 | 5 | 64 | `3e-4` | `1e-4` | `inverse_sqrt` | Adam |
+| IEMOCAP | 5 | 32 | `2e-4` | `1e-4` | `inverse_sqrt` | Adam |
 
-正式 fingerprint 类型为 `class_centroid_distance`。对每个客户端，代码先用预训练后的 encoder 计算本地全部样本 latent 表征 `z`，再按类别计算 centroid，最后计算所有类别中心两两欧氏距离并展平成向量。若类别数为 `C`，fingerprint 维度为 `C*(C-1)/2`：UCI-HAR 为 15 维，MHEALTH 与 PAMAP2 为 66 维，IEMOCAP 为 6 维。
+其他固定项：`max_grad_norm=5.0`，客户端预训练种子为 `BASE_SEED + client_index`，其中 `BASE_SEED=42`。
 
-该构造的直观原理是：同一物理模态下的客户端虽然不暴露模态名，但经过同构任务监督预训练后，其类别间相对几何结构应更接近；不同模态由于观测信号不同，类别可分性和类别间距离模式可能不同。正式聚类只读取标准化后的 fingerprint matrix 与 `client_id`；隐藏真实模态只用于 post-hoc 指标计算。
+## 4. C1：Unknown-Modality Discovery
 
-fingerprint 输出：
+### 4.1 为什么不能直接比较独立 encoder 的 latent coordinates
 
-```text
-results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/
-├── raw.csv
-├── standardized.csv
-├── standardization.json
-├── fingerprints.json
-├── pca_coordinates.npy
-├── before_clustering.png
-├── before_clustering.pdf
-└── client_encoders/client_*.pt
-```
+每个 \(E_i\) 都在对应客户端本地独立训练。即使两个客户端来自同一 physical modality，它们的 latent coordinate system 也不必逐维对齐。因此不能直接假设 \(z_i[k]\) 与 \(z_j[k]\) 具有相同语义。
 
-`raw.csv` 和 `standardized.csv` 第一列均为 `client_id`，后续列名为 `d_i_j`，表示类别 `i` 与类别 `j` 的 centroid distance。标准化采用当前 unit 内每个 fingerprint 维度的均值和标准差；若某维标准差为 0，则用 1 避免非有限值。
+同理，直接比较不同客户端 class centroid 的绝对坐标会强依赖 latent basis。本文方法希望比较的是 task-conditioned class geometry，而不是 arbitrary latent coordinates。
 
-### 3.3 聚类算法介绍
+### 4.2 Class-centroid-distance fingerprint 数学定义
 
-正式方法集合为 `isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`。
+对 client \(i\) 和 class \(c\)，定义本地 class subset：
 
-`kmeans_K` 使用 `sklearn.cluster.KMeans(n_clusters=K, random_state=42, n_init=10)`，直接在标准化 fingerprint 上运行，K 固定为方法名中的数值。
+\[
+D_{i,c}=\{(x,y)\in D_i\mid y=c\}.
+\]
 
-`auto_kmeans` 在候选 K `(2,3,4,5,6,7,8)` 中搜索，跳过 `K >= 样本数` 的候选；每个候选运行同样的 KMeans，并以 silhouette score 最大者作为最终 K，分数相同时选择较小 K。
+latent centroid 定义为：
 
-`gmm_bic` 在候选 Q `(2,3,4,5,6,7,8)` 中搜索，使用 `GaussianMixture(n_components=Q, covariance_type="full", n_init=1, random_state=42)`，选择 BIC 最小的 Q；若 BIC 相同选择较小 Q。
+\[
+\mu_{i,c}
+=
+\frac{1}{|D_{i,c}|}
+\sum_{(x,y)\in D_i,\ y=c}
+E_i(x).
+\]
 
-`isodata` 是仓库实现的 canonical-style ISODATA 变体。初始化先运行 KMeans，默认 `initial_clusters=2`、`q_max=8`、`min_cluster_size=2`、`max_iter=20`、`p_max=2`、`random_state=42`、`n_init=10`、`schedule="alternate_split_merge"`。奇数轮尝试 split，偶数轮尝试 merge。split 同时要求簇大小足够、最大维标准差超过 `split_std_threshold`、簇内平均距离 `delta_j` 超过全局平均距离；新中心沿最大标准差维度按 `split_gamma * sigma` 正负偏移。merge 会合并中心距离小于 `merge_center_distance_threshold` 的候选簇对，每轮最多合并 `p_max` 对。小簇会被修复合并到最近的大簇。
+对每对类别 \(c<c'\)，定义类别中心距离：
 
-当前冻结 ISODATA 阈值：
+\[
+d_{i,c,c'}
+=
+\|\mu_{i,c}-\mu_{i,c'}\|_2.
+\]
 
-| 数据集 | `split_std_threshold` | `merge_center_distance_threshold` | `split_gamma` |
+最终 fingerprint 为所有类别对距离按固定顺序拼接：
+
+\[
+f_i
+=
+[
+d_{i,1,2},
+d_{i,1,3},
+\dots,
+d_{i,C-1,C}
+].
+\]
+
+维度为：
+
+\[
+D_f
+=
+\binom{C}{2}
+=
+\frac{C(C-1)}{2}.
+\]
+
+| Dataset | C | Fingerprint dimension |
+| --- | ---: | ---: |
+| UCI-HAR | 6 | 15 |
+| MHEALTH | 12 | 66 |
+| PAMAP2 | 12 | 66 |
+| IEMOCAP | 4 | 6 |
+
+实现要求每个客户端 fingerprint 中所有 formal classes 都出现；若缺失类别，会 fail fast。
+
+### 4.3 Fingerprint 的几何意义
+
+Fingerprint 描述的是：“对于这个客户端观察到的物理信号，不同任务类别在 learned latent space 中彼此分离的相对几何模式”。
+
+如果某个 modality 对 class A/B 容易区分，其对应类别中心距离可能较大；如果另一个 modality 对 A/B 的信号差异不明显，对应距离可能较小。因此，同一 physical modality 的多个 client，虽然本地样本和 encoder 参数不同，其 task-conditioned inter-class geometry 有机会形成相似模式；不同 physical modalities 可能形成不同的 class-separation geometry。
+
+这是一种论文方法假设和 empirical motivation，不是严格理论保证。不要声称“同模态一定拥有相同 fingerprint”。
+
+### 4.4 Fingerprint 的 invariance 与边界
+
+假设某客户端 latent 坐标经过 common rigid transform：
+
+\[
+z'=Rz+b,
+\qquad
+R^\top R=I.
+\]
+
+则 centroid 变为：
+
+\[
+\mu'_{i,c}=R\mu_{i,c}+b.
+\]
+
+类别距离满足：
+
+\[
+\begin{aligned}
+\|\mu'_{i,c}-\mu'_{i,c'}\|_2
+&=
+\|R(\mu_{i,c}-\mu_{i,c'})\|_2 \\
+&=
+\|\mu_{i,c}-\mu_{i,c'}\|_2.
+\end{aligned}
+\]
+
+因此 class-centroid-distance fingerprint 对以下 common rigid coordinate transforms 不变：
+
+- translation；
+- orthogonal rotation；
+- reflection。
+
+这解释了为什么它比直接使用 centroid absolute coordinates 更适合比较独立训练的 client latent spaces。
+
+边界也必须明确：该 fingerprint 不对 arbitrary scaling、arbitrary affine transformation 或 arbitrary nonlinear latent transformation 不变。准确表述应为：class-centroid-distance fingerprint removes sensitivity to translations and common orthogonal changes of latent basis, rather than providing invariance to arbitrary independently learned representations。
+
+### 4.5 Fingerprint 标准化
+
+对当前 formal unit 内所有 client fingerprints，按 fingerprint dimension 做 z-score：
+
+\[
+\tilde f_{i,k}
+=
+\frac{f_{i,k}-\mu_k}{\sigma_k}.
+\]
+
+若某维标准差为 0，实现使用 1 作为 denominator fallback。标准化的动机是：不同 class-pair distance dimensions 可能具有不同数值尺度，z-score 可防止大尺度维度主导后续 Euclidean clustering。
+
+| Step | Input | Operation | Output |
 | --- | --- | --- | --- |
+| Client pretraining | local unimodal labeled samples | supervised CE | independent encoder \(E_i\) |
+| Latent extraction | local samples | \(z=E_i(x)\) | 128-d representations |
+| Class geometry | latent + labels | class centroids | \(\mu_{i,c}\) |
+| Fingerprint | class centroids | pairwise Euclidean distance | \(f_i\) |
+| Standardization | all client fingerprints in unit | dimension-wise z-score | \(\tilde f_i\) |
+| Discovery | standardized fingerprints | ISODATA / KMeans / GMM | `pred_cluster` |
+
+### 4.6 聚类方法
+
+| Method | Q known? | Q selection | Role |
+| --- | --- | --- | --- |
+| ISODATA | No | adaptive split/merge | primary unknown-Q method |
+| KMeans-2/3/4/5 | Yes, fixed K | manually fixed K | fixed-K references |
+| Auto-KMeans | No | silhouette | unknown-Q comparison |
+| GMM+BIC | No | minimum BIC | unknown-Q comparison |
+
+`kmeans_K` 使用 `KMeans(n_clusters=K, random_state=42, n_init=10)`。`auto_kmeans` 在 `(2,3,4,5,6,7,8)` 中用 silhouette 选 K，分数相同取较小 K。`gmm_bic` 在 `(2,3,4,5,6,7,8)` 中用 full-covariance GaussianMixture 的 BIC 选 Q，BIC 相同取较小 Q。
+
+不要把 fixed-K KMeans 写成 Ours primary unknown-Q solution。
+
+### 4.7 ISODATA
+
+| Parameter | Meaning |
+| --- | --- |
+| `initial_clusters` | initial K，当前为 2 |
+| `q_max` | maximum clusters，当前为 8 |
+| `min_cluster_size` | minimum allowed cluster size，当前为 2 |
+| `split_std_threshold` | split criterion 中最大维标准差阈值 |
+| `merge_center_distance_threshold` | merge criterion 中中心距离阈值 |
+| `split_gamma` | split offset，沿最大标准差维度偏移 |
+| `p_max` | maximum merges per iteration，当前为 2 |
+| `max_iter` | maximum iterations，当前为 20 |
+
+ISODATA 初始化先运行 KMeans。之后使用 `alternate_split_merge` schedule：奇数轮尝试 split，偶数轮尝试 merge。split 同时要求簇大小足够、最大维标准差超过阈值、簇内平均距离超过全局平均距离；merge 合并中心距离低于阈值的候选簇对。
+
+当前冻结 dataset-level thresholds：
+
+| Dataset | `split_std_threshold` | `merge_center_distance_threshold` | `split_gamma` |
+| --- | ---: | ---: | ---: |
 | UCI-HAR | 1.3166753135621547 | 0.46232569217681885 | 0.25 |
 | MHEALTH | 1.0334122627973557 | 6.805460495874286 | 0.5 |
 | PAMAP2 | 0.44237129390239716 | 1.4517733454704285 | 0.5 |
 | IEMOCAP | 0.7683531045913696 | 2.1845233673229814 | 0.5 |
 
-ISODATA 阈值搜索工具仅用于 development。它对每个正式 unit 取 50% deterministic client subset，构造 9 x 9 x 3 网格搜索 `split_std_threshold`、`merge_center_distance_threshold`、`split_gamma`，选择所有 development unit 上有效且 aggregate silhouette 最大的参数。hidden truth 不参与选择，只在选定后计算 ARI、NMI、Hungarian accuracy、exact partition 等诊断指标。
+Threshold search 是 development-only；formal discovery 使用已经冻结的 dataset-level thresholds。Hidden truth 不参与正式 cluster formation。
 
-### 3.4 Discovery 输出与指标
+### 4.8 C1 正式输出与 post-hoc metrics
 
-正式 discovery 输出：
+| Information | Fingerprint | Clustering | Post-hoc metrics | Stage3 Ours |
+| --- | --- | --- | --- | --- |
+| `client_id` | Yes | Yes | Yes | Yes |
+| training samples | Yes | No | No | Yes |
+| training labels | Yes | No | No | binding uses labels |
+| fingerprint | output | Yes | Yes | No |
+| `pred_cluster` | No | output | Yes | scheduling only |
+| `hidden_modality` | No | No | Yes | No |
+| true Q | No | No | Yes | No |
 
-```text
-results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
-├── assignments.csv
-├── discovery.json
-├── after_clustering.png
-└── after_clustering.pdf
-```
+Discovery 的 post-hoc metrics 包括 `q_hat`、`true_q`、`q_correct`、ARI、NMI、Hungarian accuracy、exact partition 与 cluster sizes。它们用于分析 C1 效果，不是 Ours 的训练输入。
 
-`assignments.csv` 仅包含 `client_id,pred_cluster`，是 Stage 3 `ours` 调度的输入接口。`discovery.json` 记录 `q_hat`、`true_q`、`q_correct`、ARI、NMI、Hungarian accuracy、exact partition、cluster sizes 以及方法元信息。
+### 4.9 C1 到 Stage3 的正式接口
 
-## 4. No-D2D Split Learning 训练过程
-
-### 4.1 Stage 3 输入与默认配置
-
-Stage 3 读取 Stage 1 单模态客户端、Stage 2 保存的预训练 encoder checkpoint，以及自然配对的 `test_multimodal.pt`。当 `scheduler=ours` 时，还读取指定 discovery 方法的 `assignments.csv`；`random` 和 `oracle` 不允许传入 `--discovery-method`。
-
-| 数据集 | batch size | client lr | server lr | class weighting | dropout |
-| --- | --- | --- | --- | --- | --- |
-| UCI-HAR | 64 | `2e-4` | `2e-4` | `none` | 0.2 |
-| MHEALTH | 64 | `2e-4` | `2e-4` | `inverse_sqrt` | 0.15 |
-| PAMAP2 | 64 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.2 |
-| IEMOCAP | 32 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.3 |
-
-其他固定值包括：`global_rounds=200`、`steps_per_round=1`、`weight_decay=1e-4`、`max_grad_norm=5.0`、优化器 `AdamW`。`device=auto` 的解析顺序为 CUDA、MPS、CPU；显式请求不可用 CUDA 会 fail fast。
-
-### 4.2 SL 的过程是什么
-
-每轮训练流程如下：
-
-1. 调度器采样本轮客户端。
-2. `CommonLabelBinder` 构造 common-label weak multimodal batch。
-3. 每个被调度客户端 encoder 前向，产生 cut activation `h`。
-4. 在 cut 点执行 `h.detach().requires_grad_(True)`，把 cut activation 堆叠为 `[batch, selected_clients, 128]`。
-5. 服务器执行 projection、fusion、backbone、classifier 前向，计算交叉熵 loss。
-6. server backward 并更新服务器参数。
-7. 读取每个 cut activation 上的梯度，逐个对原始客户端 `h.backward(grad)`，再更新客户端 encoder。
-
-论文描述中可以称为 split learning 的 cut activation / gradient exchange。实现层面需要说明：当前代码是单进程顺序仿真，不是多进程或真实网络通信。
-
-### 4.3 被调度客户端是否并行上传给服务器
-
-当前实现不是并行上传。`src/MSL/training/split_learning.py` 中的 `split_learning_step` 依次遍历被调度客户端，顺序执行 encoder 前向、收集 cut activation；服务器端一次性接收堆叠后的 tensor 进行 forward/backward；随后再顺序把梯度回传到各客户端 encoder 并更新参数。因此实验协议模拟了多客户端参与的一轮 split learning，但代码执行方式是单 Python 进程内的顺序计算。
-
-### 4.4 Scheduler 与客户端调度
-
-`random` 每轮从全部客户端中随机无放回采样 `B=clients_per_round` 个客户端。
-
-`ours` 使用 discovery 的 `pred_cluster` 作为调度分组；`oracle` 使用隐藏真实 `hidden_modality_id` 作为调度分组。二者都使用 fixed-total-budget group round-robin scheduler：若 `B <= group 数`，每轮选择轮转后的前 B 个 group 各 1 个客户端；若 `B > group 数`，先给每组分配基本预算，再按轮转顺序分配余数，并在组内按打乱后的游标取客户端。该设计保证每轮总客户端数固定为 B。
-
-`ours` 只把 `pred_cluster` 用于调度分组，不用于 binding、fusion slot、projection ownership、classifier 或测试 routing。
-
-### 4.5 Common-label weak multimodal binding
-
-每轮选出客户端后，`CommonLabelBinder` 取所有被调度客户端本地标签集合的交集，得到 `common_labels`。若交集为空，该轮跳过优化。若非空，则把 batch size 按 common labels 平均分配，余数按游标轮转分配；每个客户端在每个 common label 内采样对应数量的本地样本。这样构成的训练 batch 是 weak / pseudo multimodal sets，标签来自 common label，不是自然配对训练样本。
-
-配置字段中该协议写为：
+C1 到 C2 的正式接口只有：
 
 ```text
-binding_protocol = all_scheduled_clients_common_label_multi_label
-batch_semantics = total_local_samples_per_selected_client_per_round
-label_allocation = balanced_all_common_labels_rotating_remainder
+assignments.csv
 ```
 
-### 4.6 融合模块使用的是什么
+schema 固定为：
 
-服务器端融合模块由 `--fusion` 选择：
+```text
+client_id,pred_cluster
+```
 
-| 融合模块 | 实现细节 |
+Stage3 的 `scheduler=ours` 只读取该文件中的 `pred_cluster` 来构造调度分组。
+
+## 5. C2：No-D2D Modality-Cluster-Aware Training
+
+### 5.1 三种 scheduler
+
+每 round 固定总客户端预算：
+
+\[
+B=\text{clients\_per\_round}.
+\]
+
+| Scheduler | Group information | Hidden truth? | Same total B? |
+| --- | --- | --- | --- |
+| RandomSL | none | No | Yes |
+| Ours | predicted cluster | No | Yes |
+| Oracle | true modality | Yes | Yes |
+
+Predicted clusters influence scheduling only。禁止用于 model topology、projection、fusion slot、classifier、binding slot 或 formal test routing。
+
+### 5.2 固定总客户端预算
+
+正式训练脚本中的 dataset-level externally fixed communication budget 为：
+
+| Dataset | `clients_per_round` B |
+| --- | ---: |
+| UCI-HAR | 4 |
+| MHEALTH | 8 |
+| PAMAP2 | 6 |
+| IEMOCAP | 6 |
+
+三种 scheduler 在同一 dataset 使用完全相同的 \(B\)。这些 \(B\) 值是在实验协议层面预先固定的 dataset-level budgets，并不是 Ours 的输入。不要描述为 Ours 运行时读取 true \(Q\) 或按 `clients_per_cluster_per_round x q_hat` 设置预算。
+
+对 group-aware scheduler：
+
+- 若 \(B<\hat q\) 或 \(B=\hat q\)，每轮覆盖轮转后的前 \(B\) 个 groups；
+- 若 \(B>\hat q\)，先给每组分配基本预算，再把余量按轮转顺序分配；
+- 组内按打乱后的 client cursor 取客户端；
+- 每轮保证选择 exactly \(B\) 个 distinct clients。
+
+### 5.3 Common-label multi-label weak binding
+
+设本轮 scheduler 选出：
+
+\[
+S_t=\{i_1,\dots,i_B\}.
+\]
+
+client \(i\) 的本地 label support 为：
+
+\[
+\mathcal Y_i.
+\]
+
+共同标签为：
+
+\[
+\mathcal C_t
+=
+\bigcap_{i\in S_t}
+\mathcal Y_i.
+\]
+
+如果：
+
+\[
+\mathcal C_t=\varnothing,
+\]
+
+则该 round 不优化。如果非空，所有 common labels 都参与，而不是随机只选一个 label。
+
+设：
+
+\[
+K_t=|\mathcal C_t|,\qquad m=\text{local batch size}.
+\]
+
+base 和 remainder 为：
+
+\[
+a=\lfloor m/K_t\rfloor,\qquad r=m\bmod K_t.
+\]
+
+每个 common class 获得 \(a\) 或 \(a+1\) 个 local samples，remainder 跨 rounds deterministic rotation。所有 selected clients 使用相同 label set、per-label counts 和 target layout，但 sample indices 独立抽取；若某客户端某类样本不足，则 sample with replacement。
+
+### 5.4 Split Learning cut 与梯度返回
+
+对于统一 batch position \(j\)，不同 selected clients 的第 \(j\) 个样本具有同一 class label \(y_j\)。客户端计算：
+
+\[
+h_{i,j}=E_i(x_{i,j}).
+\]
+
+服务器构造 label-conditioned weak multimodal set：
+
+\[
+\mathcal W_j
+=
+\{h_{i,j}\mid i\in S_t\}.
+\]
+
+这些样本具有 same semantic label，但不是 naturally paired。
+
+Split Learning cut 定义为：
+
+\[
+\tilde h_i
+=
+\operatorname{detach}(h_i),
+\qquad
+\tilde h_i.requires\_grad=True.
+\]
+
+服务器计算：
+
+\[
+\tilde h_i
+\rightarrow P
+\rightarrow F
+\rightarrow G
+\rightarrow C,
+\qquad
+\mathcal L=\mathrm{CE}(\hat y,y).
+\]
+
+server backward 得到：
+
+\[
+g_i
+=
+\frac{\partial \mathcal L}{\partial \tilde h_i}.
+\]
+
+客户端再执行：
+
+\[
+h_i.backward(g_i).
+\]
+
+server optimizer 与 client optimizer 是分开的。论文协议可描述为 selected distributed clients logically perform local computation in parallel；但当前 implementation 是 single-process sequential GPU simulation，不提供真实并行网络通信。
+
+### 5.5 Server projection / fusion / backbone / classifier
+
+| Component | Architecture | Output |
+| --- | --- | --- |
+| Client encoder | dataset/modality-specific | 128 |
+| Shared projection \(P\) | `Linear(128,128) + LayerNorm + GELU` | 128 |
+| Fusion \(F\) | `mean` / `attention` / `deepsets` / `set_transformer` | 128 |
+| Shared backbone \(G\) | `Linear(128,128) + GELU + Dropout` | 128 |
+| Classifier \(C\) | `Linear(128,num_classes)` | logits |
+
+| Fusion | Core mechanism | Variable cardinality | Permutation invariant |
+| --- | --- | --- | --- |
+| `mean` | masked mean pooling | Yes | Yes |
+| `attention` | element-wise MLP score + masked softmax weighted sum | Yes | Yes |
+| `deepsets` | \(\rho(\mathrm{mean}(\phi(x)))\) | Yes | Yes |
+| `set_transformer` | self-attention block + learned seed PMA pooling | Yes | Yes |
+
+当前代码没有 cluster-specific fusion、cluster-specific classifier 或按 cluster 分开的 projection。
+
+### 5.6 Training objective 与 optimizer
+
+Stage3 training objective 是 weak semantic sets 上的 supervised classification cross entropy：
+
+\[
+\mathcal L_t=\mathrm{CE}(C(G(F(P(\tilde H_t)))), y_t).
+\]
+
+训练配置：
+
+| Dataset | Batch size | Client LR | Server LR | Class weighting | Dropout | B |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| UCI-HAR | 64 | `2e-4` | `2e-4` | `none` | 0.2 | 4 |
+| MHEALTH | 64 | `2e-4` | `2e-4` | `inverse_sqrt` | 0.15 | 8 |
+| PAMAP2 | 64 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.2 | 6 |
+| IEMOCAP | 32 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.3 | 6 |
+
+其他统一设置：
+
+| Item | Value |
 | --- | --- |
-| `mean` | 对 mask 后的 set elements 求平均。 |
-| `attention` | `Linear(128,128) + Tanh + Linear(128,1)` 得分后 softmax 加权求和。 |
-| `deepsets` | `phi: Linear-GELU-Linear`，masked mean pooling，`rho: Linear-GELU-Linear`。 |
-| `set_transformer` | `MultiheadAttention(embed_dim=128,num_heads=4)`，FFN `128->256->128`，两层 LayerNorm，一个 learned seed 通过 PMA 汇聚。 |
+| `global_rounds` | 200 |
+| `steps_per_round` | 1 |
+| `weight_decay` | `1e-4` |
+| `max_grad_norm` | 5.0 |
+| Optimizer | AdamW |
+| Training seed | 101 |
+| `eval_every` | 5 |
 
-这些融合模块都接受 variable-cardinality set 表示和 boolean mask，并在测试中要求 permutation-invariant。
+### 5.7 单轮训练完整过程
 
-### 4.7 整体多模态模型架构
+| Step | Operation | Uses hidden modality? |
+| --- | --- | --- |
+| 1 | scheduler 选择 \(B\) 个 clients | Ours: No；Oracle: Yes |
+| 2 | 计算 selected clients 的 label intersection | No |
+| 3 | 按 all common labels 分配 local batch | No |
+| 4 | selected client encoders 顺序前向 | No |
+| 5 | server projection / fusion / backbone / classifier | No |
+| 6 | CE loss 与 server backward | No |
+| 7 | cut gradient 返回各 client encoder | No |
+| 8 | 写入 round-level training log | post-hoc fields 可使用 hidden modality |
 
-整体架构由客户端单模态 encoder 与服务器模型 `Stage3Server` 组成：
+## 6. Formal Paired Multimodal Inference
 
-```text
-client encoder -> cut activation h(128)
-server shared projection: Linear(128,128) + LayerNorm(128) + GELU
-permutation-invariant fusion
-shared backbone: Linear(128,128) + GELU + Dropout
-classifier: Linear(128,num_classes)
-```
+### 6.1 为什么测试可以使用 naturally paired multimodal samples
 
-四种 fusion 使用同一套 server topology。代码中没有 cluster-specific fusion、cluster-specific classifier 或按 discovery cluster 拆分的服务器分支。客户端 encoder 初始权重来自 Stage 2 fingerprint 阶段保存的监督预训练 encoder checkpoint，并在 Stage 3 继续被训练。
+训练设定不要求 distributed clients 间存在 naturally paired samples；但最终任务是多模态分类，因此 formal test 使用 naturally paired multimodal samples 是 intended final task。该设置检验训练得到的 client encoders、server projection、fusion、backbone 与 classifier 能否在真实配对多模态输入上工作。
 
-### 4.8 测试流程
+### 6.2 Evaluation encoder bank
 
-训练中每 `eval_every` 轮运行一次 diagnostic paired evaluation；`eval_every=0` 时只保留最终评估。测试读取 Stage 1 的自然配对 `test_multimodal.pt`。对每个真实模态，代码使用该模态对应的所有客户端 encoder 分别编码测试模态输入，再通过 server projection 后对同一模态的多个客户端表示取平均，作为该真实模态的测试表示。随后把所有真实模态表示组成 set，mask 全为真，进入同一个 fusion、backbone、classifier，计算 `accuracy`、`macro_f1`、`weighted_f1` 和 `num_test_samples`。
+Formal test 使用 `client_meta.csv` 的 hidden modality name 构造 evaluation encoder bank。该用途是 provenance：把同一真实 physical modality 下的训练后 client encoders 汇集起来，用于测试该 modality 的输入。
 
-评估会保存并恢复 Python、NumPy、Torch RNG 状态，并检查 server 参数没有被评估过程修改。评估 routing 使用 `client_meta.csv` 中的隐藏真实模态名构造 encoder bank，不使用 discovery cluster。
+这不是 Ours 训练输入，也不是 discovery routing。
 
-### 4.9 输出文件与日志字段
+### 6.3 Projection 后的 modality-wise ensemble
 
-单次训练输出目录：
+对于 physical modality \(q\)，测试样本为 \(x_q\)。该 modality 有 trained encoder bank：
 
-```text
-results/training/<dataset>/clients_per_modality_<N>/<unit>/<condition>/<fusion>/seed_<seed>/
-```
+\[
+E_{q,1},\dots,E_{q,K_q}.
+\]
 
-`condition` 为 `random`、`oracle` 或 `ours_<discovery_method>`。成功训练至少包含：
+先计算：
 
-```text
-config.json
-training_log.csv
-posthoc_coverage.csv
-convergence.csv
-metrics_final.json
-run_summary.json
-checkpoint_final.pt
-```
+\[
+h_{q,k}=E_{q,k}(x_q),
+\]
 
-`training_log.csv` 记录每轮 loss、是否优化、被调度客户端、scheduler group coverage、common labels、binding 是否成功、weak set 基数、cut activation 数量和估算字节数等。`posthoc_coverage.csv` 用隐藏真实模态计算每轮真实模态覆盖率。`convergence.csv` 记录评估轮次、成功优化步数、累计训练时间、wall time 与测试指标；`cumulative_training_seconds` 不包含 diagnostic evaluation 时间。
+再经过 shared projection：
 
-`checkpoint_final.pt` 保存所有客户端 encoder state、client optimizer state、server projection/fusion/backbone/classifier state、server optimizer state、scheduler state、RNG state、resolved config 和 evaluation encoder banks。
+\[
+z_{q,k}=P(h_{q,k}).
+\]
 
-### 4.10 聚合与收敛分析
+然后做 modality-wise ensemble：
 
-正式聚合默认要求所有 formal units 的 `random`、`ours_isodata`、`oracle` 都存在，且 `metrics_final.json` 中 `round=200`、`training_completed=true`。输出目录：
+\[
+z_q
+=
+\frac{1}{K_q}
+\sum_{k=1}^{K_q}
+z_{q,k}.
+\]
 
-```text
-results/training/<dataset>/clients_per_modality_<N>/_aggregate/scheduler_comparison_<fusion>_B<clients_per_round>/
-```
+注意：ensemble happens after shared projection。
 
-聚合输出：
+### 6.4 训练与测试使用同一个 fusion
 
-```text
-final_metrics_summary.csv
-convergence_summary.csv
-target_per_unit.csv
-target_summary.csv
-coverage_summary.csv
-aggregate_manifest.json
-```
+最终推理为：
 
-`final_metrics_summary.csv` 汇总 `accuracy`、`macro_f1`、`weighted_f1` 的均值和总体标准差。`convergence_summary.csv` 按 round 聚合收敛曲线。`target_per_unit.csv` 与 `target_summary.csv` 使用每个 unit 的 Oracle final `macro_f1` 作为上界，检查方法是否达到 `0.60`、`0.75`、`0.90` 三个比例目标。`coverage_summary.csv` 汇总真实模态覆盖率、scheduler group coverage、成功和跳过步数。
+\[
+\{z_1,\dots,z_Q\}
+\rightarrow
+F
+\rightarrow
+G
+\rightarrow
+C.
+\]
 
-## 5. 论文撰写可引用的实现边界
+Training 和 formal paired testing 使用 same fusion type、same learned fusion parameters、same projection、same backbone、same classifier。
 
-当前代码实现的是 No-D2D 设定：训练阶段不使用设备到设备的数据交换，也不使用自然配对训练样本；只通过共同标签构造 weak multimodal set。Discovery 阶段的隐藏真实模态只用于可视化和 post-hoc 指标，不参与正式聚类输入。`ours` 使用发现得到的 cluster 仅改变客户端调度覆盖，不改变模型结构、融合模块或测试 routing。
+训练输入 set 是 distributed clients 形成的 weak semantic sets；测试输入 set 是 naturally paired physical modalities。二者统一到同一接口：
 
-需要谨慎表述的地方：客户端并行通信并未在代码中实现，当前为单进程顺序仿真；PAMAP2 当前本地缓存曾被读取到 stale 校验错误，正式复现实验前应重新运行 `tools/preprocessing/prepare_pamap2.py` 以确保缓存元数据和原始文件一致。
+\[
+[B,S,128]\rightarrow [B,128].
+\]
+
+Variable-cardinality fusion 的作用是：当 training set cardinality 与 formal test physical modality count 不同时，仍可使用同一个 fusion topology。
+
+### 6.5 Test-time 禁止的 routing
+
+Formal test 不使用：
+
+- `pred_cluster`；
+- `q_hat`；
+- `assignments.csv`；
+- discovery routing；
+- Hungarian mapping；
+- test-label routing；
+- weak binding。
+
+Test label 只用于计算 Accuracy、Macro-F1、Weighted-F1。
+
+## 7. 正式实验协议
+
+### 7.1 Formal units
+
+| Dataset | Units | Number of units |
+| --- | --- | ---: |
+| UCI-HAR | `repeat_01` ... `repeat_05` | 5 |
+| MHEALTH | `fold_01` ... `fold_05` | 5 |
+| PAMAP2 | `fold_01` ... `fold_08` | 8 |
+| IEMOCAP | `fold_01` ... `fold_05` | 5 |
+
+### 7.2 Training rounds / seed / evaluation interval
+
+| Item | Formal setting |
+| --- | --- |
+| Training trajectories | one per unit per condition |
+| Training seed | 101 |
+| Rounds | 200 |
+| Intermediate evaluation | rounds 5, 10, ..., 200 |
+| Official final endpoint | round 200 |
+| Earlier probes | diagnostic only |
+
+### 7.3 Dataset-specific batch / LR / B
+
+| Dataset | Batch size | Client LR | Server LR | Class weighting | Dropout | B |
+| --- | ---: | ---: | ---: | --- | ---: | ---: |
+| UCI-HAR | 64 | `2e-4` | `2e-4` | `none` | 0.2 | 4 |
+| MHEALTH | 64 | `2e-4` | `2e-4` | `inverse_sqrt` | 0.15 | 8 |
+| PAMAP2 | 64 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.2 | 6 |
+| IEMOCAP | 32 | `1e-4` | `1e-4` | `inverse_sqrt` | 0.3 | 6 |
+
+### 7.4 Fusion variants
+
+Formal Stage3 支持四种 fusion variants：`mean`、`attention`、`deepsets`、`set_transformer`。它们共享同一 projection / backbone / classifier topology，只替换 set fusion module。
+
+### 7.5 Final metrics
+
+Formal final metrics 写入 `metrics_final.json`：
+
+| Metric | Definition |
+| --- | --- |
+| `accuracy` | paired test accuracy |
+| `macro_f1` | macro-averaged F1 |
+| `weighted_f1` | support-weighted F1 |
+| `num_test_samples` | paired test sample count |
+
+### 7.6 Convergence 与 60/75/90% targets
+
+Target metric 为 Macro-F1。对 unit \(u\)：
+
+\[
+\tau_{u,\alpha}
+=
+\alpha M^{Oracle}_{u,200},
+\qquad
+\alpha\in\{0.60,0.75,0.90\}.
+\]
+
+First crossing 定义为：
+
+\[
+R_{u,\alpha}
+=
+\min
+\{
+r:
+M_u(r)
+\ge
+\tau_{u,\alpha}
+\}.
+\]
+
+若未达到目标，则 `target_reached=false`，round/time 为空。Target time 使用 `cumulative_training_seconds`，不包含 diagnostic evaluation time。
+
+### 7.7 Post-hoc modality coverage
+
+`posthoc_coverage.csv` 使用 hidden true modality 计算每轮真实模态覆盖情况。该文件用于解释 C2 调度机制是否提升真实 modality coverage；hidden modality 不参与 Ours scheduling 以外的训练决策，且 Ours scheduling 使用的是 `pred_cluster` 而不是真实模态。
+
+## 8. 输出文件与论文结果映射
+
+### 8.1 Stage1
+
+| Artifact | Scientific role |
+| --- | --- |
+| `dataset_partition.json` | Stage1 split protocol 与客户端构造 metadata |
+| `client_meta.csv` | hidden modality provenance，用于 oracle/post-hoc/evaluation bank |
+| `train_clients/client_*.pt` | distributed unimodal training client payloads |
+| `test_multimodal.pt` | formal paired multimodal test set |
+
+### 8.2 Stage2
+
+| Artifact | Scientific role |
+| --- | --- |
+| `fingerprints/raw.csv` | unstandardized class-centroid-distance fingerprints |
+| `fingerprints/standardized.csv` | clustering input |
+| `fingerprints/standardization.json` | z-score statistics |
+| `fingerprints/client_encoders/client_*.pt` | Stage3 encoder initialization |
+| `methods/<method>/assignments.csv` | C1 to C2 interface |
+| `methods/<method>/discovery.json` | C1 metrics and method metadata |
+
+### 8.3 Stage3
+
+| Artifact | Scientific role |
+| --- | --- |
+| `config.json` | protocol / provenance |
+| `training_log.csv` | round-level training behavior |
+| `posthoc_coverage.csv` | true modality coverage mechanism analysis |
+| `convergence.csv` | diagnostic trajectory |
+| `metrics_final.json` | formal round-200 result |
+| `checkpoint_final.pt` | final trained learner |
+| `run_summary.json` | run-level summary |
+
+### 8.4 Aggregation
+
+| Aggregate artifact | Paper usage |
+| --- | --- |
+| `final_metrics_summary.csv` | main final-performance tables |
+| `convergence_summary.csv` | convergence figures |
+| `target_per_unit.csv` | unit-level convergence speed |
+| `target_summary.csv` | 60/75/90 target result |
+| `coverage_summary.csv` | C2 mechanism evidence |
+| `aggregate_manifest.json` | completeness / provenance |
+
+Formal aggregation 默认 conditions 为 `random`、`ours_isodata`、`oracle`，并要求每个 run 的 `round=200` 且 `training_completed=true`。
+
+## 9. 论文撰写时必须保持的实现边界
+
+| Topic | 可以写 | 不应该写 |
+| --- | --- | --- |
+| Fingerprint invariance | invariant to translation and common orthogonal basis changes | invariant to arbitrary representation transformations |
+| Unknown-Q | ISODATA does not require true Q as clustering input | all compared clustering methods are unknown-Q |
+| Training pairs | label-conditioned weak semantic binding | naturally paired multimodal training |
+| Cluster role | predicted clusters influence scheduling | predicted clusters define model slots or test routing |
+| Oracle | upper bound scheduler using hidden modality | part of deployable Ours |
+| Test | formal naturally paired multimodal inference | cluster-routed test inference |
+| Parallelism | logical synchronous multi-client Split Learning protocol | current implementation provides real parallel network communication |
+| D2D | C3 is a future/later-stage direction in this No-D2D document | active Stage3 already implements D2D acceleration |
+| Communication budget | dataset-level externally fixed \(B\), same for all schedulers within a dataset | Ours reads true \(Q\) to set runtime budget |
+
+推荐论文表述应保持温和：C1 的 fingerprint 是 task-conditioned empirical signal；C2 的 scheduling 使用 predicted clusters 改善每轮 group coverage；Stage3 的训练是 No-D2D、common-label weak binding、single-process sequential simulation of Split Learning。不要把实现没有提供的真实并行通信、D2D 加速、cluster-specific model routing 或任意 representation invariance 写入当前方法。
