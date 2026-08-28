@@ -1,24 +1,58 @@
-# 一、数据准备与划分运行步骤
+# MSL 代码库复现说明
 
-## 1. 进入环境
+## 1. 项目说明
+
+本项目实现分布式多模态模型的训练框架。
+
+### 1.1 环境准备
 
 ```bash
 cd /home/shuang/myWorkspace/msl
 conda activate msl
+python -m pip install -r requirements.txt
 ```
 
-## 2. 数据集预处理
+### 1.2 数据集准备与下载路径
 
-UCI-HAR 和 MHEALTH 不需要单独运行预处理命令，数据划分时直接读取 `local/datasets/` 下的数据。
+下载链接待补充。
 
-PAMAP2：
+## 2. 项目运行说明
+
+所有命令默认在项目根目录执行。除 PAMAP2 与 IEMOCAP 预处理命令完整列出外，其余命令均以 UCI-HAR 数据集为例。
+
+### 2.1 数据准备与划分
+
+#### 2.1.1 数据集默认目录，预处理步骤
+
+默认目录：
+
+```text
+local/datasets/
+├── UCI-HAR/
+├── MHEALTH/
+├── PAMAP2/
+└── IEMOCAP/
+    ├── IEMOCAP_full/IEMOCAP_full_release/
+    ├── processed/mfcc_mobilevit_xs_distilbert_v1/
+    └── model_cache/
+```
+
+UCI-HAR 和 MHEALTH 不需要单独预处理；数据划分时直接读取默认目录下的原始文件。PAMAP2 需要先生成 subject 级滑窗缓存，IEMOCAP 需要先生成 frozen feature cache。
+
+PAMAP2 完整命令示例：
 
 ```bash
 python tools/preprocessing/prepare_pamap2.py \
   --dataset-root ./local/datasets/PAMAP2
 ```
 
-IEMOCAP：
+生成 PAMAP2 滑窗缓存。
+
+| 参数名           | 参数选值                  | 参数说明          |
+| ---------------- | ------------------------- | ----------------- |
+| `--dataset-root` | `./local/datasets/PAMAP2` | PAMAP2 原始目录。 |
+
+IEMOCAP 完整命令示例：
 
 ```bash
 python tools/preprocessing/prepare_iemocap.py \
@@ -28,11 +62,18 @@ python tools/preprocessing/prepare_iemocap.py \
   --device auto
 ```
 
-## 3. 数据划分
+生成 IEMOCAP 冻结特征。
 
-UCI-HAR：
+| 参数名             | 参数选值                                                             | 参数说明           |
+| ------------------ | -------------------------------------------------------------------- | ------------------ |
+| `--raw-root`       | IEMOCAP full release 目录                                            | 原始数据目录。     |
+| `--processed-root` | `./local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1` | 特征缓存输出目录。 |
+| `--cache-dir`      | `./local/datasets/IEMOCAP/model_cache`                               | 模型缓存目录。     |
+| `--device`         | `auto`、`cpu`、`cuda`、`cuda:`、`mps`                            | 运行设备。         |
 
-unit取值：repeat_01……repeat_05
+#### 2.1.2 数据划分
+
+完整命令示例：
 
 ```bash
 python experiments/partition/build.py \
@@ -42,109 +83,105 @@ python experiments/partition/build.py \
   --results-root results
 ```
 
-MHEALTH：
+生成单模态客户端划分。
 
-unit取值：fold_01……fold_05
+| 参数名                   | 参数选值                                            | 参数说明               |
+| ------------------------ | --------------------------------------------------- | ---------------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`           | 数据集名称。           |
+| `--clients-per-modality` | 正整数，常用`10`                                    | 每个真实模态客户端数。 |
+| `--unit`                 | UCI-HAR:`repeat_01` 至 `repeat_05`；MHEALTH和IEMOCAP: `fold_01`至`fold_05`; PAMAP2: `fold_01` 至 `fold_08` | 正式重复或折号。       |
+| `--results-root`         | 默认`results`                                       | 结果根目录。           |
 
-```bash
-python experiments/partition/build.py \
-  --dataset mhealth \
-  --clients-per-modality 10 \
-  --unit fold_01 \
-  --results-root results
-```
-
-PAMAP2：
-
-unit取值：fold_01……fold_08
-
-```bash
-python experiments/partition/build.py \
-  --dataset pamap2 \
-  --clients-per-modality 10 \
-  --unit fold_01 \
-  --results-root results
-```
-
-IEMOCAP：
-
-unit取值：fold_01……fold_05
-
-```bash
-python experiments/partition/build.py \
-  --dataset iemocap \
-  --clients-per-modality 10 \
-  --unit fold_01 \
-  --results-root results
-```
-
-## 4. 输出位置
+输出目录：
 
 ```text
 results/partition/<dataset>/clients_per_modality_<N>/<unit>/
 ├── dataset_partition.json
 ├── client_meta.csv
-├── train_clients/
+├── train_clients/client_*.pt
 └── test_multimodal.pt
 ```
 
-# 二、Unknown-Modality Discovery
+### 2.2 模态簇发现
 
-Stage 2 读取已经冻结的 Stage 1 partition 产物，不重新生成数据划分。该阶段先对每个 unimodal client 独立进行 supervised encoder pretraining，再生成 `class_centroid_distance` fingerprint，随后对标准化 fingerprint 进行 unknown-modality clustering。
+#### 2.2.1 准备 fingerprints
 
-## 2.1 生成 fingerprints
-
-CLI参数中：dataset及其unit同数据划分部分的选值
+完整命令示例：
 
 ```bash
 python experiments/discovery/build_fingerprints.py \
-  --dataset pamap2 \
+  --dataset uci_har \
   --clients-per-modality 10 \
-  --unit fold_03 \
+  --unit repeat_01 \
   --results-root results
 ```
 
-该命令读取：
+预训练并生成 fingerprints。
 
-```text
-results/partition/<dataset>/clients_per_modality_<N>/<unit>/
-```
+| 参数名                   | 参数选值                                            | 参数说明         |
+| ------------------------ | --------------------------------------------------- | ---------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`           | 数据集名称。     |
+| `--clients-per-modality` | 正整数，常用`10`                                    | 需匹配划分阶段。 |
+| `--unit`                 | UCI-HAR:`repeat_01` 至 `repeat_05`；其余: `fold_XX` | 需匹配划分阶段。 |
+| `--results-root`         | 默认`results`                                       | 结果根目录。     |
 
-并写入：
+输出目录：
 
 ```text
 results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/
 ├── raw.csv
 ├── standardized.csv
+├── standardization.json
+├── fingerprints.json
+├── pca_coordinates.npy
 ├── before_clustering.png
 ├── before_clustering.pdf
-└── client_encoders/
+└── client_encoders/client_*.pt
 ```
 
-## 2.2 运行 discovery
+#### 2.2.2 运行 discovery
+
+先准备 ISODATA 参数阈值。当前代码已在 `src/MSL/discovery/clustering/isodata.py` 冻结四个数据集的阈值；若需要重新搜索，必须先为该数据集所有正式 unit 生成 fingerprints。
+
+完整命令示例：
 
 ```bash
-python experiments/discovery/discover.py \
-  --dataset pamap2 \
+python tools/discovery/search_isodata.py \
+  --dataset uci_har \
   --clients-per-modality 10 \
-  --unit fold_03 \
-  --method auto_kmeans \
   --results-root results
 ```
 
-正式 `--method` 只允许：
+搜索 ISODATA 阈值。
 
-```text
-isodata
-kmeans_2
-kmeans_3
-kmeans_4
-kmeans_5
-auto_kmeans
-gmm_bic
+| 参数名                   | 参数选值                                  | 参数说明              |
+| ------------------------ | ----------------------------------------- | --------------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap` | 数据集名称。          |
+| `--clients-per-modality` | 正整数，常用`10`                          | 需匹配 fingerprints。 |
+| `--results-root`         | 默认`results`                             | 结果根目录。          |
+
+正式 discovery 完整命令示例：
+
+```bash
+python experiments/discovery/discover.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --unit repeat_01 \
+  --method isodata \
+  --results-root results
 ```
 
-输出：
+生成模态簇分配。
+
+| 参数名                   | 参数选值                                                                            | 参数说明              |
+| ------------------------ | ----------------------------------------------------------------------------------- | --------------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`                                           | 数据集名称。          |
+| `--clients-per-modality` | 正整数，常用`10`                                                                    | 需匹配 fingerprints。 |
+| `--unit`                 | UCI-HAR:`repeat_01` 至 `repeat_05`；其余: `fold_XX`                                 | 需匹配 fingerprints。 |
+| `--method`               | `isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic` | 聚类方法。            |
+| `--results-root`         | 默认`results`                                                                       | 结果根目录。          |
+
+输出目录：
 
 ```text
 results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
@@ -154,120 +191,159 @@ results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
 └── after_clustering.pdf
 ```
 
-`assignments.csv` 是 Stage 3 的输入接口，只包含：
+其中 `assignments.csv` 是 `scheduler=ours` 的训练输入，内容固定为 `client_id,pred_cluster`。
 
-```text
-client_id,pred_cluster
-```
+### 2.3 no-d2d Training
 
-## 2.3 重要约束
+#### 2.3.1 正式训练
 
-- `build_fingerprints.py` 只消费冻结的 Stage 1 partition。
-- clustering 输入只包含 client IDs 和标准化后的 `class_centroid_distance` fingerprint matrix。
-- hidden modality truth 和 true Q 不参与 fingerprint generation 或 clustering，只用于最后的 post-hoc metrics。
-- ISODATA threshold search 属于 development-only 流程，不写入正式 `results/discovery/`。
-- formal ISODATA 参数必须在人工检查 development search 结果后冻结；未冻结前正式 `--method isodata` 会清晰失败。
-
-## 2.4 Development-only ISODATA threshold search
-
-该命令只用于离线开发阶段搜索 ISODATA 阈值，不是正式实验步骤：
+RandomSL 完整命令示例：
 
 ```bash
-python tools/discovery/search_isodata.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --results-root results
-```
-
-运行前必须已经为该数据集的所有 formal units 生成 fingerprints。该工具只读取：
-
-```text
-results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/standardized.csv
-results/partition/<dataset>/clients_per_modality_<N>/<unit>/train_clients/client_*.pt
-```
-
-它搜索 `split_std_threshold`、`merge_center_distance_threshold`、`split_gamma`。selection 使用 development-unit silhouette 做 unsupervised dataset-level selection；training-side hidden truth 只用于 selected config 之后的 post-hoc diagnostic，并写入：
-
-```text
-local/development/discovery_search/<dataset>/
-├── search_candidates.csv
-├── selected_config.json
-├── search_protocol.json
-└── posthoc_development_summary.json
-```
-
-该工具不会自动修改 formal ISODATA 参数。`selected_config.json` 中的 dataset-level config 必须经过人工检查，并显式冻结后，才能用于正式 ISODATA runs。
-
-# 三、Stage 3 No-D2D Training
-
-完整 Stage 3 参数表、输出 schema 和 aggregation 说明见 `README.zh-CN.md`。常用训练入口如下。
-
-RandomSL：
-
-```bash
-PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+python experiments/training/train.py \
   --dataset uci_har \
   --clients-per-modality 10 \
   --unit repeat_01 \
   --scheduler random \
   --fusion mean \
-  --clients-per-round 8 \
+  --clients-per-round 4 \
   --seed 101 \
   --eval-every 5 \
   --device auto \
   --results-root results
 ```
 
-Ours：
+运行 RandomSL 基线。
+
+Ours 完整命令示例：
 
 ```bash
-PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+python experiments/training/train.py \
   --dataset uci_har \
   --clients-per-modality 10 \
   --unit repeat_01 \
   --scheduler ours \
   --discovery-method isodata \
   --fusion mean \
-  --clients-per-round 8 \
+  --clients-per-round 4 \
   --seed 101 \
   --eval-every 5 \
   --device auto \
   --results-root results
 ```
 
-Oracle upper bound：
+运行本文方法。
+
+Oracle 完整命令示例：
 
 ```bash
-PYTHONPATH=src conda run -n msl python experiments/training/train.py \
+python experiments/training/train.py \
   --dataset uci_har \
   --clients-per-modality 10 \
   --unit repeat_01 \
   --scheduler oracle \
   --fusion mean \
-  --clients-per-round 8 \
+  --clients-per-round 4 \
   --seed 101 \
   --eval-every 5 \
   --device auto \
   --results-root results
 ```
 
-单独 paired evaluation：
+运行 Oracle 上界。
+
+| 参数名                   | 参数选值                                            | 参数说明         |
+| ------------------------ | --------------------------------------------------- | ---------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`           | 数据集名称。     |
+| `--clients-per-modality` | 正整数，常用`10`                                    | 需匹配前两阶段。 |
+| `--unit`                 | UCI-HAR:`repeat_01` 至 `repeat_05`；其余: `fold_XX` | 正式重复或折号。 |
+| `--scheduler`            | `random`、`ours`、`oracle`                          | 客户端调度方式。 |
+| `--discovery-method`     | discovery 方法；仅`ours` 需要                       | 模态簇来源。     |
+| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer`  | 服务器融合模块。 |
+| `--clients-per-round`    | 正整数；UCI-HAR 常用`4`                             | 每轮客户端预算。 |
+| `--seed`                 | 整数，默认`101`                                     | 训练随机种子。   |
+| `--eval-every`           | 非负整数，默认`5`                                   | 评估间隔。       |
+| `--device`               | `auto`、`cpu`、`cuda`、`cuda:`、`mps`           | 运行设备。       |
+| `--results-root`         | 默认`results`                                       | 结果根目录。     |
+
+训练输出目录：
+
+```text
+results/training/<dataset>/clients_per_modality_<N>/<unit>/<condition>/<fusion>/seed_<seed>/
+```
+
+主要输出：
+
+```text
+config.json
+training_log.csv
+posthoc_coverage.csv
+convergence.csv
+metrics_final.json
+run_summary.json
+checkpoint_final.pt
+```
+
+#### 2.3.2 其他评估运行
+
+最终 checkpoint 评估完整命令示例：
 
 ```bash
-PYTHONPATH=src conda run -n msl python experiments/training/evaluate.py \
-  --checkpoint <path/to/checkpoint_final.pt> \
+python experiments/training/evaluate.py \
+  --checkpoint results/training/uci_har/clients_per_modality_10/repeat_01/ours_isodata/mean/seed_101/checkpoint_final.pt \
   --device auto
 ```
 
-Dataset-level aggregation：
+复评最终 checkpoint。
+
+| 参数名            | 参数选值                                  | 参数说明            |
+| ----------------- | ----------------------------------------- | ------------------- |
+| `--checkpoint`    | `checkpoint_final.pt` 路径                | 待评估 checkpoint。 |
+| `--test-artifact` | 可选`test_multimodal.pt` 路径             | 覆盖测试集路径。    |
+| `--output-json`   | 可选 JSON 路径                            | 写出评估指标。      |
+| `--device`        | `auto`、`cpu`、`cuda`、`cuda:`、`mps` | 运行设备。          |
+
+数据集级聚合完整命令示例：
 
 ```bash
-PYTHONPATH=src conda run -n msl python experiments/training/aggregate.py \
+python experiments/training/aggregate.py \
   --dataset uci_har \
   --clients-per-modality 10 \
   --fusion mean \
-  --clients-per-round 8 \
+  --clients-per-round 4 \
   --results-root results
 ```
 
-Stage 3 target ratios 固定为 `0.60`、`0.75`、`0.90`，target metric 为 `macro_f1`，并按每个 unit 的 Oracle final macro-F1 归一化。
+聚合正式训练结果。
+
+| 参数名                   | 参数选值                                           | 参数说明         |
+| ------------------------ | -------------------------------------------------- | ---------------- |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`          | 数据集名称。     |
+| `--clients-per-modality` | 正整数，常用`10`                                   | 需匹配训练。     |
+| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer` | 融合模块。       |
+| `--clients-per-round`    | 正整数；UCI-HAR 常用`4`                            | 每轮客户端预算。 |
+| `--results-root`         | 默认`results`                                      | 结果根目录。     |
+| `--experiment-name`      | 可选目录名                                         | 聚合输出名。     |
+| `--condition`            | 可重复；默认`random`、`ours_isodata`、`oracle`     | 聚合条件。       |
+| `--allow-incomplete`     | flag                                               | 允许缺失 unit。  |
+
+收敛分析完整命令示例：
+
+```bash
+python experiments/training/analyze_convergence.py \
+  --curve random results/training/uci_har/clients_per_modality_10/repeat_01/random/mean/seed_101/convergence.csv \
+  --curve ours_isodata results/training/uci_har/clients_per_modality_10/repeat_01/ours_isodata/mean/seed_101/convergence.csv \
+  --oracle-final-metrics results/training/uci_har/clients_per_modality_10/repeat_01/oracle/mean/seed_101/metrics_final.json \
+  --output-csv results/training/uci_har/clients_per_modality_10/repeat_01/convergence_targets.csv \
+  --output-json results/training/uci_har/clients_per_modality_10/repeat_01/convergence_targets.json
+```
+
+分析达到 Oracle 比例。
+
+| 参数名                   | 参数选值                   | 参数说明         |
+| ------------------------ | -------------------------- | ---------------- |
+| `--curve`                | `METHOD CSV`，可重复       | 输入收敛曲线。   |
+| `--oracle-final-metrics` | Oracle`metrics_final.json` | 目标上界来源。   |
+| `--output-csv`           | CSV 输出路径               | 写出表格结果。   |
+| `--output-json`          | JSON 输出路径              | 写出 JSON 结果。 |
+
