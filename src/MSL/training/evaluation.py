@@ -5,8 +5,6 @@ from __future__ import annotations
 import copy
 import random
 from contextlib import contextmanager
-from pathlib import Path
-
 import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, f1_score
@@ -38,8 +36,8 @@ def _metrics(y_true: list[int], y_pred: list[int]) -> dict:
     }
 
 
-def evaluate_paired(server, clients_by_id: dict, encoder_banks: dict[str, list[str]], test_artifact_path: str | Path, batch_size: int, device: torch.device, max_batches: int | None = None) -> dict:
-    payload = torch.load(Path(test_artifact_path), map_location=device)
+def evaluate_paired(server, clients_by_id: dict, encoder_banks: dict[str, list[str]], test_payload: dict, batch_size: int, device: torch.device, max_batches: int | None = None) -> dict:
+    payload = test_payload
     names = list(payload["modality_names"])
     tensors = [payload["modalities"][name].float() for name in names]
     lengths_payload = payload.get("modality_lengths")

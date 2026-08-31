@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import csv
 import json
-import os
 from pathlib import Path
 
 
@@ -16,10 +15,7 @@ TRAINING_FIELDS = [
     "common_labels_json", "per_label_counts_json", "num_common_labels",
     "participating_client_ids_json", "num_participating_clients",
     "local_batch_size_per_client", "num_weak_sets", "weak_set_cardinality",
-    "binding_success", "skipped_no_common_labels",
-    "round_wall_time_seconds", "client_forward_time_seconds",
-    "server_forward_backward_time_seconds", "client_backward_time_seconds", "num_cut_activations",
-    "cut_activation_bytes",
+    "round_training_time_seconds",
 ]
 
 POSTHOC_FIELDS = [
@@ -49,27 +45,3 @@ def assert_run_dir_available(path: str | Path) -> None:
     path = Path(path)
     if path.exists() and any(path.iterdir()):
         raise FileExistsError(f"refusing to overwrite non-empty Stage3 run directory: {path}")
-
-
-def write_convergence_plots(out_dir: str | Path, rows: list[dict]) -> None:
-    os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    out_dir = Path(out_dir)
-    rounds = [int(row["round"]) for row in rows]
-    for metric, filename in (
-        ("macro_f1", "convergence_macro_f1.png"),
-        ("accuracy", "convergence_accuracy.png"),
-        ("weighted_f1", "convergence_weighted_f1.png"),
-    ):
-        fig, ax = plt.subplots(figsize=(5, 3))
-        ax.plot(rounds, [float(row[metric]) for row in rows], marker="o")
-        ax.set_xlabel("round")
-        ax.set_ylabel(metric)
-        ax.grid(True, alpha=0.3)
-        fig.tight_layout()
-        fig.savefig(out_dir / filename, dpi=150)
-        plt.close(fig)

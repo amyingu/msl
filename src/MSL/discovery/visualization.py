@@ -15,7 +15,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.decomposition import PCA
 
-COLORS = ("#1f77b4", "#d95f02", "#1b9e77", "#cc79a7", "#e6ab02", "#56b4e9", "#7570b3", "#666666")
+plt.rcParams.update({"pdf.fonttype": 42, "ps.fonttype": 42})
+
+COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#999999", "#000000")
 MARKERS = ("o", "s", "^", "D", "P", "X", "v", "*")
 
 
@@ -42,26 +44,29 @@ def _save_discrete(
     if len(labels) != int(coords.shape[0]):
         raise ValueError("labels length must match PCA coordinates")
 
-    fig, ax = plt.subplots(figsize=(5.2, 4.0), constrained_layout=True)
-    ax.grid(True, linestyle="--", linewidth=0.6, alpha=0.35)
+    fig, ax = plt.subplots(figsize=(3.2, 2.5), constrained_layout=True)
+    fig.patch.set_facecolor("white")
+    ax.set_facecolor("white")
+    ax.grid(True, linestyle="-", linewidth=0.4, alpha=0.3)
     ax.set_axisbelow(True)
     for index, label in enumerate(sorted(np.unique(labels))):
         mask = labels == label
         ax.scatter(
             coords[mask, 0],
             coords[mask, 1],
-            s=44,
+            s=28,
             marker=MARKERS[index % len(MARKERS)],
             c=COLORS[index % len(COLORS)],
-            edgecolors="white",
-            linewidths=0.5,
+            edgecolors="black",
+            linewidths=0.3,
             label=legend_names.get(int(label), str(label)),
         )
-    ax.legend(loc="best", frameon=True, fontsize=10)
-    ax.set_title(title)
-    ax.set_xlabel("PC1")
-    ax.set_ylabel("PC2")
-    fig.savefig(path, dpi=600 if path.suffix == ".png" else None)
+    ax.legend(loc="best", frameon=False, fontsize=7.5)
+    ax.set_title(title, fontsize=8.5)
+    ax.set_xlabel("PC1", fontsize=8)
+    ax.set_ylabel("PC2", fontsize=8)
+    ax.tick_params(labelsize=7.5)
+    fig.savefig(path)
     plt.close(fig)
 
 
@@ -77,12 +82,10 @@ def save_before_clustering(
     else:
         labels = np.asarray(modality_labels, dtype=int)
         names = {int(label): names.get(int(label), f"Modality {int(label)}") for label in sorted(np.unique(labels))}
-    _save_discrete(root / "before_clustering.png", coords, modality_labels, names, "Before clustering")
     _save_discrete(root / "before_clustering.pdf", coords, modality_labels, names, "Before clustering")
 
 
 def save_after_clustering(root: Path, coords: np.ndarray, pred_labels: np.ndarray, method: str) -> None:
     labels = np.asarray(pred_labels, dtype=int)
     names = {int(label): f"Cluster {int(label)}" for label in sorted(np.unique(labels))}
-    _save_discrete(root / "after_clustering.png", coords, labels, names, f"{method} clusters")
     _save_discrete(root / "after_clustering.pdf", coords, labels, names, f"{method} clusters")

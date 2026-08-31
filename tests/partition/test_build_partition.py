@@ -10,6 +10,7 @@ from MSL.partition.client_partition_builder import _split_indices_stratified
 from MSL.partition.datasets.iemocap import load_iemocap_dataset
 from MSL.partition.datasets.pamap2 import PAMAP2_EXCLUDED_SUBJECTS, load_pamap2_dataset
 from MSL.partition.build_partition import resolve_partition_unit, partition_result_path, build_partition
+from MSL.partition.runtime import reconstruct_client_payloads, reconstruct_test_payload
 
 
 def _synthetic_uci_dataset(_cfg, _project_root: Path):
@@ -67,38 +68,72 @@ def test_actual_partition_artifacts_are_generated_from_runtime(tmp_path, monkeyp
     leaf = Path(result["output_dir"])
     assert leaf == tmp_path / "partition" / "uci_har" / "clients_per_modality_2" / "repeat_01"
     assert sorted(path.name for path in leaf.iterdir()) == [
-        "client_meta.csv",
-        "dataset_partition.json",
-        "test_multimodal.pt",
-        "train_clients",
+        "partition.json",
+        "true-modality.csv",
     ]
-    dataset_partition = json.loads((leaf / "dataset_partition.json").read_text())
-    assert dataset_partition == {
+    partition = json.loads((leaf / "partition.json").read_text())
+    assert partition == {
         "dataset": "uci_har",
         "unit": "repeat_01",
         "split_protocol": "official_subject_split",
+        "partition_seed": 42,
+        "client_partition_method": "label_stratified_balanced",
         "train_subjects": [1, 3, 5, 6],
         "test_subjects": [2, 4],
         "num_classes": 6,
-        "modalities": [
-            {"modality_id": 0, "modality_name": "acc"},
-            {"modality_id": 1, "modality_name": "gyro"},
-        ],
         "clients_per_modality": 2,
-        "num_clients": 4,
-        "client_partition_method": "label_stratified_balanced",
-        "partition_seed": 42,
+        "modalities": [
+            {"modality_id": 0, "modality_name": "acc", "encoder_type": "time_series", "input_shape": [6, 8]},
+            {"modality_id": 1, "modality_name": "gyro", "encoder_type": "time_series", "input_shape": [3, 8]},
+        ],
+        "clients": partition["clients"],
     }
-    with (leaf / "client_meta.csv").open("r", newline="", encoding="utf-8") as handle:
+    assert len(partition["clients"]) == 4
+    assert len({row["client_id"] for row in partition["clients"]}) == 4
+    assert all(set(row) == {"client_id", "sample_indices"} for row in partition["clients"])
+    for offset in [0, 2]:
+        indices = [index for row in partition["clients"][offset:offset + 2] for index in row["sample_indices"]]
+        assert sorted(indices) == list(range(24))
+    assert not list(leaf.rglob("*.pt"))
+    with (leaf / "true-modality.csv").open("r", newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     assert len(rows) == 4
-    assert set(rows[0]) == {"client_id", "hidden_modality_id", "hidden_modality_name", "num_samples", "encoder_type"}
-    payload = torch.load(leaf / "train_clients" / "client_000.pt", map_location="cpu")
-    assert set(payload) == {"client_id", "hidden_modality_id", "hidden_modality_name", "samples", "labels", "encoder_type", "input_shape"}
-    test_payload = torch.load(leaf / "test_multimodal.pt", map_location="cpu")
-    assert test_payload["split"] == "test"
-    assert set(test_payload["modalities"]) == {"acc", "gyro"}
-    assert "subject_ids" in test_payload
+    assert set(rows[0]) == {"client_id", "true_modality_id", "true_modality_name"}
+    assert [row["true_modality_name"] for row in rows] == ["acc", "acc", "gyro", "gyro"]
+
+
+def test_runtime_reconstruction_preserves_sequence_lengths(tmp_path, monkeypatch):
+    labels = torch.tensor([0, 1, 0, 1], dtype=torch.long)
+    test_labels = torch.tensor([0, 1], dtype=torch.long)
+    dataset = {
+        "train": {
+            "modalities": [torch.arange(24, dtype=torch.float32).reshape(4, 3, 2)],
+            "modality_lengths": [torch.tensor([3, 2, 1, 3], dtype=torch.long)],
+            "labels": labels,
+        },
+        "test": {
+            "modalities": [torch.arange(12, dtype=torch.float32).reshape(2, 3, 2)],
+            "modality_lengths": [torch.tensor([2, 3], dtype=torch.long)],
+            "labels": test_labels,
+        },
+    }
+    monkeypatch.setattr("MSL.partition.runtime.load_dataset", lambda *_: dataset)
+    partition_root = tmp_path / "partition"
+    partition_root.mkdir()
+    (partition_root / "partition.json").write_text(json.dumps({
+        "dataset": "iemocap",
+        "unit": "fold_01",
+        "clients_per_modality": 1,
+        "modalities": [{"modality_id": 0, "modality_name": "audio", "encoder_type": "conv_gru", "input_shape": [3, 2]}],
+        "clients": [{"client_id": "client_000", "sample_indices": [2, 0]}],
+    }), encoding="utf-8")
+
+    clients = reconstruct_client_payloads(partition_root, Path.cwd())
+    test = reconstruct_test_payload(partition_root, Path.cwd())
+
+    assert clients[0]["sequence_lengths"].tolist() == [1, 3]
+    assert clients[0]["labels"].tolist() == [0, 0]
+    assert test["modality_lengths"]["audio"].tolist() == [2, 3]
 
 
 def test_existing_target_refuses_overwrite(tmp_path, monkeypatch):

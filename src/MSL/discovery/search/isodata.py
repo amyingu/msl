@@ -117,6 +117,10 @@ def search_isodata_thresholds(
 ) -> dict:
     if development_units is None:
         development_units = tuple(f"unit_{idx + 1:02d}" for idx in range(len(unit_matrices)))
+    if len(unit_matrices) != len(unit_hidden_labels):
+        raise ValueError("unit_matrices and unit_hidden_labels must have the same length")
+    if len(unit_matrices) != len(development_units):
+        raise ValueError("development_units length must match unit_matrices")
     dev_x = []
     dev_y = []
     for x, labels in zip(unit_matrices, unit_hidden_labels):

@@ -21,7 +21,7 @@
 
 训练阶段只使用 distributed unimodal training clients。不同客户端之间没有 naturally paired multimodal training samples，也没有 D2D sample exchange。Stage3 通过 common-label weak binding 构造 label-conditioned weak multimodal set。
 
-Formal inference 阶段允许并且预期使用 naturally paired multimodal test samples。测试集来自 Stage1 保存的 `test_multimodal.pt`，代表最终多模态任务设置。
+Formal inference 阶段允许并且预期使用 naturally paired multimodal test samples。测试集由当前 dataset loader 按相同 formal unit 动态重建，代表最终多模态任务设置。
 
 ### 1.3 三个贡献点
 
@@ -93,22 +93,21 @@ IEMOCAP frozen feature recipe 为 `mfcc_mobilevit_xs_distilbert_v1`。音频 MFC
 
 ### 2.3 Stage1 客户端构造
 
-Stage1 将每个 physical modality 的 training samples 划分成多个 independently stored unimodal clients。客户端 ID 使用 neutral client ID，如 `client_000`，不在 ID 中编码模态名。
+Stage1 将每个 physical modality 的 canonical training samples 划分成多个 unimodal clients。客户端 ID 使用 neutral client ID，如 `client_000`，不在 ID 中编码模态名；client membership 由 `partition.json` 中的 canonical train split `sample_indices` 表示，不保存 tensor 副本。
 
 | Artifact | Semantic role | 论文含义 |
 | --- | --- | --- |
-| `train_clients/client_*.pt` | distributed unimodal training clients | 每个文件只包含一个真实模态的本地训练样本 |
-| `client_meta.csv` | client metadata | 记录隐藏真实模态，用于 oracle、post-hoc 和 evaluation provenance |
-| `dataset_partition.json` | split/client protocol metadata | 记录 unit、类别数、模态列表、客户端数与 split protocol |
-| `test_multimodal.pt` | naturally paired formal multimodal test set | 保存最终测试所需的配对多模态样本 |
+| `partition.json` | split/client protocol metadata | 记录 unit、类别数、模态列表、客户端 sample indices 与 split protocol |
+| `true-modality.csv` | truth-only provenance | 记录 hidden true modality，仅用于 oracle、post-hoc、discovery metrics 和 evaluation bank |
 
-`hidden_modality_id` / `hidden_modality_name` 仅用于：
+`true-modality.csv` 仅用于：
 
 - Oracle upper bound；
+- discovery post-hoc evaluation；
 - post-hoc analysis；
 - formal paired-test encoder-bank provenance。
 
-它们不得作为 Ours 的训练输入。Ours 训练输入中的模态相关信息只能来自 C1 输出的 `pred_cluster`。
+它不得作为 Ours 的训练输入。Ours scheduler 的唯一 discovery 输入是 `assignments.csv` 中的 `pred_cluster`。
 
 ### 2.4 正式 train/test split 与 unit
 
@@ -165,7 +164,9 @@ z=E_i(x),\qquad
 \mathcal L_i=\mathrm{CE}(\mathrm{logits},y).
 \]
 
-分类头 \(W_i,b_i\) 只用于预训练；Stage3 只继承 encoder \(E_i\)。
+分类头 \(W_i,b_i\) 和 encoder \(E_i\) 都只用于 Stage2 discovery probe。完成 fingerprint 后，Stage2 encoder weights 立即丢弃，不进入 Stage3。
+
+Stage3 的所有 client encoders 与 server modules 都从 fresh initialization 开始。Random、Ours、Oracle 在相同 `dataset + unit + fusion + training seed` 下使用 matched initial states；三者的核心差别只能是 scheduler。Ours 的唯一 discovery-to-training 接口是 `assignments.csv`，并且只用于 scheduling。
 
 | Dataset | Epochs | Batch size | LR | Weight decay | Class weighting | Optimizer |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
@@ -586,7 +587,7 @@ Stage3 training objective 是 weak semantic sets 上的 supervised classificatio
 
 ### 6.2 Evaluation encoder bank
 
-Formal test 使用 `client_meta.csv` 的 hidden modality name 构造 evaluation encoder bank。该用途是 provenance：把同一真实 physical modality 下的训练后 client encoders 汇集起来，用于测试该 modality 的输入。
+Formal test 使用 `true-modality.csv` 的 true modality name 构造 evaluation encoder bank。该用途是 provenance：把同一真实 physical modality 下的训练后 client encoders 汇集起来，用于测试该 modality 的输入。
 
 这不是 Ours 训练输入，也不是 discovery routing。
 
@@ -744,10 +745,8 @@ M_u(r)
 
 | Artifact | Scientific role |
 | --- | --- |
-| `dataset_partition.json` | Stage1 split protocol 与客户端构造 metadata |
-| `client_meta.csv` | hidden modality provenance，用于 oracle/post-hoc/evaluation bank |
-| `train_clients/client_*.pt` | distributed unimodal training client payloads |
-| `test_multimodal.pt` | formal paired multimodal test set |
+| `partition.json` | Stage1 split protocol、modalities 与 client canonical sample indices |
+| `true-modality.csv` | truth-only provenance，用于 oracle、discovery post-hoc、Stage3 post-hoc 与 evaluation bank |
 
 ### 8.2 Stage2
 
@@ -756,9 +755,12 @@ M_u(r)
 | `fingerprints/raw.csv` | unstandardized class-centroid-distance fingerprints |
 | `fingerprints/standardized.csv` | clustering input |
 | `fingerprints/standardization.json` | z-score statistics |
-| `fingerprints/client_encoders/client_*.pt` | Stage3 encoder initialization |
+| `fingerprints/before_clustering.pdf` | true-modality grouping visualization |
 | `methods/<method>/assignments.csv` | C1 to C2 interface |
 | `methods/<method>/discovery.json` | C1 metrics and method metadata |
+| `methods/<method>/after_clustering.pdf` | predicted-cluster grouping visualization |
+
+`tools/discovery/search_isodata.py` 和 `mytools/runs/2-0discovery-search-isodata.sh` 仅用于 development-only ISODATA 阈值重校准；它们读取当前 `standardized.csv` 与 `true-modality.csv`，输出到 `local/development/discovery_search/<dataset>/`，不属于默认 formal simple pipeline。
 
 ### 8.3 Stage3
 
@@ -769,21 +771,21 @@ M_u(r)
 | `posthoc_coverage.csv` | true modality coverage mechanism analysis |
 | `convergence.csv` | diagnostic trajectory |
 | `metrics_final.json` | formal round-200 result |
-| `checkpoint_final.pt` | final trained learner |
 | `run_summary.json` | run-level summary |
+| `checkpoint_final.pt` | optional debug artifact，仅显式 `--save-checkpoint` 时生成 |
 
-### 8.4 Aggregation
+### 8.4 Paper-related outputs
 
-| Aggregate artifact | Paper usage |
+| Source artifact | Paper usage |
 | --- | --- |
-| `final_metrics_summary.csv` | main final-performance tables |
-| `convergence_summary.csv` | convergence figures |
-| `target_per_unit.csv` | unit-level convergence speed |
-| `target_summary.csv` | 60/75/90 target result |
-| `coverage_summary.csv` | C2 mechanism evidence |
-| `aggregate_manifest.json` | completeness / provenance |
+| `partition.json` / `true-modality.csv` | dataset configuration 与 truth-only provenance |
+| `methods/<method>/discovery.json` | Table II discovery metrics |
+| `metrics_final.json` | Table III final performance |
+| `convergence.csv` | Fig.3 与 Table IV convergence |
+| `training_log.csv` / `posthoc_coverage.csv` / `run_summary.json` | scheduling mechanism analysis |
+| `mytools/paper-related/paper_results/audit/paper_result_source_manifest.csv` | source completeness / provenance |
 
-Formal aggregation 默认 conditions 为 `random`、`ours_isodata`、`oracle`，并要求每个 run 的 `round=200` 且 `training_completed=true`。
+Paper-related 汇总直接读取上述 raw formal artifacts，默认 main-paper conditions 为 `random`、`ours_isodata`、`oracle`，并要求每个 run 的 `round=200` 且 `training_completed=true`。
 
 ## 9. 论文撰写时必须保持的实现边界
 

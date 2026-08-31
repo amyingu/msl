@@ -36,21 +36,3 @@ def save_checkpoint(path: str | Path, *, round_index: int, clients, server, serv
     }
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     torch.save(payload, path)
-
-
-def load_checkpoint(path: str | Path, *, clients, server, server_optimizer=None, scheduler=None, device=None) -> dict:
-    payload = torch.load(path, map_location=device)
-    by_id = {client.client_id: client for client in clients}
-    if set(payload["client_encoder_states"]) != set(by_id):
-        raise ValueError("checkpoint client ids do not match current clients")
-    for client_id, state in payload["client_encoder_states"].items():
-        by_id[client_id].encoder.load_state_dict(state)
-    server.projection.load_state_dict(payload["shared_projection_state"])
-    server.fusion.load_state_dict(payload["fusion_state"])
-    server.backbone.load_state_dict(payload["shared_backbone_state"])
-    server.classifier.load_state_dict(payload["classifier_state"])
-    if server_optimizer is not None:
-        server_optimizer.load_state_dict(payload["server_optimizer_state"])
-    if scheduler is not None:
-        scheduler.load_state_dict(payload["scheduler_state"])
-    return payload

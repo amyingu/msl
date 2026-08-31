@@ -281,11 +281,6 @@ def training_run_dir(ctx: Context, dataset: str, unit: str, condition: str, fusi
     return ctx.training_root / dataset / f"clients_per_modality_{ctx.selection.clients_per_modality}" / unit / condition / fusion / "seed_101"
 
 
-def aggregate_dir(ctx: Context, dataset: str, fusion: str) -> Path:
-    b = expected_b(ctx, dataset)
-    return ctx.training_root / dataset / f"clients_per_modality_{ctx.selection.clients_per_modality}" / "_aggregate" / f"scheduler_comparison_{fusion}_B{b}"
-
-
 def expected_b(ctx: Context, dataset: str) -> int:
     if ctx.selection.clients_per_round is not None:
         return int(ctx.selection.clients_per_round)
@@ -330,12 +325,13 @@ def validate_partition(ctx: Context) -> dict[tuple[str, str], dict[str, Any]]:
         if ctx.selection.clients_per_modality != int(formal["clients_per_modality"]):
             raise AuditError(f"{dataset}: clients_per_modality mismatch with frozen protocol")
         for unit in formal["units"]:
-            path = partition_dir(ctx, dataset, unit) / "dataset_partition.json"
+            root = partition_dir(ctx, dataset, unit)
+            path = root / "partition.json"
             meta = validate_json(path)
+            truth = validate_csv(root / "true-modality.csv")
             checks = {
                 "num_classes": formal["num_classes"],
                 "clients_per_modality": formal["clients_per_modality"],
-                "num_clients": formal["total_clients_per_unit"],
                 "split_protocol": formal["split_protocol"],
             }
             for key, expected in checks.items():
@@ -343,6 +339,10 @@ def validate_partition(ctx: Context) -> dict[tuple[str, str], dict[str, Any]]:
                     raise AuditError(f"{path}: expected {key}={expected!r}, got {meta.get(key)!r}")
             if len(meta.get("modalities", [])) != int(formal["num_physical_modalities"]):
                 raise AuditError(f"{path}: modality count mismatch")
+            if len(meta.get("clients", [])) != int(formal["total_clients_per_unit"]):
+                raise AuditError(f"{path}: client count mismatch")
+            if len(truth) != int(formal["total_clients_per_unit"]) or set(truth[0]) != {"client_id", "true_modality_id", "true_modality_name"}:
+                raise AuditError(f"{root / 'true-modality.csv'}: truth schema/count mismatch")
             out[(dataset, unit)] = meta
     return out
 
@@ -352,15 +352,12 @@ def validate_discovery(ctx: Context) -> None:
     for dataset in ctx.selection.datasets:
         for unit in FORMAL[dataset]["units"]:
             fp_root = discovery_dir(ctx, dataset, unit) / "fingerprints"
-            for name in ("raw.csv", "standardized.csv", "fingerprints.json", "standardization.json", "pca_coordinates.npy"):
+            for name in ("raw.csv", "standardized.csv", "standardization.json", "before_clustering.pdf"):
                 path = fp_root / name
                 if not path.exists():
                     raise AuditError(f"missing fingerprint artifact: {path}")
             validate_csv(fp_root / "raw.csv")
             std_rows = validate_csv(fp_root / "standardized.csv")
-            coords = np.load(fp_root / "pca_coordinates.npy")
-            if coords.shape != (len(std_rows), 2):
-                raise AuditError(f"{fp_root / 'pca_coordinates.npy'} shape mismatch: {coords.shape} vs {len(std_rows)} rows")
             for method in ctx.selection.discovery_methods:
                 method_root = discovery_dir(ctx, dataset, unit) / "methods" / method
                 assignments = validate_csv(method_root / "assignments.csv")
@@ -374,14 +371,14 @@ def validate_discovery(ctx: Context) -> None:
                     raise AuditError(f"{method_root / 'discovery.json'} missing fields: {missing}")
                 for key in ("ari", "nmi", "hungarian_acc"):
                     safe_float(payload[key])
-                for name in ("after_clustering.pdf", "after_clustering.png"):
+                for name in ("after_clustering.pdf",):
                     if not (method_root / name).exists():
                         raise AuditError(f"missing discovery plot: {method_root / name}")
 
 
 def validate_training(ctx: Context) -> dict[str, Any]:
     report: dict[str, Any] = {}
-    required = ("config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "metrics_final.json", "run_summary.json", "checkpoint_final.pt")
+    required = ("config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "metrics_final.json", "run_summary.json")
     for dataset in ctx.selection.datasets:
         expected = 0
         completed = 0
@@ -438,27 +435,10 @@ def validate_training(ctx: Context) -> dict[str, Any]:
     return report
 
 
-def validate_aggregates(ctx: Context) -> None:
-    for dataset in ctx.selection.datasets:
-        for fusion in ctx.selection.fusions:
-            agg = aggregate_dir(ctx, dataset, fusion)
-            for name in ("final_metrics_summary.csv", "convergence_summary.csv", "target_per_unit.csv", "target_summary.csv", "coverage_summary.csv", "aggregate_manifest.json"):
-                path = agg / name
-                if not path.exists():
-                    raise AuditError(f"missing aggregate artifact: {path}")
-                if path.suffix == ".csv":
-                    validate_csv(path)
-                else:
-                    manifest = validate_json(path)
-                    if manifest.get("missing_units"):
-                        raise AuditError(f"{path}: missing_units is not empty")
-
-
 def validate(ctx: Context) -> dict[str, Any]:
     partition = validate_partition(ctx)
     validate_discovery(ctx)
     matrix = validate_training(ctx)
-    validate_aggregates(ctx)
     return {"partition": partition, "matrix": matrix}
 
 
@@ -478,7 +458,7 @@ def build_table1(ctx: Context, partition: dict[tuple[str, str], dict[str, Any]])
                 "num_classes": meta0["num_classes"],
                 "num_physical_modalities": len(meta0["modalities"]),
                 "clients_per_modality": meta0["clients_per_modality"],
-                "total_clients_per_unit": meta0["num_clients"],
+                "total_clients_per_unit": len(meta0["clients"]),
                 "num_formal_units": len(units),
                 "split_protocol": meta0["split_protocol"],
                 "global_rounds": configs[0]["global_rounds"],
@@ -750,19 +730,18 @@ def build_table4_scheduling(ctx: Context) -> list[dict[str, Any]]:
 
 
 def client_truth(ctx: Context, dataset: str, unit: str) -> dict[str, tuple[int, str]]:
-    meta_path = partition_dir(ctx, dataset, unit) / "client_meta.csv"
-    if meta_path.exists():
-        rows = read_csv(meta_path)
-        required = {"client_id", "hidden_modality_id", "hidden_modality_name"}
-        if rows and required.issubset(rows[0]):
-            return {row["client_id"]: (int(row["hidden_modality_id"]), row["hidden_modality_name"]) for row in rows}
-    import torch
+    rows = read_csv(partition_dir(ctx, dataset, unit) / "true-modality.csv")
+    return {row["client_id"]: (int(row["true_modality_id"]), row["true_modality_name"]) for row in rows}
 
-    out = {}
-    for path in sorted((partition_dir(ctx, dataset, unit) / "train_clients").glob("client_*.pt")):
-        payload = torch.load(path, map_location="cpu")
-        out[str(payload["client_id"])] = (int(payload["hidden_modality_id"]), str(payload["hidden_modality_name"]))
-    return out
+
+def pca_coordinates_from_fingerprints(std_rows: list[dict[str, str]]) -> np.ndarray:
+    from sklearn.decomposition import PCA
+
+    columns = [col for col in std_rows[0] if col != "client_id"]
+    x = np.asarray([[safe_float(row[col]) for col in columns] for row in std_rows], dtype=np.float32)
+    if x.shape[1] == 1:
+        return np.column_stack([x[:, 0], np.zeros(x.shape[0], dtype=np.float32)])
+    return PCA(n_components=2, random_state=42).fit_transform(x)
 
 
 def build_fig2_data(ctx: Context) -> list[dict[str, Any]]:
@@ -773,7 +752,7 @@ def build_fig2_data(ctx: Context) -> list[dict[str, Any]]:
         unit = ctx.selection.fig2_units[dataset]
         fp_root = discovery_dir(ctx, dataset, unit) / "fingerprints"
         std_rows = read_csv(fp_root / "standardized.csv")
-        coords = np.load(fp_root / "pca_coordinates.npy")
+        coords = pca_coordinates_from_fingerprints(std_rows)
         assignments = {row["client_id"]: int(row["pred_cluster"]) for row in read_csv(discovery_dir(ctx, dataset, unit) / "methods" / ctx.selection.main_discovery_method / "assignments.csv")}
         truth = client_truth(ctx, dataset, unit)
         if coords.shape != (len(std_rows), 2):
@@ -912,19 +891,6 @@ def plot_fig3(ctx: Context, fusion: str, rows: list[dict[str, Any]], path: Path)
     plt.close(fig)
 
 
-def cross_check_summary(summary_rows: list[dict[str, Any]], aggregate_rows: list[dict[str, str]], metrics: tuple[str, ...]) -> bool:
-    by = {(row["condition"], row.get("fusion", "")): row for row in aggregate_rows}
-    for row in summary_rows:
-        key = (row["condition"], row.get("fusion", ""))
-        if key not in by:
-            return False
-        ref = by[key]
-        for metric in metrics:
-            if abs(safe_float(row[metric]) - safe_float(ref[metric])) > 1e-10:
-                return False
-    return True
-
-
 def run_cross_checks(
     ctx: Context,
     table3: list[dict[str, Any]],
@@ -933,55 +899,17 @@ def run_cross_checks(
     scheduling: list[dict[str, Any]],
     fig2_rows: list[dict[str, Any]],
 ) -> dict[str, str]:
-    checks = {"formal_matrix": "PASS", "coverage": "PASS", "fig2_coordinate_identity": "PASS"}
+    checks = {"formal_matrix": "PASS", "coverage": "PASS", "fig2_client_join": "PASS", "no_training_summary_dependency": "PASS"}
     for dataset in ctx.selection.datasets:
         for fusion in ctx.selection.fusions:
-            agg = aggregate_dir(ctx, dataset, fusion)
-            final_ref = read_csv(agg / "final_metrics_summary.csv")
-            main_table3 = [row for row in table3 if row["dataset"] == dataset and row["fusion"] == fusion]
-            ref_conditions = {row["condition"] for row in final_ref}
-            if {row["condition"] for row in main_table3}.issubset(ref_conditions):
-                checks[f"table3_aggregate:{dataset}:{fusion}"] = "PASS" if cross_check_summary(main_table3, final_ref, ("accuracy_mean", "accuracy_std", "macro_f1_mean", "macro_f1_std", "weighted_f1_mean", "weighted_f1_std")) else "FAIL"
-            else:
-                checks[f"table3_aggregate:{dataset}:{fusion}"] = "SKIPPED_NO_AGGREGATE_REFERENCE"
-
-            conv_ref = read_csv(agg / "convergence_summary.csv")
-            conv_ref_by = {(row["condition"], int(row["round"])): row for row in conv_ref}
             conv_ok = True
             for condition in main_conditions(ctx.selection):
-                if condition not in ref_conditions:
-                    conv_ok = None
+                if len(curves[(dataset, fusion, condition)]) != FINAL_ROUND // EVAL_EVERY:
+                    conv_ok = False
                     break
-                for row in curves[(dataset, fusion, condition)]:
-                    ref = conv_ref_by.get((condition, int(row["round"])))
-                    if ref is None:
-                        conv_ok = False
-                        break
-                    if abs(safe_float(row["macro_f1_mean"]) - safe_float(ref["macro_f1_mean"])) > 1e-10:
-                        conv_ok = False
-                        break
-            checks[f"fig3_convergence:{dataset}:{fusion}"] = "SKIPPED_NO_AGGREGATE_REFERENCE" if conv_ok is None else ("PASS" if conv_ok else "FAIL")
-
-            target_ref = read_csv(agg / "target_per_unit.csv")
-            target_ref_by = {(row["unit"], row["condition"], float(row["target_ratio"])): row for row in target_ref}
-            target_ok = True
-            for row in table4:
-                if row["dataset"] != dataset or row["fusion"] != fusion:
-                    continue
-                if row["condition"] not in ref_conditions:
-                    target_ok = None
-                    break
-                ref = target_ref_by.get((row["unit"], row["condition"], float(row["target_ratio"])))
-                if ref is None:
-                    target_ok = False
-                    break
-                if str(row["target_reached"]) != ref["target_reached"]:
-                    target_ok = False
-                    break
-                if (row["first_round"] is None and ref["first_round"] != "") or (row["first_round"] is not None and int(ref["first_round"]) != int(row["first_round"])):
-                    target_ok = False
-                    break
-            checks[f"table4_targets:{dataset}:{fusion}"] = "SKIPPED_NO_AGGREGATE_REFERENCE" if target_ok is None else ("PASS" if target_ok else "FAIL")
+            checks[f"fig3_convergence:{dataset}:{fusion}"] = "PASS" if conv_ok else "FAIL"
+            target_rows = [row for row in table4 if row["dataset"] == dataset and row["fusion"] == fusion]
+            checks[f"table4_targets:{dataset}:{fusion}"] = "PASS" if target_rows else "FAIL"
     fig2_keys = {(row["dataset"], row["unit"], row["client_id"]): (row["pca_1"], row["pca_2"]) for row in fig2_rows}
     if len(fig2_keys) != len(fig2_rows):
         checks["fig2_coordinate_identity"] = "FAIL"
@@ -1009,7 +937,7 @@ def build_manifest(ctx: Context, outputs: dict[str, list[dict[str, Any]]]) -> li
         )
     for dataset in ctx.selection.datasets:
         for unit in FORMAL[dataset]["units"]:
-            add("table1_dataset_configuration.csv", "dataset configuration", partition_dir(ctx, dataset, unit) / "dataset_partition.json", "num_classes/modalities/split_protocol", "validated consistent across units", dataset, unit)
+            add("table1_dataset_configuration.csv", "dataset configuration", partition_dir(ctx, dataset, unit) / "partition.json", "num_classes/modalities/split_protocol", "validated consistent across units", dataset, unit)
             for method in ctx.selection.discovery_methods:
                 add("table2_discovery_per_unit.csv", "discovery metrics", discovery_dir(ctx, dataset, unit) / "methods" / method / "discovery.json", "q_hat,true_q,ari,nmi,hungarian_acc,exact_partition", "direct plus abs_q_error derive", dataset, unit, discovery_method=method)
             for fusion in ctx.selection.fusions:
@@ -1021,7 +949,7 @@ def build_manifest(ctx: Context, outputs: dict[str, list[dict[str, Any]]]) -> li
                     add("table4_scheduling_mechanism.csv", "coverage/success", training_run_dir(ctx, dataset, unit, condition, fusion) / "posthoc_coverage.csv", "true_modality_coverage,full_true_modality_coverage", "per-run then across-unit mean/std", dataset, unit, fusion, condition)
         if dataset in ctx.selection.fig2_units:
             unit = ctx.selection.fig2_units[dataset]
-            add("fig2_fingerprint_clusters.pdf", "PCA coordinates", discovery_dir(ctx, dataset, unit) / "fingerprints" / "pca_coordinates.npy", "array[:,0:2]", "direct frozen PCA coordinates", dataset, unit)
+            add("fig2_fingerprint_clusters.pdf", "PCA coordinates", discovery_dir(ctx, dataset, unit) / "fingerprints" / "standardized.csv", "fingerprint columns", "PCA(n_components=2, random_state=42)", dataset, unit)
     return rows
 
 

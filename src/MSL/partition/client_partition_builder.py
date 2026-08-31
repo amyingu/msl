@@ -1,4 +1,4 @@
-"""读取数据集并写出单模态客户端划分产物。"""
+"""读取数据集并写出 manifest-only 单模态客户端划分产物。"""
 import csv
 import json
 from pathlib import Path
@@ -86,8 +86,7 @@ def build_client_partition(cfg: dict, project_root: Path):
     output_split_protocol = str(partition_cfg.get("split_protocol_name", split_protocol))
     if output_dir.exists() and any(output_dir.iterdir()):
         raise FileExistsError(f"Refusing to overwrite existing client partition directory: {output_dir}")
-    train_clients_dir = output_dir / "train_clients"
-    train_clients_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     seed = int(cfg.get("seed", 42))
     num_classes = int(cfg.get("num_classes", int(torch.max(torch.cat([train["labels"], test["labels"]])).item()) + 1))
@@ -100,73 +99,28 @@ def build_client_partition(cfg: dict, project_root: Path):
                 f"got min={int(labels.min().item())} max={int(labels.max().item())}."
             )
 
-    client_rows = []
+    clients = []
+    truth_rows = []
     client_id_num = 0
     for modality_id, modality_name in enumerate(modality_names):
         splits = _split_indices_stratified(train["labels"], clients_per_modality, seed + modality_id)
         for idx in splits:
             client_id = f"client_{client_id_num:03d}"
-            encoder_type = str(modality_encoder_types[modality_id])
-            modality_lengths = train.get("modality_lengths")
-            sequence_lengths = None if modality_lengths is None else modality_lengths[modality_id][idx].contiguous()
-            payload = {
+            clients.append({"client_id": client_id, "sample_indices": [int(v) for v in idx.tolist()]})
+            truth_rows.append({
                 "client_id": client_id,
-                "hidden_modality_id": int(modality_id),
-                "hidden_modality_name": modality_name,
-                "samples": train["modalities"][modality_id][idx].contiguous(),
-                "labels": train["labels"][idx].contiguous(),
-                "encoder_type": str(encoder_type),
-                "input_shape": [int(v) for v in input_shapes[modality_id]],
-            }
-            if sequence_lengths is not None:
-                payload["sequence_lengths"] = sequence_lengths
-            torch.save(payload, train_clients_dir / f"{client_id}.pt")
-            client_rows.append(
-                {
-                    "client_id": client_id,
-                    "hidden_modality_id": int(modality_id),
-                    "hidden_modality_name": modality_name,
-                    "num_samples": int(idx.numel()),
-                    "encoder_type": str(encoder_type),
-                }
-            )
+                "true_modality_id": int(modality_id),
+                "true_modality_name": str(modality_name),
+            })
             client_id_num += 1
 
-    test_modalities = {
-        name: test["modalities"][idx].contiguous()
-        for idx, name in enumerate(modality_names)
-    }
-    test_payload = {
-        "label": test["labels"].contiguous(),
-        "modalities": test_modalities,
-        "modality_names": list(modality_names),
-        "modality_input_shapes": {
-            name: [int(v) for v in shape]
-            for name, shape in zip(modality_names, input_shapes)
-        },
-        "split": "test",
-    }
-    if test.get("sample_ids") is not None:
-        test_payload["sample_ids"] = list(test["sample_ids"])
-    for group_key in ("subject_ids", "session_ids"):
-        if test.get(group_key) is not None:
-            test_payload[group_key] = test[group_key].contiguous()
-    if test.get("modality_lengths") is not None:
-        test_payload["modality_lengths"] = {
-            name: test["modality_lengths"][idx].contiguous()
-            for idx, name in enumerate(modality_names)
-        }
-    for name, tensor in test_modalities.items():
-        test_payload[name] = tensor
-    torch.save(test_payload, output_dir / "test_multimodal.pt")
-
-    with (output_dir / "client_meta.csv").open("w", newline="", encoding="utf-8") as f:
+    with (output_dir / "true-modality.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f,
-            fieldnames=["client_id", "hidden_modality_id", "hidden_modality_name", "num_samples", "encoder_type"],
+            fieldnames=["client_id", "true_modality_id", "true_modality_name"],
         )
         writer.writeheader()
-        writer.writerows(client_rows)
+        writer.writerows(truth_rows)
 
     train_subjects = (
         sorted({int(v) for v in train["subject_ids"].tolist()})
@@ -188,35 +142,37 @@ def build_client_partition(cfg: dict, project_root: Path):
         if test.get("session_ids") is not None
         else None
     )
-    dataset_partition = {
+    partition = {
         "dataset": dataset_type,
         "unit": str(cfg.get("unit")),
         "split_protocol": output_split_protocol,
+        "partition_seed": seed,
+        "client_partition_method": "label_stratified_balanced",
         "num_classes": num_classes,
+        "clients_per_modality": clients_per_modality,
         "modalities": [
             {
                 "modality_id": i,
                 "modality_name": name,
+                "encoder_type": str(modality_encoder_types[i]),
+                "input_shape": [int(v) for v in input_shapes[i]],
             }
             for i, name in enumerate(modality_names)
         ],
-        "clients_per_modality": clients_per_modality,
-        "num_clients": len(client_rows),
-        "client_partition_method": "label_stratified_balanced",
-        "partition_seed": seed,
+        "clients": clients,
     }
     if train_sessions is not None or test_sessions is not None:
-        dataset_partition["train_sessions"] = list(train_sessions or [])
-        dataset_partition["test_sessions"] = list(test_sessions or [])
+        partition["train_sessions"] = list(train_sessions or [])
+        partition["test_sessions"] = list(test_sessions or [])
     else:
-        dataset_partition["train_subjects"] = list(train_subjects or [])
-        dataset_partition["test_subjects"] = list(test_subjects or [])
+        partition["train_subjects"] = list(train_subjects or [])
+        partition["test_subjects"] = list(test_subjects or [])
     if dataset.get("excluded_subjects"):
-        dataset_partition["excluded_subjects"] = [int(value) for value in dataset["excluded_subjects"]]
-    with (output_dir / "dataset_partition.json").open("w", encoding="utf-8") as f:
-        json.dump(dataset_partition, f, indent=2)
+        partition["excluded_subjects"] = [int(value) for value in dataset["excluded_subjects"]]
+    with (output_dir / "partition.json").open("w", encoding="utf-8") as f:
+        json.dump(partition, f, indent=2)
 
-    return dataset_partition
+    return partition
 
 DatasetLoader = Callable[[dict, Path], dict]
 

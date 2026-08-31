@@ -10,12 +10,13 @@ from pathlib import Path
 import torch
 
 from MSL.config.device import resolve_device
+from MSL.partition.runtime import read_true_modality, reconstruct_test_payload
 from MSL.training.binding import CommonLabelBinder
 from MSL.training.checkpoint import save_checkpoint
 from MSL.training.config import BATCH_SEMANTICS, BINDING_PROTOCOL, LABEL_ALLOCATION, LATENT_DIMENSION, PROJECTION_DIMENSION, PROTOCOL_VERSION, Stage3Config, build_stage3_config
-from MSL.training.data import class_weights_from_training_labels, evaluation_banks_from_client_meta, load_stage3_artifacts
+from MSL.training.data import class_weights_from_training_labels, evaluation_banks_from_truth, load_stage3_artifacts, seed_all, stable_seed
 from MSL.training.evaluation import evaluate_paired
-from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_convergence_plots, write_csv, write_json
+from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_csv, write_json
 from MSL.training.models import Stage3Server
 from MSL.training.scheduling import build_scheduler
 from MSL.training.split_learning import split_learning_step
@@ -49,27 +50,29 @@ def _scheduler_group_source(scheduler: str) -> str:
     if scheduler == "ours":
         return "pred_cluster"
     if scheduler == "oracle":
-        return "hidden_modality_id"
+        return "true_modality_id"
     return "none"
 
 
 def _scheduler_group(client, scheduler: str) -> int | None:
     if scheduler == "ours":
         return None if client.pred_cluster is None else int(client.pred_cluster)
-    if scheduler == "oracle":
-        return int(client.hidden_modality_id)
     return None
 
 
-def _scheduler_group_metrics(selected, all_clients, scheduler: str) -> tuple[dict[str, int], int, float]:
+def _scheduler_group_metrics(selected, all_clients, scheduler: str, true_modality: dict[str, tuple[int, str]]) -> tuple[dict[str, int], int, float]:
     source = _scheduler_group_source(scheduler)
     if source == "none":
         return {}, 0, 0.0
-    selected_groups = [_scheduler_group(client, scheduler) for client in selected]
+    if scheduler == "oracle":
+        selected_groups = [int(true_modality[client.client_id][0]) for client in selected]
+        all_groups = {int(value[0]) for value in true_modality.values()}
+    else:
+        selected_groups = [_scheduler_group(client, scheduler) for client in selected]
+        all_groups = {_scheduler_group(client, scheduler) for client in all_clients}
+        all_groups.discard(None)
     selected_groups = [group for group in selected_groups if group is not None]
     counts = {str(group): int(selected_groups.count(group)) for group in sorted(set(selected_groups))}
-    all_groups = {_scheduler_group(client, scheduler) for client in all_clients}
-    all_groups.discard(None)
     return counts, len(counts), len(counts) / max(1, len(all_groups))
 
 
@@ -80,17 +83,21 @@ def _resolved_config(cfg: Stage3Config, device: torch.device) -> dict:
         "optimizer": "AdamW",
         "latent_dim": LATENT_DIMENSION,
         "projection_dim": PROJECTION_DIMENSION,
-        "stage2_pretrained_encoder_dir": cfg.pretrained_encoder_dir,
-        "pretrained_encoder_provenance": cfg.pretrained_encoder_dir,
-        "test_artifact_provenance": cfg.test_artifact_path,
+        "client_initialization": "fresh",
+        "matched_initialization": True,
+        "stable_seed_policy": "sha256(training_seed, role, dataset, unit, id)",
+        "partition_source": cfg.stage1_dir,
+        "true_modality_source": str(Path(cfg.stage1_dir) / "true-modality.csv"),
+        "assignment_source": cfg.assignment_path if cfg.scheduler == "ours" else None,
+        "checkpoint_saved": bool(cfg.save_checkpoint),
         "binding_protocol": BINDING_PROTOCOL,
         "batch_semantics": BATCH_SEMANTICS,
         "label_allocation": LABEL_ALLOCATION,
     }
 
 
-def _posthoc_rows(train_rows: list[dict], client_meta_rows: list[dict]) -> tuple[list[dict], dict]:
-    truth = {str(row["client_id"]): int(row["hidden_modality_id"]) for row in client_meta_rows}
+def _posthoc_rows(train_rows: list[dict], true_modality: dict[str, tuple[int, str]]) -> tuple[list[dict], dict]:
+    truth = {client_id: int(value[0]) for client_id, value in true_modality.items()}
     all_modalities = sorted(set(truth.values()))
     rows = []
     for row in train_rows:
@@ -134,6 +141,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         resolved_device=str(device),
         git_commit=cfg.git_commit or git_commit(),
         global_rounds=cfg.global_rounds,
+        save_checkpoint=cfg.save_checkpoint,
     )
     if requested_output_dir and requested_output_dir != cfg.output_dir:
         cfg = cfg.__class__(**{**cfg.to_dict(), "output_dir": requested_output_dir})
@@ -141,17 +149,21 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     if not allow_existing_output:
         assert_run_dir_available(out)
     out.mkdir(parents=True, exist_ok=True)
-    torch.manual_seed(cfg.seed)
     artifacts = load_stage3_artifacts(cfg, device)
     if cfg.clients_per_round > len(artifacts.clients):
         raise ValueError("clients_per_round cannot exceed total clients.")
     clients_by_id = {client.client_id: client for client in artifacts.clients}
-    scheduler = build_scheduler(cfg.scheduler, artifacts.clients, cfg.clients_per_round, cfg.seed)
+    true_modality_path = Path(cfg.stage1_dir) / "true-modality.csv"
+    truth_for_scheduler = read_true_modality(true_modality_path) if cfg.scheduler == "oracle" else None
+    scheduler = build_scheduler(cfg.scheduler, artifacts.clients, cfg.clients_per_round, cfg.seed, truth_for_scheduler)
     binder = CommonLabelBinder(cfg.batch_size, cfg.seed)
+    seed_all(stable_seed(cfg.seed, "server", cfg.dataset, cfg.unit, cfg.fusion))
     server = Stage3Server(cfg.fusion, artifacts.num_classes, cfg.dropout).to(device)
     server_optimizer = torch.optim.AdamW(server.parameters(), lr=cfg.server_lr, weight_decay=cfg.weight_decay)
     class_weights = class_weights_from_training_labels(artifacts.clients, artifacts.num_classes, cfg.class_weighting, device)
-    encoder_banks = evaluation_banks_from_client_meta(artifacts.client_meta_rows)
+    true_modality = truth_for_scheduler or read_true_modality(true_modality_path)
+    encoder_banks = evaluation_banks_from_truth(true_modality)
+    test_payload = reconstruct_test_payload(cfg.stage1_dir, Path.cwd())
     resolved_config = _resolved_config(cfg, device)
     write_json(out / "config.json", resolved_config)
 
@@ -165,7 +177,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     for round_index in range(1, total_rounds + 1):
         selected_ids = scheduler.sample_round()
         selected = [clients_by_id[client_id] for client_id in selected_ids]
-        group_counts, num_groups, group_coverage = _scheduler_group_metrics(selected, artifacts.clients, cfg.scheduler)
+        group_counts, num_groups, group_coverage = _scheduler_group_metrics(selected, artifacts.clients, cfg.scheduler, true_modality)
         _sync(device)
         round_start = time.perf_counter()
         weak = binder.bind(selected)
@@ -177,12 +189,10 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         if result is None:
             skipped_steps += 1
             loss = None
-            cut_count = 0
             skip_reason = "no_common_labels" if weak.skipped_no_common_labels else "no_optimization"
         else:
             successful_steps += 1
             loss = result.loss
-            cut_count = len(result.cut_grad_norms)
             skip_reason = None
         round_end = time.perf_counter()
         train_seconds += round_end - round_start
@@ -205,29 +215,20 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
             "local_batch_size_per_client": cfg.batch_size,
             "num_weak_sets": 0 if result is None else cfg.batch_size,
             "weak_set_cardinality": weak.n_valid_clients,
-            "binding_success": int(result is not None),
-            "skipped_no_common_labels": int(weak.skipped_no_common_labels),
-            "round_wall_time_seconds": round_end - round_start,
-            "client_forward_time_seconds": None,
-            "server_forward_backward_time_seconds": step_end - step_start,
-            "client_backward_time_seconds": None,
-            "num_cut_activations": cut_count,
-            "cut_activation_bytes": int(cfg.batch_size * max(0, weak.n_valid_clients) * 128 * 4),
+            "round_training_time_seconds": round_end - round_start,
         })
         if cfg.eval_every > 0 and round_index % cfg.eval_every == 0:
-            metrics = evaluate_paired(server, clients_by_id, encoder_banks, cfg.test_artifact_path, cfg.batch_size, device, max_batches=max_eval_batches)
+            metrics = evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
             last_metrics = metrics
             convergence_rows.append({"round": round_index, "successful_steps": successful_steps, "cumulative_training_seconds": train_seconds, "elapsed_wall_seconds": time.perf_counter() - start_wall, **metrics})
     if not convergence_rows or convergence_rows[-1]["round"] != total_rounds:
-        metrics = evaluate_paired(server, clients_by_id, encoder_banks, cfg.test_artifact_path, cfg.batch_size, device, max_batches=max_eval_batches)
+        metrics = evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
         last_metrics = metrics
         convergence_rows.append({"round": total_rounds, "successful_steps": successful_steps, "cumulative_training_seconds": train_seconds, "elapsed_wall_seconds": time.perf_counter() - start_wall, **metrics})
-    posthoc_rows, posthoc_summary = _posthoc_rows(train_rows, artifacts.client_meta_rows)
+    posthoc_rows, posthoc_summary = _posthoc_rows(train_rows, true_modality)
     write_csv(out / "training_log.csv", train_rows, TRAINING_FIELDS)
     write_csv(out / "posthoc_coverage.csv", posthoc_rows, POSTHOC_FIELDS)
     write_csv(out / "convergence.csv", convergence_rows, CONVERGENCE_FIELDS)
-    if cfg.eval_every > 0:
-        write_convergence_plots(out, convergence_rows)
     final = {
         "dataset": cfg.dataset,
         "clients_per_modality": cfg.clients_per_modality,
@@ -243,7 +244,6 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     }
     write_json(out / "metrics_final.json", final)
     summary = {
-        "completed": True,
         "total_rounds": total_rounds,
         "successful_training_steps": successful_steps,
         "skipped_training_steps": skipped_steps,
@@ -255,10 +255,8 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         "mean_weak_set_cardinality": sum(int(r["weak_set_cardinality"]) for r in train_rows) / max(1, len(train_rows)),
         "total_training_seconds": train_seconds,
         "total_wall_seconds": time.perf_counter() - start_wall,
-        "final_metrics": final,
-        "output_dir": str(out),
-        **device_summary(cfg.requested_device, device),
     }
     write_json(out / "run_summary.json", summary)
-    save_checkpoint(out / "checkpoint_final.pt", round_index=total_rounds, clients=artifacts.clients, server=server, server_optimizer=server_optimizer, scheduler=scheduler, config=resolved_config, protocol_version=PROTOCOL_VERSION, encoder_banks=encoder_banks)
+    if cfg.save_checkpoint:
+        save_checkpoint(out / "checkpoint_final.pt", round_index=total_rounds, clients=artifacts.clients, server=server, server_optimizer=server_optimizer, scheduler=scheduler, config=resolved_config, protocol_version=PROTOCOL_VERSION, encoder_banks=encoder_banks)
     return {"output_dir": str(out), "summary": summary, "last_logits_shape": None}

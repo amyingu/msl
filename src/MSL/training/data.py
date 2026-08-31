@@ -1,15 +1,19 @@
-"""Stage 3 loaders for frozen Stage1 and Stage2 artifacts."""
+"""Stage 3 loaders for manifest-only Stage1 artifacts."""
 
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
+import random
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import torch
 
-from MSL.models.encoders import LATENT_DIM, create_encoder, encoder_spec
+from MSL.models.encoders import create_encoder
+from MSL.partition.runtime import read_partition, reconstruct_client_payloads
 from MSL.training.config import Stage3Config
 
 
@@ -24,8 +28,6 @@ class ClientState:
     optimizer: torch.optim.Optimizer | None = None
     sequence_lengths: torch.Tensor | None = None
     pred_cluster: int | None = None
-    hidden_modality_id: int | None = None
-    hidden_modality_name: str | None = None
 
     def to_device(self, device: torch.device) -> None:
         self.samples = self.samples.to(device)
@@ -41,20 +43,12 @@ class Stage3Artifacts:
     num_classes: int
     modality_names: list[str]
     assignment_path: Path | None
-    client_meta_rows: list[dict]
 
 
 def read_json(path: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(f"missing JSON artifact: {path}")
     return json.loads(path.read_text(encoding="utf-8"))
-
-
-def read_client_meta(path: Path) -> list[dict]:
-    if not path.exists():
-        raise FileNotFoundError(f"missing client_meta.csv: {path}")
-    with path.open(newline="", encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
 
 
 def read_assignments(path: Path, expected_client_ids: set[str]) -> dict[str, int]:
@@ -82,41 +76,29 @@ def read_assignments(path: Path, expected_client_ids: set[str]) -> dict[str, int
     return assignments
 
 
-def _load_encoder_checkpoint(dataset: str, client_payload: dict, checkpoint_dir: Path, device: torch.device) -> torch.nn.Module:
-    client_id = str(client_payload["client_id"])
-    path = checkpoint_dir / f"{client_id}.pt"
-    if not path.exists():
-        raise FileNotFoundError(f"missing pretrained encoder checkpoint for {client_id}: {path}")
-    payload = torch.load(path, map_location=device)
-    for key in ("client_id", "encoder_type", "input_shape", "hidden_dim", "state_dict"):
-        if key not in payload:
-            raise ValueError(f"encoder checkpoint missing {key!r} for {client_id}: {path}")
-    if str(payload["client_id"]) != client_id:
-        raise ValueError(f"encoder checkpoint client_id mismatch for {client_id}: {path}")
-    expected_type = encoder_spec(dataset, str(client_payload["encoder_type"])).encoder_type
-    if str(payload["encoder_type"]) != str(expected_type):
-        raise ValueError(f"encoder checkpoint encoder_type mismatch for {client_id}: {path}")
-    if [int(v) for v in payload["input_shape"]] != [int(v) for v in client_payload["input_shape"]]:
-        raise ValueError(f"encoder checkpoint input_shape mismatch for {client_id}: {path}")
-    if int(payload["hidden_dim"]) != LATENT_DIM:
-        raise ValueError(f"encoder checkpoint hidden_dim mismatch for {client_id}: {path}")
-    encoder = create_encoder(dataset, str(payload["encoder_type"]), list(payload["input_shape"]))
-    encoder.load_state_dict(payload["state_dict"])
-    return encoder.to(device)
+def stable_seed(*parts) -> int:
+    text = "\n".join(str(part) for part in parts)
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big") % (2**31)
+
+
+def seed_all(seed: int) -> None:
+    seed = int(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
 
 
 def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Artifacts:
     stage1 = Path(cfg.stage1_dir)
-    metadata = read_json(stage1 / "dataset_partition.json")
+    metadata = read_partition(stage1 / "partition.json")
     if str(metadata.get("dataset")) != cfg.dataset or str(metadata.get("unit")) != cfg.unit:
-        raise ValueError(f"dataset/unit mismatch in {stage1 / 'dataset_partition.json'}")
-    client_paths = sorted((stage1 / "train_clients").glob("client_*.pt"))
-    if not client_paths:
-        raise FileNotFoundError(f"no Stage1 clients found: {stage1 / 'train_clients'}")
-    raw_clients = [torch.load(path, map_location="cpu") for path in client_paths]
+        raise ValueError(f"dataset/unit mismatch in {stage1 / 'partition.json'}")
+    raw_clients = reconstruct_client_payloads(stage1, Path.cwd())
     client_ids = {str(client["client_id"]) for client in raw_clients}
     if len(client_ids) != len(raw_clients):
-        raise ValueError(f"duplicate client_id under {stage1 / 'train_clients'}")
+        raise ValueError(f"duplicate client_id in {stage1 / 'partition.json'}")
     assignments = None
     assignment_path = None
     if cfg.scheduler == "ours":
@@ -124,21 +106,21 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
         assignments = read_assignments(assignment_path, client_ids)
     clients: list[ClientState] = []
     for payload in sorted(raw_clients, key=lambda item: str(item["client_id"])):
-        encoder = _load_encoder_checkpoint(cfg.dataset, payload, Path(cfg.pretrained_encoder_dir), device)
+        client_id = str(payload["client_id"])
+        seed_all(stable_seed(cfg.seed, "client", cfg.dataset, cfg.unit, client_id))
+        encoder = create_encoder(cfg.dataset, str(payload["encoder_type"]), list(payload["input_shape"])).to(device)
         labels = payload["labels"].long()
         samples = payload["samples"].float()
         lengths = payload.get("sequence_lengths")
         client = ClientState(
-            client_id=str(payload["client_id"]),
+            client_id=client_id,
             samples=samples,
             labels=labels,
             encoder_type=str(payload["encoder_type"]),
             input_shape=[int(v) for v in payload["input_shape"]],
             encoder=encoder,
             sequence_lengths=None if lengths is None else lengths.long(),
-            pred_cluster=None if assignments is None else int(assignments[str(payload["client_id"])]),
-            hidden_modality_id=int(payload["hidden_modality_id"]),
-            hidden_modality_name=str(payload["hidden_modality_name"]),
+            pred_cluster=None if assignments is None else int(assignments[client_id]),
         )
         client.optimizer = torch.optim.AdamW(client.encoder.parameters(), lr=cfg.client_lr, weight_decay=cfg.weight_decay)
         clients.append(client)
@@ -147,7 +129,6 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
         num_classes=int(metadata["num_classes"]),
         modality_names=[str(item["modality_name"]) for item in metadata["modalities"]],
         assignment_path=assignment_path,
-        client_meta_rows=read_client_meta(stage1 / "client_meta.csv"),
     )
 
 
@@ -166,8 +147,8 @@ def class_weights_from_training_labels(clients: list[ClientState], num_classes: 
     return weights
 
 
-def evaluation_banks_from_client_meta(rows: list[dict]) -> dict[str, list[str]]:
+def evaluation_banks_from_truth(rows: dict[str, tuple[int, str]]) -> dict[str, list[str]]:
     banks: dict[str, list[str]] = {}
-    for row in rows:
-        banks.setdefault(str(row["hidden_modality_name"]), []).append(str(row["client_id"]))
+    for client_id, (_, modality_name) in rows.items():
+        banks.setdefault(str(modality_name), []).append(str(client_id))
     return {name: sorted(ids) for name, ids in banks.items()}

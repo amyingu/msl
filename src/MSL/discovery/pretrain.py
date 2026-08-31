@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass
-from pathlib import Path
-
 import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from MSL.config.device import resolve_device
-from MSL.models.encoders import LATENT_DIM, create_encoder, encoder_spec
+from MSL.models.encoders import LATENT_DIM, create_encoder
 
 BASE_SEED = 42
 
@@ -45,14 +43,6 @@ def set_client_seed(client_index: int) -> int:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
     return seed
-
-
-def load_client_payloads(partition_root: Path) -> list[dict]:
-    paths = sorted((Path(partition_root) / "train_clients").glob("client_*.pt"))
-    if not paths:
-        raise FileNotFoundError(f"No client_*.pt files found under {partition_root / 'train_clients'}")
-    payloads = [torch.load(path, map_location="cpu") for path in paths]
-    return sorted(payloads, key=lambda item: str(item["client_id"]))
 
 
 def _dataset(client_payload: dict, dataset: str) -> TensorDataset:
@@ -149,17 +139,3 @@ def latent_table(
     if not latents:
         raise ValueError(f"empty client: {client_payload['client_id']}")
     return np.concatenate(latents, axis=0), labels
-
-
-def checkpoint_payload(dataset: str, client_payload: dict, encoder: nn.Module) -> dict:
-    spec = encoder_spec(dataset, client_payload["encoder_type"])
-    payload = {
-        "client_id": client_payload["client_id"],
-        "encoder_type": spec.encoder_type,
-        "input_shape": list(client_payload["input_shape"]),
-        "hidden_dim": LATENT_DIM,
-        "state_dict": encoder.state_dict(),
-    }
-    if client_payload.get("sequence_lengths") is not None:
-        payload["uses_sequence_lengths"] = True
-    return payload

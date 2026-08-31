@@ -27,6 +27,7 @@ def parse_args(argv=None):
     parser.add_argument("--eval-every", type=int, default=5, help="Diagnostic paired evaluation interval; 0 means final-only.")
     parser.add_argument("--device", default="auto", help="Device request: auto, cpu, cuda, cuda:<id>, or mps.")
     parser.add_argument("--results-root", default="results", help="Root directory for Stage artifacts.")
+    parser.add_argument("--save-checkpoint", action="store_true", help="Write checkpoint_final.pt for explicit debugging/re-evaluation.")
     return parser.parse_args(argv)
 
 
@@ -47,6 +48,7 @@ def main(argv=None):
         requested_device=args.device,
         resolved_device=str(resolved),
         git_commit=git_commit(),
+        save_checkpoint=args.save_checkpoint,
     )
     result = run_stage3_training(cfg)
     print(f"Stage3 training complete: output={result['output_dir']}")

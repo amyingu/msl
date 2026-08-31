@@ -96,10 +96,8 @@ python experiments/partition/build.py \
 
 ```text
 results/partition/<dataset>/clients_per_modality_<N>/<unit>/
-├── dataset_partition.json
-├── client_meta.csv
-├── train_clients/client_*.pt
-└── test_multimodal.pt
+├── partition.json
+└── true-modality.csv
 ```
 
 ### 2.2 模态簇发现
@@ -132,18 +130,12 @@ results/discovery/<dataset>/clients_per_modality_<N>/<unit>/fingerprints/
 ├── raw.csv
 ├── standardized.csv
 ├── standardization.json
-├── fingerprints.json
-├── pca_coordinates.npy
-├── before_clustering.png
-├── before_clustering.pdf
-└── client_encoders/client_*.pt
+└── before_clustering.pdf
 ```
 
 #### 2.2.2 运行 discovery
 
-先准备 ISODATA 参数阈值。当前代码已在 `src/MSL/discovery/clustering/isodata.py` 冻结四个数据集的阈值；若需要重新搜索，必须先为该数据集所有正式 unit 生成 fingerprints。
-
-完整命令示例：
+如需开发期重新校准 ISODATA 阈值，可在所有 formal units 的 fingerprints 生成后运行：
 
 ```bash
 python tools/discovery/search_isodata.py \
@@ -152,13 +144,7 @@ python tools/discovery/search_isodata.py \
   --results-root results
 ```
 
-搜索 ISODATA 阈值。
-
-| 参数名                   | 参数选值                                  | 参数说明              |
-| ------------------------ | ----------------------------------------- | --------------------- |
-| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap` | 数据集名称。          |
-| `--clients-per-modality` | 正整数，常用`10`                          | 需匹配 fingerprints。 |
-| `--results-root`         | 默认`results`                             | 结果根目录。          |
+该命令读取当前 `fingerprints/standardized.csv` 与 `true-modality.csv`，输出到 `local/development/discovery_search/<dataset>/`。正式 pipeline 使用已冻结的 ISODATA 参数，通常不需要运行该步骤。
 
 正式 discovery 完整命令示例：
 
@@ -187,7 +173,6 @@ python experiments/discovery/discover.py \
 results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
 ├── assignments.csv
 ├── discovery.json
-├── after_clustering.png
 └── after_clustering.pdf
 ```
 
@@ -265,6 +250,7 @@ python experiments/training/train.py \
 | `--eval-every`           | 非负整数，默认`5`                                   | 评估间隔。       |
 | `--device`               | `auto`、`cpu`、`cuda`、`cuda:`、`mps`           | 运行设备。       |
 | `--results-root`         | 默认`results`                                       | 结果根目录。     |
+| `--save-checkpoint`      | flag，默认不启用                                    | 显式保存调试 checkpoint。 |
 
 训练输出目录：
 
@@ -281,69 +267,42 @@ posthoc_coverage.csv
 convergence.csv
 metrics_final.json
 run_summary.json
-checkpoint_final.pt
 ```
 
-#### 2.3.2 其他评估运行
+如需调试或手动复查模型状态，可在训练命令中显式加入 `--save-checkpoint`，此时额外生成 `checkpoint_final.pt`。正式结果聚合默认不要求 checkpoint。
 
-最终 checkpoint 评估完整命令示例：
+论文结果汇总直接读取正式运行的原始 artifact，不再需要训练聚合层或 checkpoint 评估层。
 
 ```bash
-python experiments/training/evaluate.py \
-  --checkpoint results/training/uci_har/clients_per_modality_10/repeat_01/ours_isodata/mean/seed_101/checkpoint_final.pt \
-  --device auto
+python mytools/paper-related/summarize_paper_results.py \
+  --results-root results \
+  --output-root mytools/paper-related/paper_results
 ```
 
-复评最终 checkpoint。
+### 2.4 正式脚本
 
-| 参数名            | 参数选值                                  | 参数说明            |
-| ----------------- | ----------------------------------------- | ------------------- |
-| `--checkpoint`    | `checkpoint_final.pt` 路径                | 待评估 checkpoint。 |
-| `--test-artifact` | 可选`test_multimodal.pt` 路径             | 覆盖测试集路径。    |
-| `--output-json`   | 可选 JSON 路径                            | 写出评估指标。      |
-| `--device`        | `auto`、`cpu`、`cuda`、`cuda:`、`mps` | 运行设备。          |
-
-数据集级聚合完整命令示例：
+完整 simple pipeline 顶层脚本：
 
 ```bash
-python experiments/training/aggregate.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --fusion mean \
-  --clients-per-round 4 \
-  --results-root results
+bash mytools/runs/1partition.sh
+bash mytools/runs/2-1discovery-build-fingerprints.sh
+bash mytools/runs/2-2discovery-method.sh
+bash mytools/runs/3training.sh
 ```
 
-聚合正式训练结果。
-
-| 参数名                   | 参数选值                                           | 参数说明         |
-| ------------------------ | -------------------------------------------------- | ---------------- |
-| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`          | 数据集名称。     |
-| `--clients-per-modality` | 正整数，常用`10`                                   | 需匹配训练。     |
-| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer` | 融合模块。       |
-| `--clients-per-round`    | 正整数；UCI-HAR 常用`4`                            | 每轮客户端预算。 |
-| `--results-root`         | 默认`results`                                      | 结果根目录。     |
-| `--experiment-name`      | 可选目录名                                         | 聚合输出名。     |
-| `--condition`            | 可重复；默认`random`、`ours_isodata`、`oracle`     | 聚合条件。       |
-| `--allow-incomplete`     | flag                                               | 允许缺失 unit。  |
-
-收敛分析完整命令示例：
+可选开发期 ISODATA 阈值搜索脚本：
 
 ```bash
-python experiments/training/analyze_convergence.py \
-  --curve random results/training/uci_har/clients_per_modality_10/repeat_01/random/mean/seed_101/convergence.csv \
-  --curve ours_isodata results/training/uci_har/clients_per_modality_10/repeat_01/ours_isodata/mean/seed_101/convergence.csv \
-  --oracle-final-metrics results/training/uci_har/clients_per_modality_10/repeat_01/oracle/mean/seed_101/metrics_final.json \
-  --output-csv results/training/uci_har/clients_per_modality_10/repeat_01/convergence_targets.csv \
-  --output-json results/training/uci_har/clients_per_modality_10/repeat_01/convergence_targets.json
+bash mytools/runs/2-0discovery-search-isodata.sh
 ```
 
-分析达到 Oracle 比例。
+也可以按数据集提交串行 nohup 任务：
 
-| 参数名                   | 参数选值                   | 参数说明         |
-| ------------------------ | -------------------------- | ---------------- |
-| `--curve`                | `METHOD CSV`，可重复       | 输入收敛曲线。   |
-| `--oracle-final-metrics` | Oracle`metrics_final.json` | 目标上界来源。   |
-| `--output-csv`           | CSV 输出路径               | 写出表格结果。   |
-| `--output-json`          | JSON 输出路径              | 写出 JSON 结果。 |
+```bash
+bash mytools/runs/nohup-datasets/uci_har.sh
+bash mytools/runs/nohup-datasets/mhealth.sh
+bash mytools/runs/nohup-datasets/pamap2.sh
+bash mytools/runs/nohup-datasets/iemocap.sh
+```
 
+这些 nohup wrapper 会按数据集串行执行预处理、划分、fingerprint、discovery method 和训练，不包含 `isodata-search`。

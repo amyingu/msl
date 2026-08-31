@@ -23,12 +23,13 @@ from MSL.discovery.fingerprints import (
     write_fingerprint_csv,
 )
 from MSL.discovery.metrics import discovery_metrics
-from MSL.discovery.pretrain import NUM_CLASSES, PRETRAIN_CONFIGS, checkpoint_payload, latent_table, load_client_payloads, pretrain_client_encoder
+from MSL.discovery.pretrain import NUM_CLASSES, PRETRAIN_CONFIGS, latent_table, pretrain_client_encoder
 from MSL.discovery.visualization import pca_coordinates, save_after_clustering, save_before_clustering
+from MSL.partition.runtime import read_true_modality, reconstruct_client_payloads
 
 
 def _read_partition_metadata(partition_root: Path) -> dict:
-    path = partition_root / "dataset_partition.json"
+    path = partition_root / "partition.json"
     if not path.exists():
         raise FileNotFoundError(f"missing Stage-1 partition metadata: {path}")
     return json.loads(path.read_text(encoding="utf-8"))
@@ -41,15 +42,12 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
         raise ValueError(f"num_classes mismatch for {dataset}: {metadata['num_classes']}")
     out_root = discovery_unit_root(results_root, dataset, clients_per_modality, unit)
     fp_root = out_root / "fingerprints"
-    encoder_root = fp_root / "client_encoders"
-    encoder_root.mkdir(parents=True, exist_ok=True)
-    clients = load_client_payloads(partition_root)
+    fp_root.mkdir(parents=True, exist_ok=True)
+    clients = reconstruct_client_payloads(partition_root, Path.cwd())
     runtime_device = resolve_device("auto")
     print(f"Stage 2 fingerprint runtime device: {runtime_device}", flush=True)
 
     client_ids = []
-    modality_labels = []
-    modality_names = {}
     rows = []
     pretrain_summaries = []
     cfg = PRETRAIN_CONFIGS[dataset]
@@ -58,12 +56,8 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
         z, labels = latent_table(encoder, client, cfg.batch_size, device=runtime_device)
         fp = class_centroid_distance(z, labels, NUM_CLASSES[dataset])
         client_ids.append(str(client["client_id"]))
-        modality_id = int(client["hidden_modality_id"])
-        modality_labels.append(modality_id)
-        modality_names[modality_id] = str(client["hidden_modality_name"])
         rows.append(fp)
         pretrain_summaries.append(summary)
-        torch.save(checkpoint_payload(dataset, client, encoder), encoder_root / f"{client['client_id']}.pt")
 
     raw = np.stack(rows).astype(np.float32)
     standardized, scaler = standardize_fingerprints(raw)
@@ -71,35 +65,20 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     write_fingerprint_csv(fp_root / "standardized.csv", client_ids, standardized, NUM_CLASSES[dataset])
     (fp_root / "standardization.json").write_text(json.dumps(scaler, indent=2), encoding="utf-8")
     coords = pca_coordinates(standardized)
-    np.save(fp_root / "pca_coordinates.npy", coords.astype(np.float32))
-    save_before_clustering(fp_root, coords, np.asarray(modality_labels, dtype=int), modality_names)
-    (fp_root / "fingerprints.json").write_text(
-        json.dumps(
-            {
-                "dataset": dataset,
-                "unit": unit,
-                "clients_per_modality": int(clients_per_modality),
-                "fingerprint_type": "class_centroid_distance",
-                "pretrain_epochs": 5,
-                "partition_source": str(partition_root),
-                "runtime_device": str(runtime_device),
-                "num_clients": len(client_ids),
-                "num_classes": NUM_CLASSES[dataset],
-                "client_pretraining": pretrain_summaries,
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
+    truth_path = partition_root / "true-modality.csv"
+    if truth_path.exists():
+        truth = read_true_modality(truth_path)
+        modality_labels = np.asarray([truth[client_id][0] for client_id in client_ids], dtype=int)
+        modality_names = {value[0]: value[1] for value in truth.values()}
+        save_before_clustering(fp_root, coords, modality_labels, modality_names)
+    else:
+        save_before_clustering(fp_root, coords)
     return fp_root
 
 
 def _hidden_truth(partition_root: Path, client_ids: list[str]) -> np.ndarray:
-    rows = {}
-    for path in sorted((partition_root / "train_clients").glob("client_*.pt")):
-        payload = torch.load(path, map_location="cpu")
-        rows[str(payload["client_id"])] = int(payload["hidden_modality_id"])
-    return np.asarray([rows[client_id] for client_id in client_ids], dtype=int)
+    rows = read_true_modality(partition_root / "true-modality.csv")
+    return np.asarray([rows[client_id][0] for client_id in client_ids], dtype=int)
 
 
 def _run_method(dataset: str, method: str, x: np.ndarray) -> tuple[np.ndarray, dict]:
@@ -122,9 +101,6 @@ def discover(dataset: str, clients_per_modality: int, unit: str, method: str, re
     fp_root = out_root / "fingerprints"
     client_ids, x, _ = read_fingerprint_csv(fp_root / "standardized.csv")
     pred, method_meta = _run_method(dataset, method, x)
-    truth = _hidden_truth(partition_root, client_ids)
-    metrics = discovery_metrics(truth, pred)
-
     method_root = out_root / "methods" / method
     method_root.mkdir(parents=True, exist_ok=True)
     with (method_root / "assignments.csv").open("w", newline="", encoding="utf-8") as f:
@@ -132,7 +108,11 @@ def discover(dataset: str, clients_per_modality: int, unit: str, method: str, re
         writer.writerow(["client_id", "pred_cluster"])
         for client_id, label in zip(client_ids, pred):
             writer.writerow([client_id, int(label)])
+    coords = pca_coordinates(x)
+    save_after_clustering(method_root, coords, pred, method)
 
+    truth = _hidden_truth(partition_root, client_ids)
+    metrics = discovery_metrics(truth, pred)
     payload = {
         "dataset": dataset,
         "unit": unit,
@@ -144,7 +124,4 @@ def discover(dataset: str, clients_per_modality: int, unit: str, method: str, re
         if key != "trace":
             payload[key] = value
     (method_root / "discovery.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    coords_path = fp_root / "pca_coordinates.npy"
-    coords = np.load(coords_path) if coords_path.exists() else pca_coordinates(x)
-    save_after_clustering(method_root, coords, pred, method)
     return method_root

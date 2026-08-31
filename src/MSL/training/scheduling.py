@@ -107,12 +107,14 @@ class FixedBudgetGroupRoundRobinScheduler:
         self.rng.setstate(state["rng_state"])
 
 
-def build_scheduler(name: str, clients, clients_per_round: int, seed: int = 101):
+def build_scheduler(name: str, clients, clients_per_round: int, seed: int = 101, true_modality: dict[str, tuple[int, str]] | None = None):
     ids = [str(client.client_id) for client in clients]
     if name == "random":
         return RandomScheduler(ids, clients_per_round, seed)
     if name == "ours":
         return FixedBudgetGroupRoundRobinScheduler({client.client_id: client.pred_cluster for client in clients}, clients_per_round, seed)
     if name == "oracle":
-        return FixedBudgetGroupRoundRobinScheduler({client.client_id: client.hidden_modality_id for client in clients}, clients_per_round, seed)
+        if true_modality is None:
+            raise ValueError("oracle scheduler requires true_modality")
+        return FixedBudgetGroupRoundRobinScheduler({client_id: true_modality[client_id][0] for client_id in ids}, clients_per_round, seed)
     raise ValueError(f"unsupported scheduler={name!r}")

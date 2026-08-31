@@ -136,5 +136,5 @@ def build_partition(dataset: str, clients_per_modality: int, unit: str, results_
         "unit": unit_info["unit"],
         "clients_per_modality": clients_per_modality,
         "output_dir": str(final_dir),
-        "dataset_partition": payload,
+        "partition": payload,
     }

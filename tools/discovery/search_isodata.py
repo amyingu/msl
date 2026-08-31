@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 from pathlib import Path
 
 import numpy as np
-import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
@@ -37,17 +37,19 @@ def _check_unique(values: list[str], label: str) -> None:
 
 
 def _load_hidden_truth(partition_root: Path) -> dict[str, int]:
-    train_root = partition_root / "train_clients"
-    paths = sorted(train_root.glob("client_*.pt"))
-    if not paths:
-        raise FileNotFoundError(f"No Stage-1 train client payloads found under {train_root}")
+    path = partition_root / "true-modality.csv"
+    if not path.exists():
+        raise FileNotFoundError(f"Missing Stage-1 truth artifact: {path}")
     truth: dict[str, int] = {}
-    for path in paths:
-        payload = torch.load(path, map_location="cpu")
-        client_id = str(payload["client_id"])
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows or set(rows[0]) != {"client_id", "true_modality_id", "true_modality_name"}:
+        raise ValueError(f"true-modality.csv must have exactly client_id,true_modality_id,true_modality_name columns: {path}")
+    for row in rows:
+        client_id = str(row["client_id"])
         if client_id in truth:
-            raise ValueError(f"Duplicate Stage-1 client_id in {train_root}: {client_id}")
-        truth[client_id] = int(payload["hidden_modality_id"])
+            raise ValueError(f"Duplicate Stage-1 client_id in {path}: {client_id}")
+        truth[client_id] = int(row["true_modality_id"])
     return truth
 
 

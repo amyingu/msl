@@ -34,13 +34,13 @@ for i in {01..08}; do
     done
 done
 
-# for i in {01..05}; do
-#     for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
-#         python experiments/discovery/discover.py \
-#             --dataset iemocap \
-#             --clients-per-modality 10 \
-#             --unit fold_$i \
-#             --method $j \
-#             --results-root results
-#     done
-# done
+for i in {01..05}; do
+    for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
+        python experiments/discovery/discover.py \
+            --dataset iemocap \
+            --clients-per-modality 10 \
+            --unit fold_$i \
+            --method $j \
+            --results-root results
+    done
+done

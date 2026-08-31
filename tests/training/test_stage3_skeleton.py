@@ -10,18 +10,17 @@ import torch
 from torch import nn
 
 from MSL.config.device import resolve_device
-from MSL.training.aggregation import TARGET_RATIOS, aggregate_dataset_results, aggregate_final_metrics
 from MSL.training.binding import CommonLabelBinder, WeakBatch
-from MSL.training.checkpoint import load_checkpoint, save_checkpoint
 from MSL.training.config import build_stage3_config
-from MSL.training.convergence import analyze_curves
-from MSL.training.data import ClientState, class_weights_from_training_labels, evaluation_banks_from_client_meta, read_assignments
+from MSL.training.checkpoint import save_checkpoint
+from MSL.training.data import ClientState, class_weights_from_training_labels, evaluation_banks_from_truth, load_stage3_artifacts, read_assignments, seed_all, stable_seed
 from MSL.training.evaluation import evaluate_paired
 from MSL.training.fusion import create_fusion
-from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_convergence_plots
+from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available
 from MSL.training.models import Stage3Server
 from MSL.training.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, build_scheduler
 from MSL.training.split_learning import split_learning_step
+from MSL.training.trainer import run_stage3_training
 
 
 class TinyEncoder(nn.Module):
@@ -33,7 +32,7 @@ class TinyEncoder(nn.Module):
         return self.net(x.float())
 
 
-def make_client(client_id: str, group: int = 0, hidden: int = 0, labels=None) -> ClientState:
+def make_client(client_id: str, group: int = 0, labels=None) -> ClientState:
     labels = torch.tensor(labels if labels is not None else [0, 0, 1, 1], dtype=torch.long)
     samples = torch.randn(len(labels), 4)
     client = ClientState(
@@ -44,11 +43,42 @@ def make_client(client_id: str, group: int = 0, hidden: int = 0, labels=None) ->
         input_shape=[4],
         encoder=TinyEncoder(),
         pred_cluster=group,
-        hidden_modality_id=hidden,
-        hidden_modality_name=f"m{hidden}",
     )
     client.optimizer = torch.optim.AdamW(client.encoder.parameters(), lr=1e-3, weight_decay=1e-4)
     return client
+
+
+def _state_signature(module: nn.Module) -> dict[str, torch.Tensor]:
+    return {name: value.detach().cpu().clone() for name, value in module.state_dict().items()}
+
+
+def _write_stage3_manifest(root: Path, *, with_truth: bool = True, with_assignments: bool = True) -> tuple[Path, Path]:
+    stage1 = root / "partition" / "uci_har" / "clients_per_modality_1" / "repeat_01"
+    stage1.mkdir(parents=True, exist_ok=True)
+    (stage1 / "partition.json").write_text(json.dumps({
+        "dataset": "uci_har",
+        "unit": "repeat_01",
+        "num_classes": 2,
+        "clients_per_modality": 1,
+        "modalities": [{"modality_id": 0, "modality_name": "acc"}, {"modality_id": 1, "modality_name": "gyro"}],
+        "clients": [{"client_id": "c0", "sample_indices": [0, 1]}, {"client_id": "c1", "sample_indices": [0, 1]}],
+    }), encoding="utf-8")
+    if with_truth:
+        (stage1 / "true-modality.csv").write_text("client_id,true_modality_id,true_modality_name\nc0,0,acc\nc1,1,gyro\n", encoding="utf-8")
+    assignment = root / "discovery" / "uci_har" / "clients_per_modality_1" / "repeat_01" / "methods" / "isodata" / "assignments.csv"
+    if with_assignments:
+        assignment.parent.mkdir(parents=True, exist_ok=True)
+        assignment.write_text("client_id,pred_cluster\nc0,0\nc1,1\n", encoding="utf-8")
+    return stage1, assignment
+
+
+def _patch_tiny_stage3(monkeypatch):
+    payloads = [
+        {"client_id": "c0", "samples": torch.randn(4, 4), "labels": torch.tensor([0, 1, 0, 1]), "encoder_type": "sensor", "input_shape": [4]},
+        {"client_id": "c1", "samples": torch.randn(4, 4), "labels": torch.tensor([0, 1, 0, 1]), "encoder_type": "sensor", "input_shape": [4]},
+    ]
+    monkeypatch.setattr("MSL.training.data.reconstruct_client_payloads", lambda *_: payloads)
+    monkeypatch.setattr("MSL.training.data.create_encoder", lambda *_: TinyEncoder())
 
 
 def test_cli_config_validation():
@@ -80,6 +110,140 @@ def test_assignment_full_join(tmp_path):
         read_assignments(path, {"c0"})
 
 
+def test_stage3_loader_uses_manifest_and_assignments_without_truth(tmp_path, monkeypatch):
+    stage1 = tmp_path / "partition"
+    stage1.mkdir()
+    (stage1 / "partition.json").write_text(json.dumps({
+        "dataset": "uci_har",
+        "unit": "repeat_01",
+        "num_classes": 2,
+        "clients_per_modality": 1,
+        "modalities": [{"modality_name": "acc"}, {"modality_name": "gyro"}],
+        "clients": [{"client_id": "c0", "sample_indices": [0]}, {"client_id": "c1", "sample_indices": [0]}],
+    }), encoding="utf-8")
+    assignments = tmp_path / "assignments.csv"
+    assignments.write_text("client_id,pred_cluster\nc0,0\nc1,1\n", encoding="utf-8")
+    monkeypatch.setattr("MSL.training.data.reconstruct_client_payloads", lambda *_: [
+        {"client_id": "c0", "samples": torch.randn(2, 4), "labels": torch.tensor([0, 1]), "encoder_type": "sensor", "input_shape": [4]},
+        {"client_id": "c1", "samples": torch.randn(2, 4), "labels": torch.tensor([0, 1]), "encoder_type": "sensor", "input_shape": [4]},
+    ])
+    monkeypatch.setattr("MSL.training.data.create_encoder", lambda *_: TinyEncoder())
+    cfg = build_stage3_config(
+        dataset="uci_har",
+        clients_per_modality=1,
+        unit="repeat_01",
+        scheduler="ours",
+        discovery_method="isodata",
+        fusion="mean",
+        results_root=str(tmp_path / "results"),
+    )
+    cfg = cfg.__class__(**{**cfg.to_dict(), "stage1_dir": str(stage1), "assignment_path": str(assignments)})
+
+    artifacts = load_stage3_artifacts(cfg, torch.device("cpu"))
+
+    assert [client.client_id for client in artifacts.clients] == ["c0", "c1"]
+    assert [client.pred_cluster for client in artifacts.clients] == [0, 1]
+
+
+def test_stage3_fresh_matched_initialization_is_scheduler_independent(tmp_path, monkeypatch):
+    _write_stage3_manifest(tmp_path)
+    _patch_tiny_stage3(monkeypatch)
+    configs = {
+        scheduler: build_stage3_config(
+            dataset="uci_har",
+            clients_per_modality=1,
+            unit="repeat_01",
+            scheduler=scheduler,
+            discovery_method="isodata" if scheduler == "ours" else None,
+            fusion="mean",
+            results_root=str(tmp_path),
+            requested_device="cpu",
+        )
+        for scheduler in ["random", "ours", "oracle"]
+    }
+
+    client_states = {
+        scheduler: {client.client_id: _state_signature(client.encoder) for client in load_stage3_artifacts(cfg, torch.device("cpu")).clients}
+        for scheduler, cfg in configs.items()
+    }
+    server_states = {}
+    for scheduler in configs:
+        seed_all(stable_seed(configs[scheduler].seed, "server", "uci_har", "repeat_01", "mean"))
+        server_states[scheduler] = _state_signature(Stage3Server("mean", 2, 0.2))
+
+    for scheduler in ["ours", "oracle"]:
+        for client_id, reference in client_states["random"].items():
+            assert client_states[scheduler][client_id].keys() == reference.keys()
+            assert all(torch.equal(client_states[scheduler][client_id][key], reference[key]) for key in reference)
+        assert all(torch.equal(server_states[scheduler][key], server_states["random"][key]) for key in server_states["random"])
+
+
+def test_stage3_scheduler_truth_and_assignment_access_order(tmp_path, monkeypatch):
+    _write_stage3_manifest(tmp_path)
+    _patch_tiny_stage3(monkeypatch)
+    monkeypatch.setattr("MSL.training.trainer.reconstruct_test_payload", lambda *_: {"unused": True})
+    monkeypatch.setattr("MSL.training.trainer.evaluate_paired", lambda *_, **__: {"accuracy": 1.0, "macro_f1": 1.0, "weighted_f1": 1.0, "num_test_samples": 2})
+    orders = {}
+
+    for scheduler, method in [("random", None), ("ours", "isodata"), ("oracle", None)]:
+        events = []
+
+        def fake_read_truth(path):
+            events.append("read_truth")
+            return {"c0": (0, "acc"), "c1": (1, "gyro")}
+
+        def fake_build_scheduler(name, clients, clients_per_round, seed, true_modality=None):
+            events.append(f"build:{name}:{true_modality is not None}")
+            return RandomScheduler([client.client_id for client in clients], clients_per_round, seed)
+
+        monkeypatch.setattr("MSL.training.trainer.read_true_modality", fake_read_truth)
+        monkeypatch.setattr("MSL.training.trainer.build_scheduler", fake_build_scheduler)
+        cfg = build_stage3_config(
+            dataset="uci_har",
+            clients_per_modality=1,
+            unit="repeat_01",
+            scheduler=scheduler,
+            discovery_method=method,
+            fusion="mean",
+            clients_per_round=2,
+            results_root=str(tmp_path),
+            requested_device="cpu",
+        )
+        run_stage3_training(cfg, max_rounds=1, allow_existing_output=True)
+        orders[scheduler] = events[:2]
+
+    assert orders["random"] == ["build:random:False", "read_truth"]
+    assert orders["ours"] == ["build:ours:False", "read_truth"]
+    assert orders["oracle"] == ["read_truth", "build:oracle:True"]
+
+
+def test_stage3_default_outputs_and_optional_checkpoint(tmp_path, monkeypatch):
+    _write_stage3_manifest(tmp_path)
+    _patch_tiny_stage3(monkeypatch)
+    monkeypatch.setattr("MSL.training.trainer.reconstruct_test_payload", lambda *_: {"unused": True})
+    monkeypatch.setattr("MSL.training.trainer.evaluate_paired", lambda *_, **__: {"accuracy": 1.0, "macro_f1": 1.0, "weighted_f1": 1.0, "num_test_samples": 2})
+    expected = {"config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "metrics_final.json", "run_summary.json"}
+
+    cfg = build_stage3_config(
+        dataset="uci_har",
+        clients_per_modality=1,
+        unit="repeat_01",
+        scheduler="random",
+        discovery_method=None,
+        fusion="mean",
+        clients_per_round=2,
+        results_root=str(tmp_path),
+        requested_device="cpu",
+    )
+    run_stage3_training(cfg, max_rounds=1)
+    run_dir = Path(cfg.output_dir)
+    assert {path.name for path in run_dir.iterdir() if path.is_file()} == expected
+
+    checkpoint_cfg = cfg.__class__(**{**cfg.to_dict(), "output_dir": str(tmp_path / "debug_checkpoint"), "save_checkpoint": True})
+    run_stage3_training(checkpoint_cfg, max_rounds=1)
+    assert {path.name for path in Path(checkpoint_cfg.output_dir).iterdir() if path.is_file()} == expected | {"checkpoint_final.pt"}
+
+
 def test_schedulers_fixed_budget_cases_and_oracle_semantics():
     ids = [f"c{i}" for i in range(6)]
     assert len(set(RandomScheduler(ids, 3, seed=1).sample_round())) == 3
@@ -91,8 +255,9 @@ def test_schedulers_fixed_budget_cases_and_oracle_semantics():
     assert sched.sample_round() != sched.sample_round()
     with pytest.raises(ValueError, match="1 <= B <= total_clients"):
         RandomScheduler(ids, 7)
-    clients = [make_client(f"c{i}", group=i % 2, hidden=i % 3) for i in range(6)]
-    assert len(build_scheduler("oracle", clients, 3, 1).sample_round()) == 3
+    clients = [make_client(f"c{i}", group=i % 2) for i in range(6)]
+    truth = {f"c{i}": (i % 3, f"m{i % 3}") for i in range(6)}
+    assert len(build_scheduler("oracle", clients, 3, 1, truth).sample_round()) == 3
 
 
 def test_common_label_intersection_non_common_excluded_and_all_labels_used():
@@ -209,14 +374,13 @@ def test_device_resolution_contract():
 
 
 def test_evaluation_encoder_bank_after_projection_no_param_or_rng_mutation(tmp_path):
-    clients = [make_client("a0", hidden=0), make_client("a1", hidden=0), make_client("b0", hidden=1)]
+    clients = [make_client("a0"), make_client("a1"), make_client("b0")]
     server = Stage3Server("mean", 2, 0.0)
-    test_path = tmp_path / "test_multimodal.pt"
-    torch.save({"label": torch.tensor([0, 1]), "modality_names": ["m0", "m1"], "modalities": {"m0": torch.randn(2, 4), "m1": torch.randn(2, 4)}, "modality_input_shapes": {"m0": [4], "m1": [4]}}, test_path)
+    test_payload = {"label": torch.tensor([0, 1]), "modality_names": ["m0", "m1"], "modalities": {"m0": torch.randn(2, 4), "m1": torch.randn(2, 4)}, "modality_input_shapes": {"m0": [4], "m1": [4]}}
     banks = {"m0": ["a0", "a1"], "m1": ["b0"]}
     before = [p.detach().clone() for p in server.parameters()]
     rng_before = torch.get_rng_state()
-    metrics = evaluate_paired(server, {c.client_id: c for c in clients}, banks, test_path, 2, torch.device("cpu"))
+    metrics = evaluate_paired(server, {c.client_id: c for c in clients}, banks, test_payload, 2, torch.device("cpu"))
     assert set(metrics) >= {"accuracy", "macro_f1", "weighted_f1", "num_test_samples"}
     assert all(torch.equal(a, b) for a, b in zip(before, server.parameters()))
     assert torch.equal(rng_before, torch.get_rng_state())
@@ -229,32 +393,20 @@ def test_checkpoint_roundtrip_contains_resume_state(tmp_path):
     sched = RandomScheduler(["c0", "c1"], 1, seed=1)
     path = tmp_path / "checkpoint_final.pt"
     save_checkpoint(path, round_index=1, clients=clients, server=server, server_optimizer=opt, scheduler=sched, config={"dataset": "x"}, protocol_version="p", encoder_banks={"m0": ["c0"]})
-    payload = load_checkpoint(path, clients=clients, server=server, server_optimizer=opt, scheduler=sched, device=torch.device("cpu"))
+    payload = torch.load(path, map_location="cpu")
     assert payload["round"] == 1
     assert {"python", "numpy", "torch_cpu", "torch_cuda"} <= set(payload["rng_state"])
     assert "scheduler_state" in payload
     assert "evaluation_encoder_banks" in payload
 
 
-def test_outputs_convergence_and_aggregation(tmp_path):
+def test_outputs_schema_constants(tmp_path):
     run_dir = tmp_path / "random" / "mean" / "seed_101"
     assert_run_dir_available(run_dir)
     run_dir.mkdir(parents=True)
     (run_dir / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(FileExistsError):
         assert_run_dir_available(run_dir)
-    rows = analyze_curves({"ours": [{"round": "5", "cumulative_training_seconds": "1.0", "macro_f1": "0.8"}]}, 1.0)
-    assert rows[0]["target_reached"] is True
-    assert TARGET_RATIOS == (0.60, 0.75, 0.90)
-    assert [row["target_ratio"] for row in rows] == [0.60, 0.75, 0.90]
-    write_convergence_plots(run_dir, [{"round": 5, "accuracy": 0.5, "macro_f1": 0.6, "weighted_f1": 0.7}])
-    assert (run_dir / "convergence_macro_f1.png").exists()
-    metrics = []
-    for i, value in enumerate([0.5, 0.7]):
-        path = tmp_path / f"m{i}.json"
-        path.write_text(json.dumps({"accuracy": value, "macro_f1": value, "weighted_f1": value}), encoding="utf-8")
-        metrics.append(path)
-    assert aggregate_final_metrics(metrics)["n_units"] == 2
 
 
 def _write_rows(path: Path, fields: list[str], rows: list[dict]) -> None:
@@ -318,52 +470,6 @@ def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macr
     }])
 
 
-def test_aggregation_outputs_targets_and_missing_unit_fail_fast(tmp_path):
-    dataset = "uci_har"
-    for unit in [f"repeat_{index:02d}" for index in range(1, 6)]:
-        _write_run_fixture(tmp_path, dataset, unit, "oracle", 1.0, [0.5, 0.7, 0.8])
-        _write_run_fixture(tmp_path, dataset, unit, "random", 0.7, [0.5, 0.61, 0.74])
-        _write_run_fixture(tmp_path, dataset, unit, "ours_isodata", 0.9, [0.59, 0.76, 0.91])
-
-    result = aggregate_dataset_results(dataset=dataset, clients_per_modality=10, fusion="mean", clients_per_round=8, results_root=tmp_path)
-    out = Path(result["output_dir"])
-    for name in [
-        "final_metrics_summary.csv",
-        "convergence_summary.csv",
-        "target_per_unit.csv",
-        "target_summary.csv",
-        "coverage_summary.csv",
-        "aggregate_manifest.json",
-    ]:
-        assert (out / name).exists()
-
-    target_rows = list(csv.DictReader((out / "target_per_unit.csv").open(newline="", encoding="utf-8")))
-    assert sorted({float(row["target_ratio"]) for row in target_rows}) == [0.60, 0.75, 0.90]
-    random_90 = next(row for row in target_rows if row["unit"] == "repeat_01" and row["condition"] == "random" and float(row["target_ratio"]) == 0.90)
-    assert random_90["target_reached"] == "False"
-    assert random_90["first_round"] == ""
-    assert random_90["training_time_seconds"] == ""
-    ours_75 = next(row for row in target_rows if row["unit"] == "repeat_01" and row["condition"] == "ours_isodata" and float(row["target_ratio"]) == 0.75)
-    assert float(ours_75["target_value"]) == pytest.approx(0.75)
-    assert ours_75["first_round"] == "10"
-    assert float(ours_75["training_time_seconds"]) == 2.0
-
-    summary_rows = list(csv.DictReader((out / "target_summary.csv").open(newline="", encoding="utf-8")))
-    random_90_summary = next(row for row in summary_rows if row["condition"] == "random" and float(row["target_ratio"]) == 0.90)
-    assert random_90_summary["n_units"] == "5"
-    assert random_90_summary["n_reached"] == "0"
-    assert float(random_90_summary["reach_rate"]) == 0.0
-
-    manifest = json.loads((out / "aggregate_manifest.json").read_text(encoding="utf-8"))
-    assert manifest["target_ratios"] == [0.6, 0.75, 0.9]
-    assert manifest["target_definition"] == "per_unit_oracle_final_ratio"
-
-    incomplete = tmp_path / "incomplete"
-    _write_run_fixture(incomplete, dataset, "repeat_01", "oracle", 1.0, [1.0])
-    with pytest.raises(FileNotFoundError, match="missing formal Stage3 units"):
-        aggregate_dataset_results(dataset=dataset, clients_per_modality=10, fusion="mean", clients_per_round=8, results_root=incomplete)
-
-
 def test_training_output_schema_constants():
     assert "optimization_performed" in TRAINING_FIELDS
     assert "skip_reason" in TRAINING_FIELDS
@@ -372,6 +478,18 @@ def test_training_output_schema_constants():
     assert "local_batch_size_per_client" in TRAINING_FIELDS
     assert "num_weak_sets" in TRAINING_FIELDS
     assert "weak_set_cardinality" in TRAINING_FIELDS
+    assert "round_training_time_seconds" in TRAINING_FIELDS
     assert "binding_label" not in TRAINING_FIELDS
+    assert "binding_success" not in TRAINING_FIELDS
     assert "skipped_insufficient_clients" not in TRAINING_FIELDS
     assert "cumulative_training_seconds" in CONVERGENCE_FIELDS
+
+
+def test_stable_seed_is_process_stable_and_distinguishes_roles():
+    assert stable_seed(101, "client", "uci_har", "repeat_01", "client_000") == stable_seed(101, "client", "uci_har", "repeat_01", "client_000")
+    assert stable_seed(101, "server", "uci_har", "repeat_01", "mean") != stable_seed(101, "client", "uci_har", "repeat_01", "client_000")
+
+
+def test_evaluation_banks_from_truth():
+    banks = evaluation_banks_from_truth({"c1": (0, "acc"), "c0": (0, "acc"), "c2": (1, "gyro")})
+    assert banks == {"acc": ["c0", "c1"], "gyro": ["c2"]}

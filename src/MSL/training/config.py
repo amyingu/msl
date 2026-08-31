@@ -51,10 +51,9 @@ class Stage3Config:
     resolved_device: str = "cpu"
     stage1_dir: str = ""
     assignment_path: str | None = None
-    pretrained_encoder_dir: str = ""
-    test_artifact_path: str = ""
     output_dir: str = ""
     git_commit: str | None = None
+    save_checkpoint: bool = False
     protocol_version: str = PROTOCOL_VERSION
 
     def to_dict(self) -> dict:
@@ -91,6 +90,7 @@ def build_stage3_config(
     resolved_device: str = "cpu",
     git_commit: str | None = None,
     global_rounds: int = 200,
+    save_checkpoint: bool = False,
 ) -> Stage3Config:
     dataset = str(dataset)
     scheduler = str(scheduler)
@@ -136,8 +136,7 @@ def build_stage3_config(
         resolved_device=str(resolved_device),
         stage1_dir=str(stage1_dir),
         assignment_path=None if assignment is None else str(assignment),
-        pretrained_encoder_dir=str(discovery_dir / "fingerprints" / "client_encoders"),
-        test_artifact_path=str(stage1_dir / "test_multimodal.pt"),
         output_dir=str(output_run_dir(results_root, dataset, clients_per_modality, unit, scheduler, discovery_method, fusion, seed)),
         git_commit=git_commit,
+        save_checkpoint=bool(save_checkpoint),
     )

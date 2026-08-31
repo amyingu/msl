@@ -395,21 +395,9 @@ def test_hungarian_and_exact_partition_permutation_invariance():
 def test_assignments_schema_and_path_layout(tmp_path: Path):
     results_root = tmp_path / "results"
     part = partition_unit_root(results_root, "pamap2", 10, "fold_01")
-    train = part / "train_clients"
-    train.mkdir(parents=True)
-    for idx, truth in enumerate([0, 0, 1, 1, 2, 2]):
-        torch.save(
-            {
-                "client_id": f"client_{idx:03d}",
-                "hidden_modality_id": truth,
-                "samples": torch.randn(2, 1, 8),
-                "labels": torch.tensor([0, 1]),
-                "encoder_type": "time_series",
-                "input_shape": [1, 8],
-            },
-            train / f"client_{idx:03d}.pt",
-        )
-    (part / "dataset_partition.json").write_text(json.dumps({"num_classes": 12}), encoding="utf-8")
+    part.mkdir(parents=True)
+    (part / "partition.json").write_text(json.dumps({"dataset": "pamap2", "unit": "fold_01", "num_classes": 12, "clients_per_modality": 2, "modalities": [{"modality_id": 0, "modality_name": "a"}, {"modality_id": 1, "modality_name": "b"}, {"modality_id": 2, "modality_name": "c"}], "clients": [{"client_id": f"client_{idx:03d}", "sample_indices": [0, 1]} for idx in range(6)]}), encoding="utf-8")
+    (part / "true-modality.csv").write_text("client_id,true_modality_id,true_modality_name\n" + "".join(f"client_{idx:03d},{truth},m{truth}\n" for idx, truth in enumerate([0, 0, 1, 1, 2, 2])), encoding="utf-8")
     fp_root = discovery_unit_root(results_root, "pamap2", 10, "fold_01") / "fingerprints"
     x = np.array([[-3.0], [-2.8], [0.0], [0.1], [3.0], [3.1]], dtype=np.float32)
     write_fingerprint_csv(fp_root / "standardized.csv", [f"client_{i:03d}" for i in range(6)], x, 2)
@@ -422,27 +410,33 @@ def test_assignments_schema_and_path_layout(tmp_path: Path):
     assert payload["method"] == "kmeans_3"
 
 
+def test_discovery_writes_clustering_outputs_before_truth_posthoc(tmp_path: Path):
+    results_root = tmp_path / "results"
+    part = partition_unit_root(results_root, "pamap2", 10, "fold_01")
+    part.mkdir(parents=True)
+    (part / "partition.json").write_text(json.dumps({"dataset": "pamap2", "unit": "fold_01"}), encoding="utf-8")
+    fp_root = discovery_unit_root(results_root, "pamap2", 10, "fold_01") / "fingerprints"
+    x = np.array([[-3.0], [-2.8], [0.0], [0.1], [3.0], [3.1]], dtype=np.float32)
+    client_ids = [f"client_{idx:03d}" for idx in range(6)]
+    write_fingerprint_csv(fp_root / "standardized.csv", client_ids, x, 2)
+
+    with pytest.raises(FileNotFoundError, match="true-modality.csv"):
+        discover("pamap2", 10, "fold_01", "kmeans_3", results_root)
+
+    method_root = discovery_unit_root(results_root, "pamap2", 10, "fold_01") / "methods" / "kmeans_3"
+    rows = list(csv.DictReader((method_root / "assignments.csv").open(newline="", encoding="utf-8")))
+    assert {row["client_id"] for row in rows} == set(client_ids)
+    assert (method_root / "after_clustering.pdf").exists()
+    assert not (method_root / "discovery.json").exists()
+
+
 def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tmp_path: Path):
     import MSL.discovery.stage2 as stage2
 
     results_root = tmp_path / "results"
     part = partition_unit_root(results_root, "pamap2", 10, "fold_01")
-    train = part / "train_clients"
-    train.mkdir(parents=True)
-    for idx, truth in enumerate([0, 1]):
-        torch.save(
-            {
-                "client_id": f"client_{idx:03d}",
-                "hidden_modality_id": truth,
-                "hidden_modality_name": f"modality_{truth}",
-                "samples": torch.randn(12, 1, 8),
-                "labels": torch.arange(12),
-                "encoder_type": "time_series",
-                "input_shape": [1, 8],
-            },
-            train / f"client_{idx:03d}.pt",
-        )
-    (part / "dataset_partition.json").write_text(json.dumps({"num_classes": 12}), encoding="utf-8")
+    part.mkdir(parents=True)
+    (part / "partition.json").write_text(json.dumps({"dataset": "pamap2", "unit": "fold_01", "num_classes": 12, "clients_per_modality": 1, "modalities": [{"modality_id": 0, "modality_name": "a", "encoder_type": "time_series", "input_shape": [1, 8]}, {"modality_id": 1, "modality_name": "b", "encoder_type": "time_series", "input_shape": [1, 8]}], "clients": [{"client_id": "client_000", "sample_indices": list(range(12))}, {"client_id": "client_001", "sample_indices": list(range(12))}]}), encoding="utf-8")
 
     resolved = torch.device("cpu")
     resolve_calls = []
@@ -460,23 +454,25 @@ def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tm
     def fake_latent(encoder, client, batch_size, device):
         latent_devices.append(device)
         labels = np.arange(12, dtype=int)
-        z = np.stack([labels.astype(np.float32), labels.astype(np.float32) + int(client["hidden_modality_id"])], axis=1)
+        offset = int(client["client_id"].split("_")[-1])
+        z = np.stack([labels.astype(np.float32), labels.astype(np.float32) + offset], axis=1)
         return z, labels
 
     monkeypatch.setattr(stage2, "resolve_device", fake_resolve)
+    monkeypatch.setattr(stage2, "reconstruct_client_payloads", lambda *args: [
+        {"client_id": "client_000", "samples": torch.randn(12, 1, 8), "labels": torch.arange(12), "encoder_type": "time_series", "input_shape": [1, 8]},
+        {"client_id": "client_001", "samples": torch.randn(12, 1, 8), "labels": torch.arange(12), "encoder_type": "time_series", "input_shape": [1, 8]},
+    ])
     monkeypatch.setattr(stage2, "pretrain_client_encoder", fake_pretrain)
     monkeypatch.setattr(stage2, "latent_table", fake_latent)
     monkeypatch.setattr(stage2, "save_before_clustering", lambda *args, **kwargs: None)
 
     fp_root = build_fingerprints("pamap2", 10, "fold_01", results_root)
-    payload = json.loads((fp_root / "fingerprints.json").read_text(encoding="utf-8"))
     assert resolve_calls == ["auto"]
     assert pretrain_devices == [resolved, resolved]
     assert latent_devices == [resolved, resolved]
-    assert payload["runtime_device"] == "cpu"
-    serialized = json.dumps(payload)
-    assert "truth" not in serialized
-    assert "hidden_modality" not in serialized
+    assert not (fp_root / "fingerprints.json").exists()
+    assert not (fp_root / "client_encoders").exists()
 
 
 def test_formal_cli_protocol_has_no_device_argument(monkeypatch):
@@ -513,12 +509,12 @@ def test_visualization_uses_discrete_legends_and_keeps_titles(monkeypatch, tmp_p
     visualization.save_before_clustering(tmp_path, coords, np.array([0, 1, 1]), {0: "acc", 1: "gyro"})
     visualization.save_after_clustering(tmp_path, coords, np.array([2, 2, 5]), "auto_kmeans")
 
-    assert calls[0]["path"] == "before_clustering.png"
+    assert calls[0]["path"] == "before_clustering.pdf"
     assert calls[0]["title"] == "Before clustering"
     assert calls[0]["legend_names"] == {0: "acc", 1: "gyro"}
-    assert calls[2]["path"] == "after_clustering.png"
-    assert calls[2]["title"] == "auto_kmeans clusters"
-    assert calls[2]["legend_names"] == {2: "Cluster 2", 5: "Cluster 5"}
+    assert calls[1]["path"] == "after_clustering.pdf"
+    assert calls[1]["title"] == "auto_kmeans clusters"
+    assert calls[1]["legend_names"] == {2: "Cluster 2", 5: "Cluster 5"}
 
 
 def test_development_search_grid_and_stratified_subset_reproducibility():
@@ -691,6 +687,24 @@ def test_isodata_search_outputs_canonical_files_and_clients_per_modality(tmp_pat
     assert posthoc["selected_before_truth_evaluation"] is True
 
 
+def test_isodata_search_rejects_mismatched_development_inputs():
+    x = np.array([[0.0], [1.0], [2.0], [3.0]], dtype=np.float32)
+    with pytest.raises(ValueError, match="unit_matrices and unit_hidden_labels"):
+        search_isodata_thresholds("synthetic", [x], [], clients_per_modality=2, development_units=["fold_01"])
+    with pytest.raises(ValueError, match="development_units length"):
+        search_isodata_thresholds("synthetic", [x], [np.array([0, 0, 1, 1])], clients_per_modality=2, development_units=["fold_01", "fold_02"])
+
+
+def test_optional_isodata_search_run_script_uses_current_runner():
+    path = Path("mytools/runs/2-0discovery-search-isodata.sh")
+    text = path.read_text(encoding="utf-8")
+    assert "tools/discovery/search_isodata.py" in text
+    assert "train_clients" not in text
+    assert "client_meta.csv" not in text
+    assert "dataset_partition.json" not in text
+    assert "test_multimodal.pt" not in text
+
+
 def test_formal_runtime_does_not_import_development_search():
     import inspect
     import MSL.discovery.stage2 as stage2
@@ -721,10 +735,9 @@ def _write_runner_unit(results_root: Path, dataset: str, unit: str, clients_per_
     fp_root = discovery_unit_root(results_root, dataset, clients_per_modality, unit) / "fingerprints"
     matrix = np.arange(len(client_ids) * 3, dtype=np.float32).reshape(len(client_ids), 3)
     write_fingerprint_csv(fp_root / "standardized.csv", client_ids, matrix, 3)
-    train_root = partition_unit_root(results_root, dataset, clients_per_modality, unit) / "train_clients"
-    train_root.mkdir(parents=True, exist_ok=True)
-    for index, client_id in enumerate(client_ids):
-        torch.save({"client_id": client_id, "hidden_modality_id": index % 2}, train_root / f"{client_id}.pt")
+    part = partition_unit_root(results_root, dataset, clients_per_modality, unit)
+    part.mkdir(parents=True, exist_ok=True)
+    (part / "true-modality.csv").write_text("client_id,true_modality_id,true_modality_name\n" + "".join(f"{client_id},{index % 2},m{index % 2}\n" for index, client_id in enumerate(client_ids)), encoding="utf-8")
 
 
 def test_isodata_search_runner_missing_fingerprint_unit_fail_fast(tmp_path: Path):
@@ -747,9 +760,8 @@ def test_isodata_search_runner_mismatched_client_sets_fail_fast(tmp_path: Path):
     runner = _load_search_runner()
     for unit in runner.formal_units("uci_har"):
         _write_runner_unit(tmp_path, "uci_har", unit, 10, ["client_000", "client_001"])
-    bad = partition_unit_root(tmp_path, "uci_har", 10, "repeat_03") / "train_clients" / "client_001.pt"
-    bad.unlink()
-    torch.save({"client_id": "client_999", "hidden_modality_id": 1}, bad)
+    bad = partition_unit_root(tmp_path, "uci_har", 10, "repeat_03") / "true-modality.csv"
+    bad.write_text("client_id,true_modality_id,true_modality_name\nclient_000,0,m0\nclient_999,1,m1\n", encoding="utf-8")
     with pytest.raises(ValueError, match="Client ID mismatch"):
         runner.load_search_inputs("uci_har", 10, tmp_path)
 
