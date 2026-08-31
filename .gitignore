@@ -5,6 +5,7 @@
 /logs/
 .agents/
 .codex/
+/mytools/paper-related/paper_results/
 
 __pycache__/
 *.pyc

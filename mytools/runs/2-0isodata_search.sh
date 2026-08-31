@@ -14,9 +14,8 @@ python tools/discovery/search_isodata.py \
   --clients-per-modality 10 \
   --results-root results
 
-python tools/discovery/search_isodata.py \
-  --dataset iemocap \
-  --clients-per-modality 10 \
-  --results-root results
-
+# python tools/discovery/search_isodata.py \
+#   --dataset iemocap \
+#   --clients-per-modality 10 \
+#   --results-root results
 

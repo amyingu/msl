@@ -25,12 +25,11 @@ for i in {01..08}; do
     --results-root results
 done
 
-for i in {01..05}; do
-    python experiments/discovery/build_fingerprints.py \
-    --dataset iemocap \
-    --clients-per-modality 10 \
-    --unit fold_$i \
-    --results-root results
-done
-
+# for i in {01..05}; do
+#     python experiments/discovery/build_fingerprints.py \
+#     --dataset iemocap \
+#     --clients-per-modality 10 \
+#     --unit fold_$i \
+#     --results-root results
+# done
 
