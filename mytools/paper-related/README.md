@@ -22,6 +22,27 @@ PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py --overwri
 PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
   --results-root results \
   --output-root mytools/paper-related/paper_results \
+  --clients-per-round uci_har=4 mhealth=8 pamap2=6 iemocap=6 \
+  --overwrite
+```
+
+`--clients-per-round` 用来选择 training artifact 中的 `B<B>` 目录；不传时使用默认论文 B。运行脚本若扫描多个 `for m in ...`，汇总时按需要选择其中一个 B。可以传一个全局值：
+
+```bash
+PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
+  --results-root results \
+  --output-root mytools/paper-related/paper_results_B6 \
+  --clients-per-round 6 \
+  --overwrite
+```
+
+也可以传 dataset-specific 映射：
+
+```bash
+PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
+  --results-root results \
+  --output-root mytools/paper-related/paper_results_custom_B \
+  --clients-per-round uci_har=6 mhealth=8 pamap2=6 iemocap=6 \
   --overwrite
 ```
 

@@ -70,8 +70,8 @@ def condition_name(scheduler: str, discovery_method: str | None) -> str:
     return scheduler
 
 
-def output_run_dir(results_root: str | Path, dataset: str, clients_per_modality: int, unit: str, scheduler: str, discovery_method: str | None, fusion: str, seed: int) -> Path:
-    return training_unit_root(results_root, dataset, clients_per_modality, unit) / condition_name(scheduler, discovery_method) / str(fusion) / f"seed_{int(seed)}"
+def output_run_dir(results_root: str | Path, dataset: str, clients_per_modality: int, clients_per_round: int, unit: str, scheduler: str, discovery_method: str | None, fusion: str, seed: int) -> Path:
+    return training_unit_root(results_root, dataset, clients_per_modality, clients_per_round, unit) / condition_name(scheduler, discovery_method) / str(fusion) / f"seed_{int(seed)}"
 
 
 def build_stage3_config(
@@ -136,7 +136,7 @@ def build_stage3_config(
         resolved_device=str(resolved_device),
         stage1_dir=str(stage1_dir),
         assignment_path=None if assignment is None else str(assignment),
-        output_dir=str(output_run_dir(results_root, dataset, clients_per_modality, unit, scheduler, discovery_method, fusion, seed)),
+        output_dir=str(output_run_dir(results_root, dataset, clients_per_modality, clients_per_round, unit, scheduler, discovery_method, fusion, seed)),
         git_commit=git_commit,
         save_checkpoint=bool(save_checkpoint),
     )

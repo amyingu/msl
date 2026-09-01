@@ -399,7 +399,7 @@ Predicted clusters influence scheduling only。禁止用于 model topology、pro
 
 ### 5.2 固定总客户端预算
 
-正式训练脚本中的 dataset-level externally fixed communication budget 为：
+训练脚本中的 communication budget 由 `--clients-per-round B` 显式设置。默认论文配置使用：
 
 | Dataset | `clients_per_round` B |
 | --- | ---: |
@@ -408,7 +408,9 @@ Predicted clusters influence scheduling only。禁止用于 model topology、pro
 | PAMAP2 | 6 |
 | IEMOCAP | 6 |
 
-三种 scheduler 在同一 dataset 使用完全相同的 \(B\)。这些 \(B\) 值是在实验协议层面预先固定的 dataset-level budgets，并不是 Ours 的输入。不要描述为 Ours 运行时读取 true \(Q\) 或按 `clients_per_cluster_per_round x q_hat` 设置预算。
+`B` 可以为开发实验或消融实验自行设置；同一组可比实验中 Random、Ours、Oracle 必须使用完全相同的 \(B\)。Training artifact 路径会在 `clients_per_modality_<N>` 后记录该预算，例如 `B4` 或 `B6`。这些 \(B\) 值不是 Ours 的输入。不要描述为 Ours 运行时读取 true \(Q\) 或按 `clients_per_cluster_per_round x q_hat` 设置预算。
+
+`mytools/runs/3training.sh` 和 `mytools/runs/nohup-datasets/*.sh` 在 training 段通过脚本内 `for m in ...` 扫描 B：UCI-HAR 默认 `4 2 3`，MHEALTH 默认 `8 4 5`，PAMAP2/IEMOCAP 默认 `6 3 4`。自定义时直接修改对应数据集的 `for m in ...`；partition 和 discovery 不设置 B。`mytools/paper-related/summarize_paper_results.py` 的 `--clients-per-round` 必须与要汇总的 training `B<B>` 目录一致；可传单个全局值，例如 `--clients-per-round 6`，也可传 dataset-specific 映射，例如 `--clients-per-round uci_har=4 mhealth=8 pamap2=6 iemocap=6`。
 
 对 group-aware scheduler：
 

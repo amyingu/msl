@@ -44,6 +44,39 @@ def test_cli_custom_roots_and_filters():
     assert args.main_discovery_method == "auto_kmeans"
 
 
+def test_clients_per_round_can_be_global_or_dataset_specific():
+    global_args = paper.parse_args(["--clients-per-round", "6"])
+    global_ctx = paper.build_context(global_args)
+    assert paper.expected_b(global_ctx, "uci_har") == 6
+    assert paper.training_run_dir(global_ctx, "uci_har", "repeat_01", "random", "mean").as_posix().endswith(
+        "training/uci_har/clients_per_modality_10/B6/repeat_01/random/mean/seed_101"
+    )
+
+    dataset_args = paper.parse_args(["--clients-per-round", "uci_har=4", "mhealth=6"])
+    dataset_ctx = paper.build_context(dataset_args)
+    assert paper.expected_b(dataset_ctx, "uci_har") == 4
+    assert paper.expected_b(dataset_ctx, "mhealth") == 6
+    assert paper.expected_b(dataset_ctx, "pamap2") == paper.FORMAL["pamap2"]["clients_per_round"]
+    assert paper.training_run_dir(dataset_ctx, "mhealth", "fold_01", "ours_isodata", "attention").as_posix().endswith(
+        "training/mhealth/clients_per_modality_10/B6/fold_01/ours_isodata/attention/seed_101"
+    )
+
+
+def test_clients_per_round_rejects_mixed_or_invalid_values():
+    for argv in [
+        ["--clients-per-round", "uci_har=4", "6"],
+        ["--clients-per-round", "unknown=4"],
+        ["--clients-per-round", "uci_har=0"],
+    ]:
+        args = paper.parse_args(argv)
+        try:
+            paper.build_context(args)
+        except (paper.argparse.ArgumentTypeError, ValueError):
+            pass
+        else:
+            raise AssertionError(f"invalid clients-per-round accepted: {argv}")
+
+
 def test_fig3_y_axis_modes():
     rows = [
         {"macro_f1_mean": 0.80, "macro_f1_std": 0.02},

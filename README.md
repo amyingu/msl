@@ -245,7 +245,7 @@ python experiments/training/train.py \
 | `--scheduler`            | `random`、`ours`、`oracle`                          | 客户端调度方式。 |
 | `--discovery-method`     | discovery 方法；仅`ours` 需要                       | 模态簇来源。     |
 | `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer`  | 服务器融合模块。 |
-| `--clients-per-round`    | 正整数；UCI-HAR 常用`4`                             | 每轮客户端预算。 |
+| `--clients-per-round`    | 正整数；UCI-HAR 默认常用`4`                         | 每轮客户端预算 B，可按实验设置调整。 |
 | `--seed`                 | 整数，默认`101`                                     | 训练随机种子。   |
 | `--eval-every`           | 非负整数，默认`5`                                   | 评估间隔。       |
 | `--device`               | `auto`、`cpu`、`cuda`、`cuda:`、`mps`           | 运行设备。       |
@@ -255,7 +255,7 @@ python experiments/training/train.py \
 训练输出目录：
 
 ```text
-results/training/<dataset>/clients_per_modality_<N>/<unit>/<condition>/<fusion>/seed_<seed>/
+results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/<fusion>/seed_<seed>/
 ```
 
 主要输出：
@@ -276,7 +276,8 @@ run_summary.json
 ```bash
 python mytools/paper-related/summarize_paper_results.py \
   --results-root results \
-  --output-root mytools/paper-related/paper_results
+  --output-root mytools/paper-related/paper_results \
+  --clients-per-round uci_har=4 mhealth=8 pamap2=6 iemocap=6
 ```
 
 ### 2.4 正式脚本
@@ -289,6 +290,17 @@ bash mytools/runs/2-1discovery-build-fingerprints.sh
 bash mytools/runs/2-2discovery-method.sh
 bash mytools/runs/3training.sh
 ```
+
+`mytools/runs/3training.sh` 在 training 段通过脚本内 `for m in ...` 扫描 B。默认 sweep 为：
+
+| Dataset | `for m in ...` |
+| --- | --- |
+| UCI-HAR | `4 2 3` |
+| MHEALTH | `8 4 5` |
+| PAMAP2 | `6 3 4` |
+| IEMOCAP | `6 3 4` |
+
+自定义 training budget 时，直接修改对应数据集 training 段的 `for m in ...`；partition 和 discovery 不设置 B。
 
 可选开发期 ISODATA 阈值搜索脚本：
 
@@ -305,4 +317,4 @@ bash mytools/runs/nohup-datasets/pamap2.sh
 bash mytools/runs/nohup-datasets/iemocap.sh
 ```
 
-这些 nohup wrapper 会按数据集串行执行预处理、划分、fingerprint、discovery method 和训练，不包含 `isodata-search`。
+dataset-level nohup wrapper 也在 training 段使用对应的 `for m in ...`。这些 nohup wrapper 会按数据集串行执行预处理、划分、fingerprint、discovery method 和训练，不包含 `isodata-search`。

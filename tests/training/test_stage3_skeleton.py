@@ -93,6 +93,40 @@ def test_cli_config_validation():
         build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method=None, fusion="mean", eval_every=-1)
 
 
+def test_clients_per_round_is_user_configurable_and_only_changes_training_path(tmp_path):
+    cfg = build_stage3_config(
+        dataset="uci_har",
+        clients_per_modality=10,
+        unit="repeat_01",
+        scheduler="ours",
+        discovery_method="isodata",
+        fusion="mean",
+        clients_per_round=6,
+        results_root=tmp_path,
+    )
+    assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/mean/seed_101" in cfg.output_dir
+    assert cfg.stage1_dir.endswith("/partition/uci_har/clients_per_modality_10/repeat_01")
+    assert cfg.assignment_path.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/methods/isodata/assignments.csv")
+
+
+def test_training_run_scripts_sweep_clients_per_round_in_shell_loops():
+    scripts = {
+        Path("mytools/runs/3training.sh"): ("4 2 3", "8 4 5", "6 3 4"),
+        Path("mytools/runs/nohup-datasets/uci_har.sh"): ("4 2 3",),
+        Path("mytools/runs/nohup-datasets/mhealth.sh"): ("8 4 5",),
+        Path("mytools/runs/nohup-datasets/pamap2.sh"): ("6 3 4",),
+        Path("mytools/runs/nohup-datasets/iemocap.sh"): ("6 3 4",),
+    }
+    old_budget_vars = ("UCI_HAR_B", "MHEALTH_B", "PAMAP2_B", "IEMOCAP_B")
+
+    for script, sweeps in scripts.items():
+        text = script.read_text(encoding="utf-8")
+        assert all(name not in text for name in old_budget_vars)
+        assert "--clients-per-round $m" in text
+        for sweep in sweeps:
+            assert f"for m in {sweep}; do" in text
+
+
 def test_assignment_full_join(tmp_path):
     path = tmp_path / "assignments.csv"
     path.write_text("client_id,pred_cluster\nc0,0\nc1,1\n", encoding="utf-8")
@@ -419,7 +453,7 @@ def _write_rows(path: Path, fields: list[str], rows: list[dict]) -> None:
 
 
 def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macro_f1: float, curve_values: list[float]) -> None:
-    run = root / "training" / dataset / "clients_per_modality_10" / unit / condition / "mean" / "seed_101"
+    run = root / "training" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "mean" / "seed_101"
     run.mkdir(parents=True, exist_ok=True)
     scheduler, discovery = ("ours", "isodata") if condition == "ours_isodata" else (condition, None)
     final = {

@@ -115,7 +115,7 @@ class Selection:
     discovery_methods: tuple[str, ...]
     main_discovery_method: str
     clients_per_modality: int
-    clients_per_round: int | None
+    clients_per_round: dict[str, int]
     fig2_units: dict[str, str]
     fig3_y_axis: str
     fig3_y_padding: float
@@ -278,12 +278,14 @@ def discovery_dir(ctx: Context, dataset: str, unit: str) -> Path:
 
 
 def training_run_dir(ctx: Context, dataset: str, unit: str, condition: str, fusion: str) -> Path:
-    return ctx.training_root / dataset / f"clients_per_modality_{ctx.selection.clients_per_modality}" / unit / condition / fusion / "seed_101"
+    return ctx.training_root / dataset / f"clients_per_modality_{ctx.selection.clients_per_modality}" / f"B{expected_b(ctx, dataset)}" / unit / condition / fusion / "seed_101"
 
 
 def expected_b(ctx: Context, dataset: str) -> int:
-    if ctx.selection.clients_per_round is not None:
-        return int(ctx.selection.clients_per_round)
+    if "*" in ctx.selection.clients_per_round:
+        return int(ctx.selection.clients_per_round["*"])
+    if dataset in ctx.selection.clients_per_round:
+        return int(ctx.selection.clients_per_round[dataset])
     return int(FORMAL[dataset]["clients_per_round"])
 
 
@@ -1128,6 +1130,28 @@ def parse_fig2_unit(values: list[str]) -> dict[str, str]:
     return units
 
 
+def parse_clients_per_round(values: list[str] | None) -> dict[str, int]:
+    if not values:
+        return {}
+    if len(values) == 1 and "=" not in values[0]:
+        value = int(values[0])
+        if value <= 0:
+            raise argparse.ArgumentTypeError("--clients-per-round must be positive")
+        return {"*": value}
+    out: dict[str, int] = {}
+    for item in values:
+        if "=" not in item:
+            raise argparse.ArgumentTypeError("--clients-per-round values must be either one integer or dataset=B entries")
+        dataset, raw_value = item.split("=", 1)
+        if dataset not in DATASETS:
+            raise argparse.ArgumentTypeError(f"unknown clients-per-round dataset: {dataset}")
+        value = int(raw_value)
+        if value <= 0:
+            raise argparse.ArgumentTypeError("--clients-per-round values must be positive")
+        out[dataset] = value
+    return out
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate formal No-D2D paper result tables and vector PDF figures.", formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     parser.add_argument("--results-root", type=Path, default=Path("results"), help="Root containing partition/, discovery/, and training/.")
@@ -1137,7 +1161,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--discovery-methods", nargs="+", choices=DISCOVERY_METHODS, default=list(DISCOVERY_METHODS), help="Discovery methods for C1 and canonical Stage3 per-unit tables.")
     parser.add_argument("--main-discovery-method", choices=DISCOVERY_METHODS, default="isodata", help="Ours discovery method selected for C2 main paper view.")
     parser.add_argument("--clients-per-modality", type=int, default=10, help="Formal clients per physical modality.")
-    parser.add_argument("--clients-per-round", type=int, help="Optional fixed B filter/validation value. Omit to use frozen dataset-level B.")
+    parser.add_argument("--clients-per-round", nargs="+", help="Optional training budget B. Use one integer for all selected datasets, or dataset=B entries such as uci_har=4 mhealth=8.")
     parser.add_argument("--fig2-datasets", nargs="+", choices=DATASETS, default=["mhealth", "iemocap"], help="Datasets included in Fig.2.")
     parser.add_argument("--fig2-unit", action="append", default=[], help="Override Fig.2 unit as dataset=unit. Defaults: mhealth=fold_01, iemocap=fold_01.")
     parser.add_argument("--fig2-mhealth-unit", default=None, help="Convenience override for MHEALTH Fig.2 unit.")
@@ -1169,7 +1193,7 @@ def build_context(args: argparse.Namespace) -> Context:
         discovery_methods=tuple(args.discovery_methods),
         main_discovery_method=args.main_discovery_method,
         clients_per_modality=args.clients_per_modality,
-        clients_per_round=args.clients_per_round,
+        clients_per_round=parse_clients_per_round(args.clients_per_round),
         fig2_units=fig2_units,
         fig3_y_axis=args.fig3_y_axis,
         fig3_y_padding=args.fig3_y_padding,
