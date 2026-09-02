@@ -77,8 +77,13 @@ def _patch_tiny_stage3(monkeypatch):
         {"client_id": "c0", "samples": torch.randn(4, 4), "labels": torch.tensor([0, 1, 0, 1]), "encoder_type": "sensor", "input_shape": [4]},
         {"client_id": "c1", "samples": torch.randn(4, 4), "labels": torch.tensor([0, 1, 0, 1]), "encoder_type": "sensor", "input_shape": [4]},
     ]
+    def fake_load_encoder(_dataset, payload, *_):
+        torch.manual_seed(700 + int(str(payload["client_id"])[-1]))
+        return TinyEncoder()
+
     monkeypatch.setattr("MSL.training.data.reconstruct_client_payloads", lambda *_: payloads)
     monkeypatch.setattr("MSL.training.data.create_encoder", lambda *_: TinyEncoder())
+    monkeypatch.setattr("MSL.training.data._load_encoder_checkpoint", fake_load_encoder)
 
 
 def test_cli_config_validation():
@@ -106,6 +111,7 @@ def test_clients_per_round_is_user_configurable_and_only_changes_training_path(t
     )
     assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/mean/seed_101" in cfg.output_dir
     assert cfg.stage1_dir.endswith("/partition/uci_har/clients_per_modality_10/repeat_01")
+    assert cfg.pretrained_encoder_dir.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/fingerprints/client_encoders")
     assert cfg.assignment_path.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/methods/isodata/assignments.csv")
 
 
@@ -162,6 +168,7 @@ def test_stage3_loader_uses_manifest_and_assignments_without_truth(tmp_path, mon
         {"client_id": "c1", "samples": torch.randn(2, 4), "labels": torch.tensor([0, 1]), "encoder_type": "sensor", "input_shape": [4]},
     ])
     monkeypatch.setattr("MSL.training.data.create_encoder", lambda *_: TinyEncoder())
+    monkeypatch.setattr("MSL.training.data._load_encoder_checkpoint", lambda _dataset, payload, *_: TinyEncoder())
     cfg = build_stage3_config(
         dataset="uci_har",
         clients_per_modality=1,
@@ -179,7 +186,7 @@ def test_stage3_loader_uses_manifest_and_assignments_without_truth(tmp_path, mon
     assert [client.pred_cluster for client in artifacts.clients] == [0, 1]
 
 
-def test_stage3_fresh_matched_initialization_is_scheduler_independent(tmp_path, monkeypatch):
+def test_stage3_pretrained_matched_initialization_is_scheduler_independent(tmp_path, monkeypatch):
     _write_stage3_manifest(tmp_path)
     _patch_tiny_stage3(monkeypatch)
     configs = {

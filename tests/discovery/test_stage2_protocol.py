@@ -458,6 +458,9 @@ def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tm
         z = np.stack([labels.astype(np.float32), labels.astype(np.float32) + offset], axis=1)
         return z, labels
 
+    def fake_checkpoint(dataset, client, encoder):
+        return {"client_id": client["client_id"], "state": "pretrained"}
+
     monkeypatch.setattr(stage2, "resolve_device", fake_resolve)
     monkeypatch.setattr(stage2, "reconstruct_client_payloads", lambda *args: [
         {"client_id": "client_000", "samples": torch.randn(12, 1, 8), "labels": torch.arange(12), "encoder_type": "time_series", "input_shape": [1, 8]},
@@ -465,6 +468,7 @@ def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tm
     ])
     monkeypatch.setattr(stage2, "pretrain_client_encoder", fake_pretrain)
     monkeypatch.setattr(stage2, "latent_table", fake_latent)
+    monkeypatch.setattr(stage2, "checkpoint_payload", fake_checkpoint)
     monkeypatch.setattr(stage2, "save_before_clustering", lambda *args, **kwargs: None)
 
     fp_root = build_fingerprints("pamap2", 10, "fold_01", results_root)
@@ -472,7 +476,8 @@ def test_build_fingerprints_resolves_auto_once_and_reuses_device(monkeypatch, tm
     assert pretrain_devices == [resolved, resolved]
     assert latent_devices == [resolved, resolved]
     assert not (fp_root / "fingerprints.json").exists()
-    assert not (fp_root / "client_encoders").exists()
+    assert sorted(path.name for path in (fp_root / "client_encoders").glob("*.pt")) == ["client_000.pt", "client_001.pt"]
+    assert torch.load(fp_root / "client_encoders" / "client_000.pt", map_location="cpu", weights_only=True)["state"] == "pretrained"
 
 
 def test_formal_cli_protocol_has_no_device_argument(monkeypatch):

@@ -23,7 +23,7 @@ from MSL.discovery.fingerprints import (
     write_fingerprint_csv,
 )
 from MSL.discovery.metrics import discovery_metrics
-from MSL.discovery.pretrain import NUM_CLASSES, PRETRAIN_CONFIGS, latent_table, pretrain_client_encoder
+from MSL.discovery.pretrain import NUM_CLASSES, PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
 from MSL.discovery.visualization import pca_coordinates, save_after_clustering, save_before_clustering
 from MSL.partition.runtime import read_true_modality, reconstruct_client_payloads
 
@@ -43,6 +43,8 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     out_root = discovery_unit_root(results_root, dataset, clients_per_modality, unit)
     fp_root = out_root / "fingerprints"
     fp_root.mkdir(parents=True, exist_ok=True)
+    encoder_root = fp_root / "client_encoders"
+    encoder_root.mkdir(parents=True, exist_ok=True)
     clients = reconstruct_client_payloads(partition_root, Path.cwd())
     runtime_device = resolve_device("auto")
     print(f"Stage 2 fingerprint runtime device: {runtime_device}", flush=True)
@@ -53,6 +55,7 @@ def build_fingerprints(dataset: str, clients_per_modality: int, unit: str, resul
     cfg = PRETRAIN_CONFIGS[dataset]
     for index, client in enumerate(clients):
         encoder, summary = pretrain_client_encoder(dataset, client, index, device=runtime_device)
+        torch.save(checkpoint_payload(dataset, client, encoder), encoder_root / f"{client['client_id']}.pt")
         z, labels = latent_table(encoder, client, cfg.batch_size, device=runtime_device)
         fp = class_centroid_distance(z, labels, NUM_CLASSES[dataset])
         client_ids.append(str(client["client_id"]))

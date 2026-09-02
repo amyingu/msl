@@ -50,6 +50,7 @@ class Stage3Config:
     requested_device: str = "auto"
     resolved_device: str = "cpu"
     stage1_dir: str = ""
+    pretrained_encoder_dir: str = ""
     assignment_path: str | None = None
     output_dir: str = ""
     git_commit: str | None = None
@@ -111,6 +112,7 @@ def build_stage3_config(
     defaults = DATASET_TRAINING_DEFAULTS[dataset]
     stage1_dir = partition_unit_root(results_root, dataset, clients_per_modality, unit)
     discovery_dir = discovery_unit_root(results_root, dataset, clients_per_modality, unit)
+    pretrained_encoder_dir = discovery_dir / "fingerprints" / "client_encoders"
     assignment = None if scheduler != "ours" else discovery_dir / "methods" / str(discovery_method) / "assignments.csv"
     return Stage3Config(
         dataset=dataset,
@@ -135,6 +137,7 @@ def build_stage3_config(
         requested_device=str(requested_device),
         resolved_device=str(resolved_device),
         stage1_dir=str(stage1_dir),
+        pretrained_encoder_dir=str(pretrained_encoder_dir),
         assignment_path=None if assignment is None else str(assignment),
         output_dir=str(output_run_dir(results_root, dataset, clients_per_modality, clients_per_round, unit, scheduler, discovery_method, fusion, seed)),
         git_commit=git_commit,

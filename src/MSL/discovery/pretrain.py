@@ -10,7 +10,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from MSL.config.device import resolve_device
-from MSL.models.encoders import LATENT_DIM, create_encoder
+from MSL.models.encoders import LATENT_DIM, create_encoder, encoder_spec
 
 BASE_SEED = 42
 
@@ -114,6 +114,20 @@ def pretrain_client_encoder(dataset: str, client_payload: dict, client_index: in
         "objective": "classification",
         "loss": total_loss / max(1, steps),
     }
+
+
+def checkpoint_payload(dataset: str, client_payload: dict, encoder: nn.Module) -> dict:
+    spec = encoder_spec(dataset, str(client_payload["encoder_type"]))
+    payload = {
+        "client_id": str(client_payload["client_id"]),
+        "encoder_type": spec.encoder_type,
+        "input_shape": [int(value) for value in client_payload["input_shape"]],
+        "hidden_dim": LATENT_DIM,
+        "state_dict": encoder.cpu().state_dict(),
+    }
+    if client_payload.get("sequence_lengths") is not None:
+        payload["uses_sequence_lengths"] = True
+    return payload
 
 
 def latent_table(

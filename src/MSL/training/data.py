@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from MSL.models.encoders import create_encoder
+from MSL.models.encoders import LATENT_DIM, create_encoder, encoder_spec
 from MSL.partition.runtime import read_partition, reconstruct_client_payloads
 from MSL.training.config import Stage3Config
 
@@ -90,6 +90,30 @@ def seed_all(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
+def _load_encoder_checkpoint(dataset: str, client_payload: dict, checkpoint_dir: str | Path, device: torch.device) -> torch.nn.Module:
+    client_id = str(client_payload["client_id"])
+    path = Path(checkpoint_dir) / f"{client_id}.pt"
+    if not path.exists():
+        raise FileNotFoundError(f"missing Stage2 client encoder checkpoint: {path}")
+    payload = torch.load(path, map_location=device, weights_only=True)
+    for key in ["client_id", "encoder_type", "input_shape", "hidden_dim", "state_dict"]:
+        if key not in payload:
+            raise ValueError(f"malformed client encoder checkpoint missing {key!r}: {path}")
+    if str(payload["client_id"]) != client_id:
+        raise ValueError(f"client_id mismatch in checkpoint {path}: expected {client_id}, got {payload['client_id']}")
+    expected_type = encoder_spec(dataset, str(client_payload["encoder_type"])).encoder_type
+    if str(payload["encoder_type"]) != expected_type:
+        raise ValueError(f"encoder_type mismatch in checkpoint {path}: expected {expected_type}, got {payload['encoder_type']}")
+    expected_shape = [int(value) for value in client_payload["input_shape"]]
+    if [int(value) for value in payload["input_shape"]] != expected_shape:
+        raise ValueError(f"input_shape mismatch in checkpoint {path}: expected {expected_shape}, got {payload['input_shape']}")
+    if int(payload["hidden_dim"]) != LATENT_DIM:
+        raise ValueError(f"hidden_dim mismatch in checkpoint {path}: expected {LATENT_DIM}, got {payload['hidden_dim']}")
+    encoder = create_encoder(dataset, str(payload["encoder_type"]), expected_shape)
+    encoder.load_state_dict(payload["state_dict"])
+    return encoder.to(device)
+
+
 def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Artifacts:
     stage1 = Path(cfg.stage1_dir)
     metadata = read_partition(stage1 / "partition.json")
@@ -107,8 +131,7 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
     clients: list[ClientState] = []
     for payload in sorted(raw_clients, key=lambda item: str(item["client_id"])):
         client_id = str(payload["client_id"])
-        seed_all(stable_seed(cfg.seed, "client", cfg.dataset, cfg.unit, client_id))
-        encoder = create_encoder(cfg.dataset, str(payload["encoder_type"]), list(payload["input_shape"])).to(device)
+        encoder = _load_encoder_checkpoint(cfg.dataset, payload, cfg.pretrained_encoder_dir, device)
         labels = payload["labels"].long()
         samples = payload["samples"].float()
         lengths = payload.get("sequence_lengths")
