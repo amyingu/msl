@@ -42,14 +42,16 @@ gmm_bic     -> ours_gmm_bic
 默认输出根目录格式：
 
 ```text
-mytools/paper-related/<dataset>/clients-per-modality-<N>/<script_name>/
+mytools/paper-related/paper_results/<dataset>/clients-per-modality-<N>/<script_name>/
 ```
 
-例如：
+训练类脚本 `convergence.py`、`target.py`、`summary.py` 会额外加入 `B<B>` 目录：
 
 ```text
-mytools/paper-related/uci_har/clients-per-modality-10/convergence/
+mytools/paper-related/paper_results/uci_har/clients-per-modality-10/B4/convergence/
 ```
+
+`discovery.py` 不包含 `B<B>` 目录，因为 discovery 阶段与每轮调度客户端数无关。
 
 ## 2. convergence.py
 
@@ -97,6 +99,14 @@ method,round,macro_f1,weighted_f1,accuracy
 
 `convergence_curve_<dataset>_<fusion>_figure.csv` 用于 Excel 直接画图，列名为方法名，单元格为纯数字均值。
 
+批量脚本：
+
+```bash
+bash mytools/paper-related/convergence.sh
+```
+
+脚本中 `i=B`、`j=fusion`、`k=methods`，可直接修改；该脚本默认带 `--no-std-band`。
+
 ## 3. discovery.py
 
 生成一个指定数据集下所有聚类算法的聚类指标表格。
@@ -129,6 +139,12 @@ discovery_<dataset>_summary.csv
 
 ```text
 dataset,method,true_q,q_hat,q_correct_rate,abs_q_error,ari,nmi,h_acc,exact_partition_rate
+```
+
+批量脚本：
+
+```bash
+bash mytools/paper-related/discovery.sh
 ```
 
 ## 4. target.py
@@ -176,6 +192,14 @@ method,target_ratio,round,speedup
 
 `round` 是首次达到 `target_ratio * Oracle final metric` 的通信轮数，`speedup` 是 `RandomSL round / method round`。
 
+批量脚本：
+
+```bash
+bash mytools/paper-related/target.sh
+```
+
+脚本中 `i=B`、`j=fusion`、`k=methods`，可直接修改。
+
 ## 5. summary.py
 
 生成一个指定数据集、指定 `B`、指定 fusion、指定对比方法的最终性能与完整真实模态覆盖率。
@@ -216,3 +240,11 @@ method,macro_f1,accuracy,weighted_f1,full_true_modality_coverage_rate
 ```
 
 其中 `full_true_modality_coverage_rate` 表示训练 200 轮中完整真实模态参与调度的比率。
+
+批量脚本：
+
+```bash
+bash mytools/paper-related/summary.sh
+```
+
+脚本中 `i=B`、`j=fusion`、`k=methods`，可直接修改。

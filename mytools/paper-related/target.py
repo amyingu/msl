@@ -67,7 +67,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "target")
+    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "target", args.clients_per_round)
     rows = build_rows(args)
     write_csv(output_root / f"target_{args.dataset}_{args.fusion}.csv", rows, ["method", "target_ratio", "round", "speedup"], args.overwrite)
     print("TARGET_RESULTS = READY")

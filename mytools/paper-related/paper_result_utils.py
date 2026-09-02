@@ -125,8 +125,11 @@ def condition_for_method(method: str) -> str:
     raise ResultError(f"unknown method: {method}")
 
 
-def default_output_root(dataset: str, clients_per_modality: int, script_name: str) -> Path:
-    return Path("mytools/paper-related") / dataset / f"clients-per-modality-{clients_per_modality}" / script_name
+def default_output_root(dataset: str, clients_per_modality: int, script_name: str, clients_per_round: int | None = None) -> Path:
+    root = Path("mytools/paper-related/paper_results") / dataset / f"clients-per-modality-{clients_per_modality}"
+    if clients_per_round is not None:
+        root = root / f"B{int(clients_per_round)}"
+    return root / script_name
 
 
 def training_run_dir(

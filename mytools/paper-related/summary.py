@@ -58,7 +58,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "summary")
+    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "summary", args.clients_per_round)
     rows = build_rows(args)
     write_csv(output_root / f"summary_{args.dataset}_{args.fusion}.csv", rows, ["method", "macro_f1", "accuracy", "weighted_f1", "full_true_modality_coverage_rate"], args.overwrite)
     print("SUMMARY_RESULTS = READY")

@@ -126,7 +126,7 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "convergence")
+    output_root = args.output_root or default_output_root(args.dataset, args.clients_per_modality, "convergence", args.clients_per_round)
     rows, figure_rows, plot_data = build_rows(args)
     base = f"convergence_curve_{args.dataset}_{args.fusion}"
     write_csv(output_root / f"{base}.csv", rows, ["method", "round", "macro_f1", "weighted_f1", "accuracy"], args.overwrite)

@@ -42,7 +42,10 @@ def test_display_method_uses_paper_names():
 
 def test_default_output_root_uses_dataset_clients_and_script():
     assert utils.default_output_root("uci_har", 10, "summary") == Path(
-        "mytools/paper-related/uci_har/clients-per-modality-10/summary"
+        "mytools/paper-related/paper_results/uci_har/clients-per-modality-10/summary"
+    )
+    assert utils.default_output_root("uci_har", 10, "summary", 4) == Path(
+        "mytools/paper-related/paper_results/uci_har/clients-per-modality-10/B4/summary"
     )
 
 
