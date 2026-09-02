@@ -274,11 +274,15 @@ run_summary.json
 论文结果汇总直接读取正式运行的原始 artifact，不再需要训练聚合层或 checkpoint 评估层。
 
 ```bash
-python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results \
-  --clients-per-round uci_har=4 mhealth=8 pamap2=6 iemocap=6
+python mytools/paper-related/summary.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --clients-per-round 4 \
+  --fusion mean \
+  --methods random ours_isodata oracle
 ```
+
+论文后处理工具拆分为 `convergence.py`、`discovery.py`、`target.py`、`summary.py`，每次统计一个指定数据集。完整用法见 `mytools/paper-related/README.md`。
 
 ### 2.4 正式脚本
 

@@ -2,85 +2,217 @@
 
 本目录用于正式 No-D2D 论文结果后处理。脚本只读取 frozen artifacts，不运行 partition、discovery、training 或 evaluation。
 
-## 输入与输出
+所有命令默认在项目根目录执行，实验环境使用 conda 环境 `msl`。
 
-- 输入根目录：`--results-root`，默认 `results`
-- 输出根目录：`--output-root`，默认 `mytools/paper-related/paper_results`
-- 所有生成文件只写入 `--output-root` 下的 `tables/`、`figures/`、`audit/`
+## 1. 共同说明
 
-## 常用命令
+支持的数据集：
 
-默认全部生成：
-
-```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py --overwrite
+```text
+uci_har
+mhealth
+pamap2
+iemocap
 ```
 
-显式指定目录：
+训练类汇总脚本支持的对比方法：
+
+```text
+random
+ours_isodata
+kmeans_2
+kmeans_3
+kmeans_4
+kmeans_5
+auto_kmeans
+gmm_bic
+oracle
+```
+
+命令行中其他聚类方法不需要加 `ours_`，脚本内部会自动读取对应的 training artifact：
+
+```text
+kmeans_2    -> ours_kmeans_2
+auto_kmeans -> ours_auto_kmeans
+gmm_bic     -> ours_gmm_bic
+```
+
+输出表格中的方法名使用论文显示名，例如 `RandomSL`、`Ours-ISODATA`、`KMeans-2`、`Oracle-SL`。汇总值默认保留四位小数，并写成 `avg+-std`。
+
+默认输出根目录格式：
+
+```text
+mytools/paper-related/<dataset>/clients-per-modality-<N>/<script_name>/
+```
+
+例如：
+
+```text
+mytools/paper-related/uci_har/clients-per-modality-10/convergence/
+```
+
+## 2. convergence.py
+
+生成一个指定数据集、指定 `B`、指定 fusion、指定对比方法的收敛曲线表格和 PDF。
+
+完整命令示例：
 
 ```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results \
-  --clients-per-round uci_har=4 mhealth=8 pamap2=6 iemocap=6 \
+conda run -n msl python mytools/paper-related/convergence.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --clients-per-round 4 \
+  --fusion mean \
+  --methods random ours_isodata kmeans_2 oracle \
+  --metric macro_f1 \
   --overwrite
 ```
 
-`--clients-per-round` 用来选择 training artifact 中的 `B<B>` 目录；不传时使用默认论文 B。运行脚本若扫描多个 `for m in ...`，汇总时按需要选择其中一个 B。可以传一个全局值：
+| 参数名                   | 参数选值                                                                                             | 参数说明                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `--results-root`         | 默认 `results`                                                                                       | 输入 artifact 根目录。           |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`                                                            | 每次只统计一个数据集。           |
+| `--clients-per-modality` | 正整数，常用 `10`                                                                                    | 需匹配 artifact 目录。           |
+| `--clients-per-round`    | 正整数                                                                                               | 选择 training artifact 的 `B<B>`。 |
+| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer`                                                    | fusion 方法。                    |
+| `--methods`              | `random`、`ours_isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`、`oracle` | 对比方法。                       |
+| `--metric`               | `macro_f1`、`weighted_f1`、`accuracy`                                                                | PDF 与 Excel 画图表使用的指标。  |
+| `--no-std-band`          | 开关参数                                                                                             | PDF 只画均值线，不画 std 阴影。  |
+| `--output-root`          | 路径，默认见共同说明                                                                                 | 输出目录。                       |
+| `--overwrite`            | 开关参数                                                                                             | 允许覆盖已有输出文件。           |
+
+输出文件：
+
+```text
+convergence_curve_<dataset>_<fusion>.csv
+convergence_curve_<dataset>_<fusion>_figure.csv
+convergence_curve_<dataset>_<fusion>.pdf
+```
+
+其中 `convergence_curve_<dataset>_<fusion>.csv` 每行包含：
+
+```text
+method,round,macro_f1,weighted_f1,accuracy
+```
+
+`convergence_curve_<dataset>_<fusion>_figure.csv` 用于 Excel 直接画图，列名为方法名，单元格为纯数字均值。
+
+## 3. discovery.py
+
+生成一个指定数据集下所有聚类算法的聚类指标表格。
+
+完整命令示例：
 
 ```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results_B6 \
-  --clients-per-round 6 \
+conda run -n msl python mytools/paper-related/discovery.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
   --overwrite
 ```
 
-也可以传 dataset-specific 映射：
+| 参数名                   | 参数选值                                          | 参数说明               |
+| ------------------------ | ------------------------------------------------- | ---------------------- |
+| `--results-root`         | 默认 `results`                                    | 输入 artifact 根目录。 |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`         | 每次只统计一个数据集。 |
+| `--clients-per-modality` | 正整数，常用 `10`                                 | 需匹配 discovery 目录。 |
+| `--output-root`          | 路径，默认见共同说明                              | 输出目录。             |
+| `--overwrite`            | 开关参数                                          | 允许覆盖已有输出文件。 |
+
+输出文件：
+
+```text
+discovery_<dataset>_per_unit.csv
+discovery_<dataset>_summary.csv
+```
+
+`discovery_<dataset>_summary.csv` 每行对应一个聚类算法，包含：
+
+```text
+dataset,method,true_q,q_hat,q_correct_rate,abs_q_error,ari,nmi,h_acc,exact_partition_rate
+```
+
+## 4. target.py
+
+生成一个指定数据集、指定 `B`、指定 fusion、指定对比方法达到目标性能的轮数和相对 RandomSL 的速度表。
+
+完整命令示例：
 
 ```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results_custom_B \
-  --clients-per-round uci_har=6 mhealth=8 pamap2=6 iemocap=6 \
+conda run -n msl python mytools/paper-related/target.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --clients-per-round 4 \
+  --fusion mean \
+  --methods random ours_isodata kmeans_2 oracle \
+  --metric macro_f1 \
+  --target-ratios 0.6 0.8 \
   --overwrite
 ```
 
-只做 validation：
+| 参数名                   | 参数选值                                                                                             | 参数说明                                      |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `--results-root`         | 默认 `results`                                                                                       | 输入 artifact 根目录。                        |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`                                                            | 每次只统计一个数据集。                        |
+| `--clients-per-modality` | 正整数，常用 `10`                                                                                    | 需匹配 artifact 目录。                        |
+| `--clients-per-round`    | 正整数                                                                                               | 选择 training artifact 的 `B<B>`。              |
+| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer`                                                    | fusion 方法。                                 |
+| `--methods`              | `random`、`ours_isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`、`oracle` | 对比方法。                                    |
+| `--metric`               | `macro_f1`、`weighted_f1`、`accuracy`                                                                | 用于判定 target 的指标。                      |
+| `--target-ratios`        | 一个或多个浮点数，默认 `0.6 0.75 0.9`                                                               | 目标比例，基于 Oracle 最终指标计算阈值。      |
+| `--output-root`          | 路径，默认见共同说明                                                                                 | 输出目录。                                    |
+| `--overwrite`            | 开关参数                                                                                             | 允许覆盖已有输出文件。                        |
 
-```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results \
-  --validate-only
+输出文件：
+
+```text
+target_<dataset>_<fusion>.csv
 ```
 
-只处理一个 dataset/fusion：
+每行包含：
 
-```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results_mhealth_attention \
-  --datasets mhealth \
-  --fusions attention
+```text
+method,target_ratio,round,speedup
 ```
 
-Fig.3 默认按每个 panel 自动缩放 y 轴，让曲线差异更容易看清。需要完整 0-1 坐标时：
+`round` 是首次达到 `target_ratio * Oracle final metric` 的通信轮数，`speedup` 是 `RandomSL round / method round`。
+
+## 5. summary.py
+
+生成一个指定数据集、指定 `B`、指定 fusion、指定对比方法的最终性能与完整真实模态覆盖率。
+
+完整命令示例：
 
 ```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results_zero_one \
-  --fig3-y-axis zero_one
+conda run -n msl python mytools/paper-related/summary.py \
+  --dataset uci_har \
+  --clients-per-modality 10 \
+  --clients-per-round 4 \
+  --fusion mean \
+  --methods random ours_isodata kmeans_2 oracle \
+  --overwrite
 ```
 
-需要同一个 fusion 图内四个 dataset panel 使用统一自动 y 轴范围时：
+| 参数名                   | 参数选值                                                                                             | 参数说明                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `--results-root`         | 默认 `results`                                                                                       | 输入 artifact 根目录。           |
+| `--dataset`              | `uci_har`、`mhealth`、`pamap2`、`iemocap`                                                            | 每次只统计一个数据集。           |
+| `--clients-per-modality` | 正整数，常用 `10`                                                                                    | 需匹配 artifact 目录。           |
+| `--clients-per-round`    | 正整数                                                                                               | 选择 training artifact 的 `B<B>`。 |
+| `--fusion`               | `mean`、`attention`、`deepsets`、`set_transformer`                                                    | fusion 方法。                    |
+| `--methods`              | `random`、`ours_isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`、`oracle` | 对比方法。                       |
+| `--output-root`          | 路径，默认见共同说明                                                                                 | 输出目录。                       |
+| `--overwrite`            | 开关参数                                                                                             | 允许覆盖已有输出文件。           |
 
-```bash
-PYTHONPATH=src python mytools/paper-related/summarize_paper_results.py \
-  --results-root results \
-  --output-root mytools/paper-related/paper_results_global_y \
-  --fig3-y-axis global_auto
+输出文件：
+
+```text
+summary_<dataset>_<fusion>.csv
 ```
 
-默认 C2 主比较为 `RandomSL`、`Ours-ISODATA`、`Oracle-SL`。`--main-discovery-method` 只改变论文视图选择，不修改任何训练结果。
+每行包含：
+
+```text
+method,macro_f1,accuracy,weighted_f1,full_true_modality_coverage_rate
+```
+
+其中 `full_true_modality_coverage_rate` 表示训练 200 轮中完整真实模态参与调度的比率。
