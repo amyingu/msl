@@ -18,8 +18,12 @@ class SplitStepResult:
     updated_client_ids: list[str]
 
 
+def _state_signature(module: nn.Module) -> list[torch.Tensor]:
+    return [parameter.detach().cpu().clone() for parameter in module.parameters()]
+
+
 def _param_changed(before: list[torch.Tensor], module: nn.Module) -> bool:
-    return any(not torch.equal(a, b.detach().cpu()) for a, b in zip(before, module.parameters()))
+    return any(not torch.equal(old, parameter.detach().cpu()) for old, parameter in zip(before, module.parameters()))
 
 
 def split_learning_step(
@@ -31,7 +35,15 @@ def split_learning_step(
     max_grad_norm: float,
     group_ids: torch.Tensor | None = None,
     group_prototypes: torch.Tensor | None = None,
+    verify_client_updates: bool = False,
 ) -> SplitStepResult | None:
+    """Run one fresh-minibatch Split Learning optimization step.
+
+    ``verify_client_updates`` is a diagnostic/test-only guard. Formal training
+    leaves it disabled so client parameters are not copied from GPU to CPU on
+    every optimization step merely to confirm that ``optimizer.step()`` changed
+    them.
+    """
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     originals = []
@@ -64,10 +76,11 @@ def split_learning_step(
             raise RuntimeError(f"missing cut gradient for client {client.client_id}")
         grad = cut.grad.detach()
         grad_norms.append(float(grad.norm().item()))
-        before = [p.detach().cpu().clone() for p in client.encoder.parameters()]
+        before = _state_signature(client.encoder) if verify_client_updates else None
         h.backward(grad)
         nn.utils.clip_grad_norm_(client.encoder.parameters(), float(max_grad_norm))
         client.optimizer.step()
-        if _param_changed(before, client.encoder):
-            updated.append(client.client_id)
+        if before is not None and not _param_changed(before, client.encoder):
+            raise RuntimeError(f"client encoder did not update for {client.client_id}")
+        updated.append(client.client_id)
     return SplitStepResult(float(loss.item()), logits.detach(), grad_norms, updated)
