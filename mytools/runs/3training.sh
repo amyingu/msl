@@ -10,14 +10,14 @@ DEVICE="${DEVICE:-auto}"
 METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic"
 
 run_one() {
-  local dataset="$1" unit="$2" scheduler="$3" b="$4" method="${5:-}"
+  local dataset="$1" unit="$2" scheduler="$3" m="$4" method="${5:-}"
   local args=(
     python experiments/training/train.py
     --dataset "$dataset"
     --clients-per-modality 10
     --unit "$unit"
     --scheduler "$scheduler"
-    --clients-per-round "$b"
+    --clients-per-round $m
     --seed 101
     --eval-every 5
     --device "$DEVICE"
