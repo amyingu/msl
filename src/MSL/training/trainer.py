@@ -210,6 +210,7 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "binding_protocol": BINDING_PROTOCOL,
         "batch_semantics": BATCH_SEMANTICS,
         "label_allocation": LABEL_ALLOCATION,
+        "round_semantics": "one_scheduler_decision_then_steps_per_round_fresh_minibatch_split_learning_updates",
         "formal_stage3_loss": "unweighted_cross_entropy",
         "fusion_group_semantics": "random=singleton,ours=pred_cluster,oracle=true_modality",
         "fusion_prototype_semantics": "random=zeros,ours=predicted-group standardized-fingerprint centroid,oracle=true-group standardized-fingerprint centroid",
@@ -269,6 +270,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         resolved_device=str(device),
         git_commit=cfg.git_commit or git_commit(),
         global_rounds=cfg.global_rounds,
+        steps_per_round=cfg.steps_per_round,
         save_checkpoint=cfg.save_checkpoint,
     )
     overrides = {}
@@ -303,44 +305,75 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
 
     total_rounds = int(max_rounds or cfg.global_rounds)
     train_rows, convergence_rows = [], []
+    all_step_losses: list[float] = []
+    last_step_loss: float | None = None
     start_wall = time.perf_counter()
     train_seconds = 0.0
     successful_steps = 0
     skipped_steps = 0
+
     for round_index in range(1, total_rounds + 1):
+        # One round means exactly one scheduling decision. The selected client
+        # panel remains fixed while fresh weakly-bound minibatches are sampled
+        # and optimized cfg.steps_per_round times.
         selected_ids = scheduler.sample_round()
         selected = [clients_by_id[cid] for cid in selected_ids]
         group_counts, num_groups, group_coverage = _scheduler_group_metrics(selected, artifacts.clients, cfg.scheduler, true_modality)
         _sync(device)
         round_start = time.perf_counter()
-        weak = binder.bind(selected)
-        group_ids, group_prototypes = _fusion_inputs(weak.client_ids, artifacts, cfg.scheduler, static_groups, static_prototypes, device)
-        result = split_learning_step(
-            server,
-            server_optimizer,
-            clients_by_id,
-            weak,
-            class_weights,
-            cfg.max_grad_norm,
-            group_ids=group_ids,
-            group_prototypes=group_prototypes,
-        )
+        round_losses: list[float] = []
+        round_successful_steps = 0
+        round_skipped_steps = 0
+        last_weak = None
+
+        for _step_index in range(1, cfg.steps_per_round + 1):
+            # bind() advances its sampler state, so each step draws a fresh
+            # common-label minibatch for the already selected clients.
+            weak = binder.bind(selected)
+            last_weak = weak
+            group_ids, group_prototypes = _fusion_inputs(weak.client_ids, artifacts, cfg.scheduler, static_groups, static_prototypes, device)
+            result = split_learning_step(
+                server,
+                server_optimizer,
+                clients_by_id,
+                weak,
+                class_weights,
+                cfg.max_grad_norm,
+                group_ids=group_ids,
+                group_prototypes=group_prototypes,
+            )
+            if result is None:
+                skipped_steps += 1
+                round_skipped_steps += 1
+            else:
+                successful_steps += 1
+                round_successful_steps += 1
+                last_step_loss = float(result.loss)
+                round_losses.append(last_step_loss)
+                all_step_losses.append(last_step_loss)
+
         _sync(device)
-        if result is None:
-            skipped_steps += 1
-            loss = None
-            skip_reason = "no_common_labels" if weak.skipped_no_common_labels else "no_optimization"
-        else:
-            successful_steps += 1
-            loss = result.loss
-            skip_reason = None
         round_end = time.perf_counter()
         train_seconds += round_end - round_start
+
+        if last_weak is None:
+            raise RuntimeError("steps_per_round produced no binding attempts")
+        if round_successful_steps:
+            skip_reason = None
+        elif last_weak.skipped_no_common_labels:
+            skip_reason = "no_common_labels"
+        else:
+            skip_reason = "no_optimization"
+        round_loss = None if not round_losses else sum(round_losses) / len(round_losses)
+
         train_rows.append(
             {
                 "round": round_index,
-                "train_loss": loss,
-                "optimization_performed": int(result is not None),
+                "steps_per_round": cfg.steps_per_round,
+                "successful_steps_in_round": round_successful_steps,
+                "skipped_steps_in_round": round_skipped_steps,
+                "train_loss": round_loss,
+                "optimization_performed": int(round_successful_steps > 0),
                 "skip_reason": skip_reason,
                 "selected_client_ids_json": json.dumps(selected_ids),
                 "num_selected_clients": len(selected_ids),
@@ -348,17 +381,18 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
                 "scheduler_group_counts_json": json.dumps(group_counts),
                 "num_scheduler_groups_selected": num_groups,
                 "scheduler_group_coverage": group_coverage,
-                "common_labels_json": json.dumps(weak.common_labels),
-                "per_label_counts_json": json.dumps({str(key): int(value) for key, value in weak.per_label_counts.items()}),
-                "num_common_labels": len(weak.common_labels),
-                "participating_client_ids_json": json.dumps(weak.client_ids),
-                "num_participating_clients": weak.n_valid_clients,
+                "common_labels_json": json.dumps(last_weak.common_labels),
+                "per_label_counts_json": json.dumps({str(key): int(value) for key, value in last_weak.per_label_counts.items()}),
+                "num_common_labels": len(last_weak.common_labels),
+                "participating_client_ids_json": json.dumps(last_weak.client_ids),
+                "num_participating_clients": last_weak.n_valid_clients,
                 "local_batch_size_per_client": cfg.batch_size,
-                "num_weak_sets": 0 if result is None else cfg.batch_size,
-                "weak_set_cardinality": weak.n_valid_clients,
+                "num_weak_sets": round_successful_steps * cfg.batch_size,
+                "weak_set_cardinality": last_weak.n_valid_clients,
                 "round_training_time_seconds": round_end - round_start,
             }
         )
+
         if cfg.eval_every > 0 and round_index % cfg.eval_every == 0:
             metrics = _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
             convergence_rows.append(
@@ -370,6 +404,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
                     **metrics,
                 }
             )
+
     if not convergence_rows or convergence_rows[-1]["round"] != total_rounds:
         metrics = _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
         convergence_rows.append(
@@ -395,19 +430,22 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         "discovery_method": cfg.discovery_method,
         "fusion": cfg.fusion,
         "clients_per_round": cfg.clients_per_round,
+        "steps_per_round": cfg.steps_per_round,
+        "optimizer_updates": successful_steps,
         "seed": cfg.seed,
         "round": total_rounds,
         "training_completed": bool(total_rounds == cfg.global_rounds),
         **final_metrics,
     }
     write_json(out / "metrics_final.json", final)
-    losses = [row for row in train_rows if row["train_loss"] is not None]
     summary = {
         "total_rounds": total_rounds,
+        "steps_per_round": cfg.steps_per_round,
+        "planned_training_steps": total_rounds * cfg.steps_per_round,
         "successful_training_steps": successful_steps,
         "skipped_training_steps": skipped_steps,
-        "final_train_loss": next((row["train_loss"] for row in reversed(train_rows) if row["train_loss"] is not None), None),
-        "mean_train_loss": None if not losses else sum(float(row["train_loss"]) for row in losses) / max(1, successful_steps),
+        "final_train_loss": last_step_loss,
+        "mean_train_loss": None if not all_step_losses else sum(all_step_losses) / len(all_step_losses),
         "mean_scheduler_group_coverage": sum(float(row["scheduler_group_coverage"]) for row in train_rows) / max(1, len(train_rows)),
         **posthoc_summary,
         "mean_num_common_labels": sum(int(row["num_common_labels"]) for row in train_rows) / max(1, len(train_rows)),
