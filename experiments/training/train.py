@@ -23,11 +23,12 @@ def parse_args(argv=None):
     parser.add_argument("--discovery-method", choices=FORMAL_METHODS, help="Required only with scheduler=ours.")
     parser.add_argument("--clients-per-round", type=int, required=True, help="Fixed client budget B per training round.")
     parser.add_argument("--steps-per-round", type=int, default=1, help="Fresh minibatch SL optimization steps performed after one client scheduling decision.")
-    parser.add_argument("--global-rounds", type=int, default=200, help="Number of client-scheduling rounds. Formal default is 200; development runs may override it explicitly.")
+    parser.add_argument("--global-rounds", type=int, default=200, help="Number of client scheduling rounds.")
     parser.add_argument("--seed", type=int, default=101, help="Training trajectory seed.")
     parser.add_argument("--eval-every", type=int, default=5, help="Convergence evaluation interval; 0 means final-only.")
     parser.add_argument("--device", default="auto", help="Device request: auto, cpu, cuda, cuda:<id>, or mps.")
-    parser.add_argument("--results-root", default="results", help="Root directory for Stage artifacts.")
+    parser.add_argument("--results-root", default="results", help="Root containing Stage1 partition and Stage2 discovery artifacts.")
+    parser.add_argument("--output-root", default=None, help="Root for Stage3 outputs only; defaults to --results-root.")
     parser.add_argument("--save-checkpoint", action="store_true", help="Write checkpoint_final.pt for explicit re-evaluation.")
     return parser.parse_args(argv)
 
@@ -47,6 +48,7 @@ def main(argv=None):
         seed=args.seed,
         eval_every=args.eval_every,
         results_root=args.results_root,
+        output_root=args.output_root,
         requested_device=args.device,
         resolved_device=str(resolved),
         git_commit=git_commit(),
