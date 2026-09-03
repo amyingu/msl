@@ -20,7 +20,9 @@ unknown modality identities
 - 初始化：Stage2 pretrained client encoders。
 - latent/projection dimension：128。
 - 每轮固定选择 `B` 个 distinct clients。
-- binder：`balanced_all_common_labels_rotating_remainder`。
+- 一个 round 只执行一次 scheduler decision；该 round 内 selected clients 保持不变。
+- `steps_per_round=S` 表示对同一 selected-client panel 连续执行 `S` 个 fresh common-label minibatch Split Learning optimization steps；不是对同一个 minibatch 重复训练。
+- binder：每个 optimization step 重新调用 `balanced_all_common_labels_rotating_remainder` sampler。
 - loss：所有数据集统一 `unweighted cross entropy`。
 - optimizer：AdamW；dataset-specific learning rate/dropout 保持 frozen defaults。
 - rounds：200。
@@ -28,6 +30,17 @@ unknown modality identities
 - convergence evaluation：每 5 rounds，固定 5 client panels。
 - final evaluation：固定 20 client panels。
 - primary metric：Macro-F1；Accuracy / weighted-F1 为辅助指标。
+
+因此训练预算满足：
+
+```text
+number of scheduler decisions = global_rounds
+planned optimizer updates = global_rounds * steps_per_round
+```
+
+当前代码默认 `steps_per_round=1` 仅用于向后兼容与 development baseline。正式 Stage3 全量运行前，`S` 只允许在 development artifact 上从预先声明的候选值中确定并一次性冻结；正式 `results/` 不用于选择 `S`。
+
+正式训练路径默认关闭每个 step 的 client-parameter CPU clone/compare。该检查仅属于 test/debug instrumentation，不改变 forward/backward/optimizer 数学过程。
 
 Stage2 class weighting 独立于 Stage3，本协议不修改 Stage2。
 
@@ -98,6 +111,8 @@ metrics_final.json
 run_summary.json
 ```
 
+`training_log.csv` 每个 round 一行，同时记录 `steps_per_round`、该轮 successful/skipped optimizer steps 与 round-mean training loss。`metrics_final.json` 和 `run_summary.json` 记录实际 optimizer update 数量。
+
 `metrics_final.json` 的 group-attention 正式结果同时记录 panel mean/std、true-modality coverage statistics。
 
 ## 8. Entry points
@@ -112,6 +127,7 @@ python experiments/training/train.py \
   --scheduler ours \
   --discovery-method isodata \
   --clients-per-round 4 \
+  --steps-per-round 1 \
   --seed 101 \
   --eval-every 5 \
   --device cuda \
