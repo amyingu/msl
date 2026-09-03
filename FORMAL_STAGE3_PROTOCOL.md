@@ -109,6 +109,8 @@ Stage3 CLI 将输入 artifact root 与训练输出 root 分开：
 - `--results-root`：Stage1 partition 与 Stage2 discovery artifact 根目录，默认 `results`。
 - `--output-root`：仅控制 Stage3 training 输出根目录；若省略则继承 `--results-root`。
 
+`Stage3Config` 与每次运行生成的 `config.json` 同时记录 `results_root`、`output_root` 和最终 `output_dir`，便于追溯输入来源与输出位置。
+
 因此不传 `--output-root` 时完全保持原有正式路径：
 
 ```text
@@ -173,7 +175,9 @@ python experiments/training/train.py \
 bash mytools/runs/3training.sh
 ```
 
-按数据集 nohup：
+`3training.sh` 默认 `RESULTS_ROOT=results` 且 `OUTPUT_ROOT=$RESULTS_ROOT`；可通过环境变量覆盖输入/输出根目录，而不修改 formal CLI 默认值。
+
+按数据集 nohup 脚本现在仅运行 Stage3，要求 Stage1/2 artifacts 已经存在；不会重新执行 partition 或 discovery：
 
 ```bash
 bash mytools/runs/nohup-datasets/uci_har.sh
