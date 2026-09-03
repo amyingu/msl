@@ -25,7 +25,7 @@ unknown modality identities
 - binder：每个 optimization step 重新调用 `balanced_all_common_labels_rotating_remainder` sampler。
 - loss：所有数据集统一 `unweighted cross entropy`。
 - optimizer：AdamW；dataset-specific learning rate/dropout 保持 frozen defaults。
-- rounds：200。
+- formal rounds 默认值：200。
 - seed：101。
 - convergence evaluation：每 5 rounds，固定 5 client panels。
 - final evaluation：固定 20 client panels。
@@ -37,6 +37,8 @@ unknown modality identities
 number of scheduler decisions = global_rounds
 planned optimizer updates = global_rounds * steps_per_round
 ```
+
+CLI 保留 `--global-rounds` 与 `--steps-per-round` 覆盖能力：development / tuning runs 可显式覆盖默认值；正式实验脚本在参数冻结后应省略这些 override 或显式传入同一冻结值。正式 `results/` 不用于选择这些训练预算参数。
 
 当前代码默认 `steps_per_round=1` 仅用于向后兼容与 development baseline。正式 Stage3 全量运行前，`S` 只允许在 development artifact 上从预先声明的候选值中确定并一次性冻结；正式 `results/` 不用于选择 `S`。
 
@@ -117,7 +119,7 @@ run_summary.json
 
 ## 8. Entry points
 
-单次训练：
+单次正式默认训练：
 
 ```bash
 python experiments/training/train.py \
@@ -127,11 +129,26 @@ python experiments/training/train.py \
   --scheduler ours \
   --discovery-method isodata \
   --clients-per-round 4 \
-  --steps-per-round 1 \
   --seed 101 \
   --eval-every 5 \
   --device cuda \
   --results-root results
+```
+
+Development override 示例：
+
+```bash
+python experiments/training/train.py \
+  --dataset mhealth \
+  --clients-per-modality 10 \
+  --unit fold_01 \
+  --scheduler ours \
+  --discovery-method isodata \
+  --clients-per-round 4 \
+  --steps-per-round 5 \
+  --global-rounds 50 \
+  --device cuda \
+  --results-root local/development-step-search/step_5
 ```
 
 完整 Stage3 sweep：
