@@ -2,10 +2,12 @@
 set -euo pipefail
 
 # Stage3 formal No-D2D training.
-# Frozen: 200 rounds, seed=101, eval_every=5, group_attention, unweighted CE.
+# Formal defaults are provided by experiments/training/train.py; this script
+# fixes seed/evaluation/fusion protocol and sweeps the frozen B sets.
 # B sensitivity sets: uci_har={2,3,4}, mhealth={4,5,8}, pamap2/iemocap={3,4,6}.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
+OUTPUT_ROOT="${OUTPUT_ROOT:-$RESULTS_ROOT}"
 DEVICE="${DEVICE:-auto}"
 METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic"
 
@@ -22,6 +24,7 @@ run_one() {
     --eval-every 5
     --device "$DEVICE"
     --results-root "$RESULTS_ROOT"
+    --output-root "$OUTPUT_ROOT"
   )
   if [[ "$scheduler" == "ours" ]]; then
     args+=(--discovery-method "$method")
