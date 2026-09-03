@@ -8,7 +8,8 @@ from pathlib import Path
 
 
 TRAINING_FIELDS = [
-    "round", "train_loss", "optimization_performed", "skip_reason",
+    "round", "steps_per_round", "successful_steps_in_round", "skipped_steps_in_round",
+    "train_loss", "optimization_performed", "skip_reason",
     "selected_client_ids_json", "num_selected_clients",
     "scheduler_group_source", "scheduler_group_counts_json",
     "num_scheduler_groups_selected", "scheduler_group_coverage",
