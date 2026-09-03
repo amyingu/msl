@@ -92,6 +92,8 @@ def test_output_root_changes_only_training_output_path():
         results_root="results",
         output_root="local/development-step-search/step_5",
     )
+    assert cfg.results_root == "results"
+    assert cfg.output_root == "local/development-step-search/step_5"
     assert cfg.stage1_dir == "results/partition/mhealth/clients_per_modality_10/fold_01"
     assert cfg.pretrained_encoder_dir == "results/discovery/mhealth/clients_per_modality_10/fold_01/fingerprints/client_encoders"
     assert cfg.assignment_path == "results/discovery/mhealth/clients_per_modality_10/fold_01/methods/isodata/assignments.csv"
@@ -108,6 +110,7 @@ def test_output_root_defaults_to_results_root():
         clients_per_round=4,
         results_root="custom-results",
     )
+    assert cfg.output_root == "custom-results"
     assert cfg.output_dir.startswith("custom-results/training/mhealth/")
 
 
@@ -118,6 +121,24 @@ def test_round_semantics_schedule_once_then_multiple_fresh_bindings():
     bind_pos = source.index("weak = binder.bind(selected)")
     assert schedule_pos < step_loop_pos < bind_pos
     assert source.count("selected_ids = scheduler.sample_round()") == 1
+
+
+def test_dataset_nohup_scripts_are_stage3_only_and_root_configurable():
+    scripts = [
+        Path("mytools/runs/nohup-datasets/uci_har.sh"),
+        Path("mytools/runs/nohup-datasets/mhealth.sh"),
+        Path("mytools/runs/nohup-datasets/pamap2.sh"),
+        Path("mytools/runs/nohup-datasets/iemocap.sh"),
+    ]
+    for script in scripts:
+        text = script.read_text(encoding="utf-8")
+        assert "experiments/partition/" not in text
+        assert "experiments/discovery/" not in text
+        assert "experiments/training/train.py" in text
+        assert 'RESULTS_ROOT="${RESULTS_ROOT:-results}"' in text
+        assert 'OUTPUT_ROOT="${OUTPUT_ROOT:-$RESULTS_ROOT}"' in text
+        assert '--results-root "$RESULTS_ROOT"' in text
+        assert '--output-root "$OUTPUT_ROOT"' in text
 
 
 def test_group_canonicalization_ignores_numeric_cluster_labels():
