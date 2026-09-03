@@ -15,7 +15,7 @@ FUSIONS = ("mean", "attention", "deepsets", "set_transformer", "group_attention"
 FORMAL_FUSION = "group_attention"
 PROTOCOL_VERSION = "stage3_no_d2d_formal_v1"
 BINDING_PROTOCOL = "all_scheduled_clients_common_label_multi_label"
-BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_round"
+BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_optimization_step"
 LABEL_ALLOCATION = "balanced_all_common_labels_rotating_remainder"
 LATENT_DIMENSION = 128
 PROJECTION_DIMENSION = 128
@@ -102,6 +102,7 @@ def build_stage3_config(
     resolved_device: str = "cpu",
     git_commit: str | None = None,
     global_rounds: int = 200,
+    steps_per_round: int = 1,
     save_checkpoint: bool = False,
 ) -> Stage3Config:
     dataset = str(dataset)
@@ -122,6 +123,8 @@ def build_stage3_config(
         raise ValueError("eval_every must be non-negative.")
     if int(global_rounds) <= 0:
         raise ValueError("global_rounds must be positive.")
+    if int(steps_per_round) <= 0:
+        raise ValueError("steps_per_round must be positive.")
     defaults = DATASET_TRAINING_DEFAULTS[dataset]
     stage1_dir = partition_unit_root(results_root, dataset, clients_per_modality, unit)
     discovery_dir = discovery_unit_root(results_root, dataset, clients_per_modality, unit)
@@ -138,7 +141,7 @@ def build_stage3_config(
         seed=int(seed),
         eval_every=int(eval_every),
         global_rounds=int(global_rounds),
-        steps_per_round=1,
+        steps_per_round=int(steps_per_round),
         batch_size=int(defaults["batch_size"]),
         client_lr=float(defaults["client_lr"]),
         server_lr=float(defaults["server_lr"]),
