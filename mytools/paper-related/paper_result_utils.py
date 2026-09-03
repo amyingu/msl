@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared helpers for small paper-result aggregation scripts."""
+"""Shared helpers for formal No-D2D paper-result aggregation scripts."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 
 DATASETS = ("uci_har", "mhealth", "pamap2", "iemocap")
-FUSIONS = ("mean", "attention", "deepsets", "set_transformer")
+FUSIONS = ("group_attention",)
 DISCOVERY_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic")
 TRAINING_METHODS = ("random", "ours_isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic", "oracle")
 DEFAULT_COMPARE_METHODS = ("random", "ours_isodata", "oracle")
@@ -31,7 +31,7 @@ FORMAL_UNITS = {
 
 DISPLAY_NAMES = {
     "random": "RandomSL",
-    "oracle": "Oracle-SL",
+    "oracle": "Oracle-Modality",
     "ours_isodata": "Ours-ISODATA",
     "isodata": "ISODATA",
     "auto_kmeans": "Auto-KMeans",
@@ -45,7 +45,7 @@ DISPLAY_NAMES = {
 METHOD_STYLE = {
     "RandomSL": {"color": "#4D4D4D", "linestyle": "--", "marker": "o"},
     "Ours-ISODATA": {"color": "#0072B2", "linestyle": "-", "marker": "s"},
-    "Oracle-SL": {"color": "#D55E00", "linestyle": ":", "marker": "^"},
+    "Oracle-Modality": {"color": "#D55E00", "linestyle": ":", "marker": "^"},
     "KMeans-2": {"color": "#009E73", "linestyle": "-", "marker": "D"},
     "KMeans-3": {"color": "#CC79A7", "linestyle": "-", "marker": "P"},
     "KMeans-4": {"color": "#E69F00", "linestyle": "-", "marker": "X"},
@@ -132,26 +132,8 @@ def default_output_root(dataset: str, clients_per_modality: int, script_name: st
     return root / script_name
 
 
-def training_run_dir(
-    results_root: Path,
-    dataset: str,
-    clients_per_modality: int,
-    clients_per_round: int,
-    unit: str,
-    method: str,
-    fusion: str,
-) -> Path:
-    return (
-        results_root
-        / "training"
-        / dataset
-        / f"clients_per_modality_{clients_per_modality}"
-        / f"B{clients_per_round}"
-        / unit
-        / condition_for_method(method)
-        / fusion
-        / f"seed_{TRAINING_SEED}"
-    )
+def training_run_dir(results_root: Path, dataset: str, clients_per_modality: int, clients_per_round: int, unit: str, method: str, fusion: str) -> Path:
+    return results_root / "training" / dataset / f"clients_per_modality_{clients_per_modality}" / f"B{clients_per_round}" / unit / condition_for_method(method) / fusion / f"seed_{TRAINING_SEED}"
 
 
 def discovery_method_dir(results_root: Path, dataset: str, clients_per_modality: int, unit: str, method: str) -> Path:
@@ -168,5 +150,5 @@ def add_common_dataset_args(parser: argparse.ArgumentParser) -> None:
 
 def add_training_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--clients-per-round", type=int, required=True)
-    parser.add_argument("--fusion", required=True, choices=FUSIONS)
+    parser.add_argument("--fusion", default="group_attention", choices=FUSIONS)
     parser.add_argument("--methods", nargs="+", choices=TRAINING_METHODS, default=list(DEFAULT_COMPARE_METHODS))

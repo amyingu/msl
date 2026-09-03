@@ -43,6 +43,8 @@ class Stage3Artifacts:
     num_classes: int
     modality_names: list[str]
     assignment_path: Path | None
+    standardized_fingerprints: dict[str, torch.Tensor]
+    fingerprint_dim: int
 
 
 def read_json(path: Path) -> dict:
@@ -74,6 +76,45 @@ def read_assignments(path: Path, expected_client_ids: set[str]) -> dict[str, int
         extra = sorted(set(assignments) - set(expected_client_ids))
         raise ValueError(f"assignment/client mismatch at {path}: missing={missing[:5]}, extra={extra[:5]}")
     return assignments
+
+
+def read_standardized_fingerprints(path: Path, expected_client_ids: set[str], device: torch.device) -> tuple[dict[str, torch.Tensor], int]:
+    if not path.exists():
+        raise FileNotFoundError(f"missing standardized fingerprint artifact: {path}")
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        rows = list(reader)
+        fields = list(reader.fieldnames or [])
+    if not rows or not fields or fields[0] != "client_id" or len(fields) < 2:
+        raise ValueError(f"malformed standardized fingerprint CSV: {path}")
+    feature_fields = fields[1:]
+    fingerprints: dict[str, torch.Tensor] = {}
+    for row in rows:
+        client_id = str(row["client_id"]).strip()
+        if not client_id or client_id in fingerprints:
+            raise ValueError(f"invalid or duplicate client_id in standardized fingerprints: {client_id!r}")
+        vector = torch.tensor([float(row[field]) for field in feature_fields], dtype=torch.float32, device=device)
+        fingerprints[client_id] = vector
+    if set(fingerprints) != set(expected_client_ids):
+        missing = sorted(set(expected_client_ids) - set(fingerprints))
+        extra = sorted(set(fingerprints) - set(expected_client_ids))
+        raise ValueError(f"fingerprint/client mismatch at {path}: missing={missing[:5]}, extra={extra[:5]}")
+    return fingerprints, len(feature_fields)
+
+
+def group_prototypes_from_assignments(
+    fingerprints: dict[str, torch.Tensor],
+    groups: dict[str, int],
+) -> dict[int, torch.Tensor]:
+    """Return fixed group centroids in standardized Stage2 fingerprint space."""
+    buckets: dict[int, list[torch.Tensor]] = {}
+    for client_id, group in groups.items():
+        if client_id not in fingerprints:
+            raise ValueError(f"missing fingerprint for prototype client {client_id!r}")
+        buckets.setdefault(int(group), []).append(fingerprints[client_id])
+    if not buckets:
+        raise ValueError("cannot build prototypes from empty grouping")
+    return {group: torch.stack(vectors, dim=0).mean(dim=0) for group, vectors in buckets.items()}
 
 
 def stable_seed(*parts) -> int:
@@ -123,6 +164,13 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
     client_ids = {str(client["client_id"]) for client in raw_clients}
     if len(client_ids) != len(raw_clients):
         raise ValueError(f"duplicate client_id in {stage1 / 'partition.json'}")
+
+    fingerprints: dict[str, torch.Tensor] = {}
+    fingerprint_dim = 0
+    if cfg.fusion == "group_attention":
+        fingerprints_path = Path(cfg.pretrained_encoder_dir).parent / "standardized.csv"
+        fingerprints, fingerprint_dim = read_standardized_fingerprints(fingerprints_path, client_ids, device)
+
     assignments = None
     assignment_path = None
     if cfg.scheduler == "ours":
@@ -152,6 +200,8 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
         num_classes=int(metadata["num_classes"]),
         modality_names=[str(item["modality_name"]) for item in metadata["modalities"]],
         assignment_path=assignment_path,
+        standardized_fingerprints=fingerprints,
+        fingerprint_dim=int(fingerprint_dim),
     )
 
 

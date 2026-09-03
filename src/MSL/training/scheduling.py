@@ -1,7 +1,8 @@
-"""Fixed-total-budget Stage 3 schedulers."""
+"""Fixed-total-budget Stage 3 schedulers with label-invariant group semantics."""
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections import defaultdict
 from dataclasses import dataclass
@@ -11,6 +12,28 @@ from dataclasses import dataclass
 class ScheduledClient:
     client_id: str
     group: int | None = None
+
+
+def canonicalize_groups(groups: dict[str, int]) -> dict[str, int]:
+    """Canonicalize a partition by group membership, ignoring arbitrary raw group labels."""
+    buckets: dict[int, list[str]] = defaultdict(list)
+    for client_id, group in groups.items():
+        if group is None:
+            raise ValueError(f"missing group for client {client_id!r}")
+        buckets[int(group)].append(str(client_id))
+    if not buckets:
+        raise ValueError("group scheduler requires at least one group.")
+    memberships = sorted(tuple(sorted(members)) for members in buckets.values())
+    canonical: dict[str, int] = {}
+    for canonical_id, members in enumerate(memberships):
+        for client_id in members:
+            canonical[client_id] = canonical_id
+    return canonical
+
+
+def _group_seed(seed: int, members: list[str]) -> int:
+    text = "\n".join([str(int(seed)), *sorted(str(value) for value in members)])
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big") % (2**31)
 
 
 class RandomScheduler:
@@ -37,21 +60,20 @@ class RandomScheduler:
 
 class FixedBudgetGroupRoundRobinScheduler:
     def __init__(self, groups: dict[str, int], clients_per_round: int, seed: int = 101):
-        self.groups = {str(k): int(v) for k, v in groups.items()}
+        self.raw_groups = {str(key): int(value) for key, value in groups.items()}
+        self.groups = canonicalize_groups(self.raw_groups)
         self.clients_per_round = int(clients_per_round)
         if self.clients_per_round < 1 or self.clients_per_round > len(self.groups):
             raise ValueError(f"clients_per_round must satisfy 1 <= B <= total_clients; B={self.clients_per_round}, total={len(self.groups)}")
         by_group: dict[int, list[str]] = defaultdict(list)
         for client_id, group in self.groups.items():
             by_group[int(group)].append(str(client_id))
-        if not by_group:
-            raise ValueError("group scheduler requires at least one group.")
         self.rng = random.Random(int(seed))
         self.group_ids = sorted(by_group)
-        self.by_group = {}
+        self.by_group: dict[int, list[str]] = {}
         for group_id in self.group_ids:
             values = sorted(by_group[group_id])
-            self.rng.shuffle(values)
+            random.Random(_group_seed(seed, values)).shuffle(values)
             self.by_group[group_id] = values
         self.group_cursor = {group_id: 0 for group_id in self.group_ids}
         self.round_index = 0
@@ -103,8 +125,9 @@ class FixedBudgetGroupRoundRobinScheduler:
 
     def load_state_dict(self, state: dict) -> None:
         self.round_index = int(state["round_index"])
-        self.group_cursor = {int(k): int(v) for k, v in state["group_cursor"].items()}
-        self.rng.setstate(state["rng_state"])
+        self.group_cursor = {int(key): int(value) for key, value in state["group_cursor"].items()}
+        if "rng_state" in state:
+            self.rng.setstate(state["rng_state"])
 
 
 def build_scheduler(name: str, clients, clients_per_round: int, seed: int = 101, true_modality: dict[str, tuple[int, str]] | None = None):

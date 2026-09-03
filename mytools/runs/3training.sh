@@ -1,248 +1,66 @@
-# SL(no-d2d)训练
+#!/usr/bin/env bash
+set -euo pipefail
 
-# B sweep: 默认值、默认值的一半、默认值的一半+1。
-# uci_har: 4 2 3; mhealth: 8 4 5; pamap2/iemocap: 6 3 4。
+# Stage3 formal No-D2D training.
+# Frozen: 200 rounds, seed=101, eval_every=5, group_attention, unweighted CE.
+# B sensitivity sets: uci_har={2,3,4}, mhealth={4,5,8}, pamap2/iemocap={3,4,6}.
 
-# uci_har的三种方法训练oracle randomsl ours
-# oracle
+RESULTS_ROOT="${RESULTS_ROOT:-results}"
+DEVICE="${DEVICE:-auto}"
+METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic"
+
+run_one() {
+  local dataset="$1" unit="$2" scheduler="$3" b="$4" method="${5:-}"
+  local args=(
+    python experiments/training/train.py
+    --dataset "$dataset"
+    --clients-per-modality 10
+    --unit "$unit"
+    --scheduler "$scheduler"
+    --clients-per-round "$b"
+    --seed 101
+    --eval-every 5
+    --device "$DEVICE"
+    --results-root "$RESULTS_ROOT"
+  )
+  if [[ "$scheduler" == "ours" ]]; then
+    args+=(--discovery-method "$method")
+  fi
+  "${args[@]}"
+}
+
+# uci_har
 for i in {01..05}; do
-    for m in 4 2 3; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset uci_har \
-                --clients-per-modality 10 \
-                --unit repeat_$i \
-                --scheduler oracle \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
+  for m in 4 2 3; do
+    run_one uci_har "repeat_$i" random "$m"
+    for j in $METHODS; do run_one uci_har "repeat_$i" ours "$m" "$j"; done
+    run_one uci_har "repeat_$i" oracle "$m"
+  done
 done
 
-# random
+# mhealth
 for i in {01..05}; do
-    for m in 4 2 3; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset uci_har \
-                --clients-per-modality 10 \
-                --unit repeat_$i \
-                --scheduler random \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
+  for m in 8 4 5; do
+    run_one mhealth "fold_$i" random "$m"
+    for j in $METHODS; do run_one mhealth "fold_$i" ours "$m" "$j"; done
+    run_one mhealth "fold_$i" oracle "$m"
+  done
 done
 
-# ours
-for i in {01..05}; do
-    for m in 4 2 3; do
-        for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
-            for k in mean attention deepsets set_transformer; do
-                python experiments/training/train.py \
-                    --dataset uci_har \
-                    --clients-per-modality 10 \
-                    --unit repeat_$i \
-                    --scheduler ours \
-                    --discovery-method $j \
-                    --fusion $k \
-                    --clients-per-round $m \
-                    --seed 101 \
-                    --eval-every 5 \
-                    --device auto \
-                    --results-root results
-            done
-        done
-    done
-done
-
-# mhealth的三种方法训练oracle randomsl ours
-# oracle
-for i in {01..05}; do
-    for m in 8 4 5; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset mhealth \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler oracle \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
-done
-
-# random
-for i in {01..05}; do
-    for m in 8 4 5; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset mhealth \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler random \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
-done
-
-# ours
-for i in {01..05}; do
-    for m in 8 4 5; do
-        for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
-            for k in mean attention deepsets set_transformer; do
-                python experiments/training/train.py \
-                    --dataset mhealth \
-                    --clients-per-modality 10 \
-                    --unit fold_$i \
-                    --scheduler ours \
-                    --discovery-method $j \
-                    --fusion $k \
-                    --clients-per-round $m \
-                    --seed 101 \
-                    --eval-every 5 \
-                    --device auto \
-                    --results-root results
-            done
-        done
-    done
-done
-
-# pamap2的三种方法训练oracle randomsl ours
-# oracle
+# pamap2
 for i in {01..08}; do
-    for m in 6 3 4; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset pamap2 \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler oracle \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
+  for m in 6 3 4; do
+    run_one pamap2 "fold_$i" random "$m"
+    for j in $METHODS; do run_one pamap2 "fold_$i" ours "$m" "$j"; done
+    run_one pamap2 "fold_$i" oracle "$m"
+  done
 done
 
-# random
-for i in {01..08}; do
-    for m in 6 3 4; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset pamap2 \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler random \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
-done
-
-# ours
-for i in {01..08}; do
-    for m in 6 3 4; do
-        for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
-            for k in mean attention deepsets set_transformer; do
-                python experiments/training/train.py \
-                    --dataset pamap2 \
-                    --clients-per-modality 10 \
-                    --unit fold_$i \
-                    --scheduler ours \
-                    --discovery-method $j \
-                    --fusion $k \
-                    --clients-per-round $m \
-                    --seed 101 \
-                    --eval-every 5 \
-                    --device auto \
-                    --results-root results
-            done
-        done
-    done
-done
-
-# iemocap的三种方法训练oracle randomsl ours
-# oracle
+# iemocap
 for i in {01..05}; do
-    for m in 6 3 4; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset iemocap \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler oracle \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
-done
-
-# random
-for i in {01..05}; do
-    for m in 6 3 4; do
-        for k in mean attention deepsets set_transformer; do
-            python experiments/training/train.py \
-                --dataset iemocap \
-                --clients-per-modality 10 \
-                --unit fold_$i \
-                --scheduler random \
-                --fusion $k \
-                --clients-per-round $m \
-                --seed 101 \
-                --eval-every 5 \
-                --device auto \
-                --results-root results
-        done
-    done
-done
-
-# ours
-for i in {01..05}; do
-    for m in 6 3 4; do
-        for j in isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic; do
-            for k in mean attention deepsets set_transformer; do
-                python experiments/training/train.py \
-                    --dataset iemocap \
-                    --clients-per-modality 10 \
-                    --unit fold_$i \
-                    --scheduler ours \
-                    --discovery-method $j \
-                    --fusion $k \
-                    --clients-per-round $m \
-                    --seed 101 \
-                    --eval-every 5 \
-                    --device auto \
-                    --results-root results
-            done
-        done
-    done
+  for m in 6 3 4; do
+    run_one iemocap "fold_$i" random "$m"
+    for j in $METHODS; do run_one iemocap "fold_$i" ours "$m" "$j"; done
+    run_one iemocap "fold_$i" oracle "$m"
+  done
 done

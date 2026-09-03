@@ -22,7 +22,16 @@ def _param_changed(before: list[torch.Tensor], module: nn.Module) -> bool:
     return any(not torch.equal(a, b.detach().cpu()) for a, b in zip(before, module.parameters()))
 
 
-def split_learning_step(server, server_optimizer, clients_by_id: dict, weak_batch: WeakBatch, class_weights, max_grad_norm: float) -> SplitStepResult | None:
+def split_learning_step(
+    server,
+    server_optimizer,
+    clients_by_id: dict,
+    weak_batch: WeakBatch,
+    class_weights,
+    max_grad_norm: float,
+    group_ids: torch.Tensor | None = None,
+    group_prototypes: torch.Tensor | None = None,
+) -> SplitStepResult | None:
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     originals = []
@@ -35,7 +44,11 @@ def split_learning_step(server, server_optimizer, clients_by_id: dict, weak_batc
         originals.append((client, h, cut))
         cuts.append(cut)
     h_set = torch.stack(cuts, dim=1)
-    logits = server(h_set, weak_batch.mask)
+    if group_ids is not None:
+        group_ids = group_ids.to(h_set.device)
+    if group_prototypes is not None:
+        group_prototypes = group_prototypes.to(h_set.device)
+    logits = server(h_set, weak_batch.mask, group_ids, group_prototypes)
     loss_fn = nn.CrossEntropyLoss(weight=class_weights)
     loss = loss_fn(logits, weak_batch.labels.to(logits.device))
     server_optimizer.zero_grad()

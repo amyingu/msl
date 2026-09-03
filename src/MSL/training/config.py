@@ -1,4 +1,4 @@
-"""Frozen Stage 3 No-D2D training configuration."""
+"""Frozen Stage 3 No-D2D formal training configuration."""
 
 from __future__ import annotations
 
@@ -10,19 +10,30 @@ from MSL.discovery import FORMAL_METHODS
 
 DATASETS = ("uci_har", "mhealth", "pamap2", "iemocap")
 SCHEDULERS = ("random", "ours", "oracle")
-FUSIONS = ("mean", "attention", "deepsets", "set_transformer")
-PROTOCOL_VERSION = "stage3_no_d2d_v1"
+# Legacy modules remain importable for regression tests, but the formal CLI is fixed to group_attention.
+FUSIONS = ("mean", "attention", "deepsets", "set_transformer", "group_attention")
+FORMAL_FUSION = "group_attention"
+PROTOCOL_VERSION = "stage3_no_d2d_formal_v1"
 BINDING_PROTOCOL = "all_scheduled_clients_common_label_multi_label"
 BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_round"
 LABEL_ALLOCATION = "balanced_all_common_labels_rotating_remainder"
 LATENT_DIMENSION = 128
 PROJECTION_DIMENSION = 128
+CONVERGENCE_EVAL_PANELS = 5
+FINAL_EVAL_PANELS = 20
+FORMAL_BUDGETS = {
+    "uci_har": (2, 3, 4),
+    "mhealth": (4, 5, 8),
+    "pamap2": (3, 4, 6),
+    "iemocap": (3, 4, 6),
+}
 
+# Stage3 common-label batches are already class-balanced. Formal Stage3 therefore uses unweighted CE.
 DATASET_TRAINING_DEFAULTS = {
     "uci_har": {"batch_size": 64, "client_lr": 2e-4, "server_lr": 2e-4, "class_weighting": "none", "dropout": 0.2},
-    "mhealth": {"batch_size": 64, "client_lr": 2e-4, "server_lr": 2e-4, "class_weighting": "inverse_sqrt", "dropout": 0.15},
-    "pamap2": {"batch_size": 64, "client_lr": 1e-4, "server_lr": 1e-4, "class_weighting": "inverse_sqrt", "dropout": 0.2},
-    "iemocap": {"batch_size": 32, "client_lr": 1e-4, "server_lr": 1e-4, "class_weighting": "inverse_sqrt", "dropout": 0.3},
+    "mhealth": {"batch_size": 64, "client_lr": 2e-4, "server_lr": 2e-4, "class_weighting": "none", "dropout": 0.15},
+    "pamap2": {"batch_size": 64, "client_lr": 1e-4, "server_lr": 1e-4, "class_weighting": "none", "dropout": 0.2},
+    "iemocap": {"batch_size": 32, "client_lr": 1e-4, "server_lr": 1e-4, "class_weighting": "none", "dropout": 0.3},
 }
 
 
@@ -82,7 +93,7 @@ def build_stage3_config(
     unit: str,
     scheduler: str,
     discovery_method: str | None,
-    fusion: str,
+    fusion: str = FORMAL_FUSION,
     clients_per_round: int = 8,
     seed: int = 101,
     eval_every: int = 5,
@@ -109,6 +120,8 @@ def build_stage3_config(
         raise ValueError("clients_per_round must be positive.")
     if int(eval_every) < 0:
         raise ValueError("eval_every must be non-negative.")
+    if int(global_rounds) <= 0:
+        raise ValueError("global_rounds must be positive.")
     defaults = DATASET_TRAINING_DEFAULTS[dataset]
     stage1_dir = partition_unit_root(results_root, dataset, clients_per_modality, unit)
     discovery_dir = discovery_unit_root(results_root, dataset, clients_per_modality, unit)

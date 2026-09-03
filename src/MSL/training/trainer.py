@@ -13,12 +13,31 @@ from MSL.config.device import resolve_device
 from MSL.partition.runtime import read_true_modality, reconstruct_test_payload
 from MSL.training.binding import CommonLabelBinder
 from MSL.training.checkpoint import save_checkpoint
-from MSL.training.config import BATCH_SEMANTICS, BINDING_PROTOCOL, LABEL_ALLOCATION, LATENT_DIMENSION, PROJECTION_DIMENSION, PROTOCOL_VERSION, Stage3Config, build_stage3_config
-from MSL.training.data import class_weights_from_training_labels, evaluation_banks_from_truth, load_stage3_artifacts, seed_all, stable_seed
+from MSL.training.client_token_evaluation import evaluate_client_token_panels
+from MSL.training.config import (
+    BATCH_SEMANTICS,
+    BINDING_PROTOCOL,
+    CONVERGENCE_EVAL_PANELS,
+    FINAL_EVAL_PANELS,
+    LABEL_ALLOCATION,
+    LATENT_DIMENSION,
+    PROJECTION_DIMENSION,
+    PROTOCOL_VERSION,
+    Stage3Config,
+    build_stage3_config,
+)
+from MSL.training.data import (
+    class_weights_from_training_labels,
+    evaluation_banks_from_truth,
+    group_prototypes_from_assignments,
+    load_stage3_artifacts,
+    seed_all,
+    stable_seed,
+)
 from MSL.training.evaluation import evaluate_paired
 from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_csv, write_json
 from MSL.training.models import Stage3Server
-from MSL.training.scheduling import build_scheduler
+from MSL.training.scheduling import build_scheduler, canonicalize_groups
 from MSL.training.split_learning import split_learning_step
 
 
@@ -42,10 +61,6 @@ def _sync(device: torch.device) -> None:
         torch.cuda.synchronize(device)
 
 
-def _selected_pred_clusters(clients) -> list[int]:
-    return sorted({int(client.pred_cluster) for client in clients if client.pred_cluster is not None})
-
-
 def _scheduler_group_source(scheduler: str) -> str:
     if scheduler == "ours":
         return "pred_cluster"
@@ -61,11 +76,10 @@ def _scheduler_group(client, scheduler: str) -> int | None:
 
 
 def _scheduler_group_metrics(selected, all_clients, scheduler: str, true_modality: dict[str, tuple[int, str]]) -> tuple[dict[str, int], int, float]:
-    source = _scheduler_group_source(scheduler)
-    if source == "none":
+    if scheduler == "random":
         return {}, 0, 0.0
     if scheduler == "oracle":
-        selected_groups = [int(true_modality[client.client_id][0]) for client in selected]
+        selected_groups = [int(true_modality[c.client_id][0]) for c in selected]
         all_groups = {int(value[0]) for value in true_modality.values()}
     else:
         selected_groups = [_scheduler_group(client, scheduler) for client in selected]
@@ -76,7 +90,108 @@ def _scheduler_group_metrics(selected, all_clients, scheduler: str, true_modalit
     return counts, len(counts), len(counts) / max(1, len(all_groups))
 
 
-def _resolved_config(cfg: Stage3Config, device: torch.device) -> dict:
+def _static_group_context(artifacts, scheduler: str, true_modality: dict[str, tuple[int, str]]):
+    """Build fixed, label-invariant Stage2 fingerprint prototypes once before Stage3 training."""
+    if not artifacts.standardized_fingerprints or artifacts.fingerprint_dim <= 0:
+        return {}, {}
+    if scheduler == "random":
+        return {}, {}
+    if scheduler == "ours":
+        groups = {}
+        for client in artifacts.clients:
+            if client.pred_cluster is None:
+                raise ValueError(f"missing predicted cluster for {client.client_id!r}")
+            groups[str(client.client_id)] = int(client.pred_cluster)
+    elif scheduler == "oracle":
+        groups = {str(cid): int(value[0]) for cid, value in true_modality.items()}
+    else:
+        raise ValueError(f"unsupported scheduler={scheduler!r}")
+    groups = canonicalize_groups(groups)
+    prototypes = group_prototypes_from_assignments(artifacts.standardized_fingerprints, groups)
+    return groups, prototypes
+
+
+def _fusion_inputs(client_ids, artifacts, scheduler, static_groups, static_prototypes, device):
+    if artifacts.fingerprint_dim <= 0:
+        return None, None
+    if scheduler == "random":
+        group_ids = torch.arange(len(client_ids), dtype=torch.long, device=device)
+        prototypes = torch.zeros((len(client_ids), artifacts.fingerprint_dim), dtype=torch.float32, device=device)
+        return group_ids, prototypes
+    group_values = [int(static_groups[cid]) for cid in client_ids]
+    group_ids = torch.tensor(group_values, dtype=torch.long, device=device)
+    prototypes = torch.stack([static_prototypes[group] for group in group_values], dim=0).to(device)
+    return group_ids, prototypes
+
+
+def _panel_seed(cfg: Stage3Config) -> int:
+    # Scheduler/method names are intentionally excluded: equivalent partitions must receive equivalent panel trajectories.
+    return stable_seed(cfg.seed, "formal_client_token_panels", cfg.dataset, cfg.unit, cfg.clients_per_round)
+
+
+def _evaluate_groupaware(cfg, *, server, artifacts, true_modality, test_payload, device, num_panels, max_eval_batches):
+    _, summary = evaluate_client_token_panels(
+        server=server,
+        clients=artifacts.clients,
+        standardized_fingerprints=artifacts.standardized_fingerprints,
+        fingerprint_dim=artifacts.fingerprint_dim,
+        true_modality=true_modality,
+        scheduler_name=cfg.scheduler,
+        clients_per_round=cfg.clients_per_round,
+        seed=_panel_seed(cfg),
+        num_panels=num_panels,
+        test_payload=test_payload,
+        batch_size=cfg.batch_size,
+        device=device,
+        max_batches=max_eval_batches,
+    )
+    return {
+        "accuracy": float(summary["accuracy_mean"]),
+        "accuracy_std": float(summary["accuracy_std"]),
+        "macro_f1": float(summary["macro_f1_mean"]),
+        "macro_f1_std": float(summary["macro_f1_std"]),
+        "weighted_f1": float(summary["weighted_f1_mean"]),
+        "weighted_f1_std": float(summary["weighted_f1_std"]),
+        "num_panels": int(summary["num_panels"]),
+        "full_coverage_panel_fraction": float(summary["full_coverage_panel_fraction"]),
+        "mean_num_true_modalities": float(summary["mean_num_true_modalities"]),
+        "full_coverage_macro_f1_mean": summary["full_coverage_macro_f1_mean"],
+        "incomplete_coverage_macro_f1_mean": summary["incomplete_coverage_macro_f1_mean"],
+        "full_minus_incomplete_macro_f1": summary["full_minus_incomplete_macro_f1"],
+    }
+
+
+def _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches):
+    if cfg.fusion == "group_attention":
+        return _evaluate_groupaware(
+            cfg,
+            server=server,
+            artifacts=artifacts,
+            true_modality=true_modality,
+            test_payload=test_payload,
+            device=device,
+            num_panels=CONVERGENCE_EVAL_PANELS,
+            max_eval_batches=max_eval_batches,
+        )
+    return evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
+
+
+def _evaluate_final(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches):
+    if cfg.fusion == "group_attention":
+        return _evaluate_groupaware(
+            cfg,
+            server=server,
+            artifacts=artifacts,
+            true_modality=true_modality,
+            test_payload=test_payload,
+            device=device,
+            num_panels=FINAL_EVAL_PANELS,
+            max_eval_batches=max_eval_batches,
+        )
+    return evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
+
+
+def _resolved_config(cfg, device, fingerprint_dim):
     return {
         **cfg.to_dict(),
         **device_summary(cfg.requested_device, device),
@@ -95,29 +210,39 @@ def _resolved_config(cfg: Stage3Config, device: torch.device) -> dict:
         "binding_protocol": BINDING_PROTOCOL,
         "batch_semantics": BATCH_SEMANTICS,
         "label_allocation": LABEL_ALLOCATION,
+        "formal_stage3_loss": "unweighted_cross_entropy",
+        "fusion_group_semantics": "random=singleton,ours=pred_cluster,oracle=true_modality",
+        "fusion_prototype_semantics": "random=zeros,ours=predicted-group standardized-fingerprint centroid,oracle=true-group standardized-fingerprint centroid",
+        "group_label_policy": "canonicalized_by_membership; arbitrary numeric group labels do not affect scheduling or prototype group ids",
+        "test_semantics": "naturally_paired_multimodal_samples_with_one_token_per_selected_client",
+        "fingerprint_dim": int(fingerprint_dim),
+        "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS if cfg.fusion == "group_attention" else None,
+        "groupaware_final_panels": FINAL_EVAL_PANELS if cfg.fusion == "group_attention" else None,
     }
 
 
-def _posthoc_rows(train_rows: list[dict], true_modality: dict[str, tuple[int, str]]) -> tuple[list[dict], dict]:
-    truth = {client_id: int(value[0]) for client_id, value in true_modality.items()}
+def _posthoc_rows(train_rows, true_modality):
+    truth = {cid: int(value[0]) for cid, value in true_modality.items()}
     all_modalities = sorted(set(truth.values()))
     rows = []
     for row in train_rows:
         selected = json.loads(row["selected_client_ids_json"])
         counts = {modality: 0 for modality in all_modalities}
-        for client_id in selected:
-            counts[truth[str(client_id)]] += 1
+        for cid in selected:
+            counts[truth[str(cid)]] += 1
         covered = sum(1 for value in counts.values() if value > 0)
-        rows.append({
-            "round": row["round"],
-            "selected_client_ids_json": row["selected_client_ids_json"],
-            "true_modality_ids_json": json.dumps([truth[str(client_id)] for client_id in selected]),
-            "num_true_modalities_selected": covered,
-            "total_true_modalities": len(all_modalities),
-            "true_modality_coverage": covered / max(1, len(all_modalities)),
-            "full_true_modality_coverage": int(covered == len(all_modalities)),
-            "per_true_modality_selected_json": json.dumps({str(k): int(v) for k, v in counts.items()}),
-        })
+        rows.append(
+            {
+                "round": row["round"],
+                "selected_client_ids_json": row["selected_client_ids_json"],
+                "true_modality_ids_json": json.dumps([truth[str(cid)] for cid in selected]),
+                "num_true_modalities_selected": covered,
+                "total_true_modalities": len(all_modalities),
+                "true_modality_coverage": covered / max(1, len(all_modalities)),
+                "full_true_modality_coverage": int(covered == len(all_modalities)),
+                "per_true_modality_selected_json": json.dumps({str(key): int(value) for key, value in counts.items()}),
+            }
+        )
     summary = {
         "mean_true_modality_coverage": sum(float(row["true_modality_coverage"]) for row in rows) / max(1, len(rows)),
         "full_true_modality_coverage_rate": sum(int(row["full_true_modality_coverage"]) for row in rows) / max(1, len(rows)),
@@ -128,6 +253,7 @@ def _posthoc_rows(train_rows: list[dict], true_modality: dict[str, tuple[int, st
 def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max_eval_batches: int | None = None, allow_existing_output: bool = False) -> dict:
     device = resolve_device(cfg.requested_device)
     requested_output_dir = cfg.output_dir
+    requested_class_weighting = cfg.class_weighting
     cfg = build_stage3_config(
         dataset=cfg.dataset,
         clients_per_modality=cfg.clients_per_modality,
@@ -145,8 +271,13 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         global_rounds=cfg.global_rounds,
         save_checkpoint=cfg.save_checkpoint,
     )
+    overrides = {}
     if requested_output_dir and requested_output_dir != cfg.output_dir:
-        cfg = cfg.__class__(**{**cfg.to_dict(), "output_dir": requested_output_dir})
+        overrides["output_dir"] = requested_output_dir
+    if requested_class_weighting != cfg.class_weighting:
+        overrides["class_weighting"] = requested_class_weighting
+    if overrides:
+        cfg = cfg.__class__(**{**cfg.to_dict(), **overrides})
     out = Path(cfg.output_dir)
     if not allow_existing_output:
         assert_run_dir_available(out)
@@ -160,13 +291,14 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     scheduler = build_scheduler(cfg.scheduler, artifacts.clients, cfg.clients_per_round, cfg.seed, truth_for_scheduler)
     binder = CommonLabelBinder(cfg.batch_size, cfg.seed)
     seed_all(stable_seed(cfg.seed, "server", cfg.dataset, cfg.unit, cfg.fusion))
-    server = Stage3Server(cfg.fusion, artifacts.num_classes, cfg.dropout).to(device)
+    server = Stage3Server(cfg.fusion, artifacts.num_classes, cfg.dropout, fingerprint_dim=artifacts.fingerprint_dim).to(device)
     server_optimizer = torch.optim.AdamW(server.parameters(), lr=cfg.server_lr, weight_decay=cfg.weight_decay)
     class_weights = class_weights_from_training_labels(artifacts.clients, artifacts.num_classes, cfg.class_weighting, device)
     true_modality = truth_for_scheduler or read_true_modality(true_modality_path)
+    static_groups, static_prototypes = _static_group_context(artifacts, cfg.scheduler, true_modality)
     encoder_banks = evaluation_banks_from_truth(true_modality)
     test_payload = reconstruct_test_payload(cfg.stage1_dir, Path.cwd())
-    resolved_config = _resolved_config(cfg, device)
+    resolved_config = _resolved_config(cfg, device, artifacts.fingerprint_dim)
     write_json(out / "config.json", resolved_config)
 
     total_rounds = int(max_rounds or cfg.global_rounds)
@@ -175,19 +307,25 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     train_seconds = 0.0
     successful_steps = 0
     skipped_steps = 0
-    last_metrics = None
     for round_index in range(1, total_rounds + 1):
         selected_ids = scheduler.sample_round()
-        selected = [clients_by_id[client_id] for client_id in selected_ids]
+        selected = [clients_by_id[cid] for cid in selected_ids]
         group_counts, num_groups, group_coverage = _scheduler_group_metrics(selected, artifacts.clients, cfg.scheduler, true_modality)
         _sync(device)
         round_start = time.perf_counter()
         weak = binder.bind(selected)
+        group_ids, group_prototypes = _fusion_inputs(weak.client_ids, artifacts, cfg.scheduler, static_groups, static_prototypes, device)
+        result = split_learning_step(
+            server,
+            server_optimizer,
+            clients_by_id,
+            weak,
+            class_weights,
+            cfg.max_grad_norm,
+            group_ids=group_ids,
+            group_prototypes=group_prototypes,
+        )
         _sync(device)
-        step_start = time.perf_counter()
-        result = split_learning_step(server, server_optimizer, clients_by_id, weak, class_weights, cfg.max_grad_norm)
-        _sync(device)
-        step_end = time.perf_counter()
         if result is None:
             skipped_steps += 1
             loss = None
@@ -198,35 +336,53 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
             skip_reason = None
         round_end = time.perf_counter()
         train_seconds += round_end - round_start
-        train_rows.append({
-            "round": round_index,
-            "train_loss": loss,
-            "optimization_performed": int(result is not None),
-            "skip_reason": skip_reason,
-            "selected_client_ids_json": json.dumps(selected_ids),
-            "num_selected_clients": len(selected_ids),
-            "scheduler_group_source": _scheduler_group_source(cfg.scheduler),
-            "scheduler_group_counts_json": json.dumps(group_counts),
-            "num_scheduler_groups_selected": num_groups,
-            "scheduler_group_coverage": group_coverage,
-            "common_labels_json": json.dumps(weak.common_labels),
-            "per_label_counts_json": json.dumps({str(k): int(v) for k, v in weak.per_label_counts.items()}),
-            "num_common_labels": len(weak.common_labels),
-            "participating_client_ids_json": json.dumps(weak.client_ids),
-            "num_participating_clients": weak.n_valid_clients,
-            "local_batch_size_per_client": cfg.batch_size,
-            "num_weak_sets": 0 if result is None else cfg.batch_size,
-            "weak_set_cardinality": weak.n_valid_clients,
-            "round_training_time_seconds": round_end - round_start,
-        })
+        train_rows.append(
+            {
+                "round": round_index,
+                "train_loss": loss,
+                "optimization_performed": int(result is not None),
+                "skip_reason": skip_reason,
+                "selected_client_ids_json": json.dumps(selected_ids),
+                "num_selected_clients": len(selected_ids),
+                "scheduler_group_source": _scheduler_group_source(cfg.scheduler),
+                "scheduler_group_counts_json": json.dumps(group_counts),
+                "num_scheduler_groups_selected": num_groups,
+                "scheduler_group_coverage": group_coverage,
+                "common_labels_json": json.dumps(weak.common_labels),
+                "per_label_counts_json": json.dumps({str(key): int(value) for key, value in weak.per_label_counts.items()}),
+                "num_common_labels": len(weak.common_labels),
+                "participating_client_ids_json": json.dumps(weak.client_ids),
+                "num_participating_clients": weak.n_valid_clients,
+                "local_batch_size_per_client": cfg.batch_size,
+                "num_weak_sets": 0 if result is None else cfg.batch_size,
+                "weak_set_cardinality": weak.n_valid_clients,
+                "round_training_time_seconds": round_end - round_start,
+            }
+        )
         if cfg.eval_every > 0 and round_index % cfg.eval_every == 0:
-            metrics = evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
-            last_metrics = metrics
-            convergence_rows.append({"round": round_index, "successful_steps": successful_steps, "cumulative_training_seconds": train_seconds, "elapsed_wall_seconds": time.perf_counter() - start_wall, **metrics})
+            metrics = _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
+            convergence_rows.append(
+                {
+                    "round": round_index,
+                    "successful_steps": successful_steps,
+                    "cumulative_training_seconds": train_seconds,
+                    "elapsed_wall_seconds": time.perf_counter() - start_wall,
+                    **metrics,
+                }
+            )
     if not convergence_rows or convergence_rows[-1]["round"] != total_rounds:
-        metrics = evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
-        last_metrics = metrics
-        convergence_rows.append({"round": total_rounds, "successful_steps": successful_steps, "cumulative_training_seconds": train_seconds, "elapsed_wall_seconds": time.perf_counter() - start_wall, **metrics})
+        metrics = _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
+        convergence_rows.append(
+            {
+                "round": total_rounds,
+                "successful_steps": successful_steps,
+                "cumulative_training_seconds": train_seconds,
+                "elapsed_wall_seconds": time.perf_counter() - start_wall,
+                **metrics,
+            }
+        )
+
+    final_metrics = _evaluate_final(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
     posthoc_rows, posthoc_summary = _posthoc_rows(train_rows, true_modality)
     write_csv(out / "training_log.csv", train_rows, TRAINING_FIELDS)
     write_csv(out / "posthoc_coverage.csv", posthoc_rows, POSTHOC_FIELDS)
@@ -242,23 +398,34 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         "seed": cfg.seed,
         "round": total_rounds,
         "training_completed": bool(total_rounds == cfg.global_rounds),
-        **last_metrics,
+        **final_metrics,
     }
     write_json(out / "metrics_final.json", final)
+    losses = [row for row in train_rows if row["train_loss"] is not None]
     summary = {
         "total_rounds": total_rounds,
         "successful_training_steps": successful_steps,
         "skipped_training_steps": skipped_steps,
         "final_train_loss": next((row["train_loss"] for row in reversed(train_rows) if row["train_loss"] is not None), None),
-        "mean_train_loss": None if not [r for r in train_rows if r["train_loss"] is not None] else sum(float(r["train_loss"]) for r in train_rows if r["train_loss"] is not None) / max(1, successful_steps),
-        "mean_scheduler_group_coverage": sum(float(r["scheduler_group_coverage"]) for r in train_rows) / max(1, len(train_rows)),
+        "mean_train_loss": None if not losses else sum(float(row["train_loss"]) for row in losses) / max(1, successful_steps),
+        "mean_scheduler_group_coverage": sum(float(row["scheduler_group_coverage"]) for row in train_rows) / max(1, len(train_rows)),
         **posthoc_summary,
-        "mean_num_common_labels": sum(int(r["num_common_labels"]) for r in train_rows) / max(1, len(train_rows)),
-        "mean_weak_set_cardinality": sum(int(r["weak_set_cardinality"]) for r in train_rows) / max(1, len(train_rows)),
+        "mean_num_common_labels": sum(int(row["num_common_labels"]) for row in train_rows) / max(1, len(train_rows)),
+        "mean_weak_set_cardinality": sum(int(row["weak_set_cardinality"]) for row in train_rows) / max(1, len(train_rows)),
         "total_training_seconds": train_seconds,
         "total_wall_seconds": time.perf_counter() - start_wall,
     }
     write_json(out / "run_summary.json", summary)
     if cfg.save_checkpoint:
-        save_checkpoint(out / "checkpoint_final.pt", round_index=total_rounds, clients=artifacts.clients, server=server, server_optimizer=server_optimizer, scheduler=scheduler, config=resolved_config, protocol_version=PROTOCOL_VERSION, encoder_banks=encoder_banks)
+        save_checkpoint(
+            out / "checkpoint_final.pt",
+            round_index=total_rounds,
+            clients=artifacts.clients,
+            server=server,
+            server_optimizer=server_optimizer,
+            scheduler=scheduler,
+            config=resolved_config,
+            protocol_version=PROTOCOL_VERSION,
+            encoder_banks=encoder_banks,
+        )
     return {"output_dir": str(out), "summary": summary, "last_logits_shape": None}
