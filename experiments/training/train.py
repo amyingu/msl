@@ -22,6 +22,7 @@ def parse_args(argv=None):
     parser.add_argument("--scheduler", required=True, choices=SCHEDULERS, help="random, ours, or Oracle-Modality reference.")
     parser.add_argument("--discovery-method", choices=FORMAL_METHODS, help="Required only with scheduler=ours.")
     parser.add_argument("--clients-per-round", type=int, required=True, help="Fixed client budget B per training round.")
+    parser.add_argument("--steps-per-round", type=int, default=1, help="Fresh minibatch SL optimization steps performed after one client scheduling decision.")
     parser.add_argument("--seed", type=int, default=101, help="Training trajectory seed.")
     parser.add_argument("--eval-every", type=int, default=5, help="Convergence evaluation interval; 0 means final-only.")
     parser.add_argument("--device", default="auto", help="Device request: auto, cpu, cuda, cuda:<id>, or mps.")
@@ -41,6 +42,7 @@ def main(argv=None):
         discovery_method=args.discovery_method,
         fusion=FORMAL_FUSION,
         clients_per_round=args.clients_per_round,
+        steps_per_round=args.steps_per_round,
         seed=args.seed,
         eval_every=args.eval_every,
         results_root=args.results_root,
