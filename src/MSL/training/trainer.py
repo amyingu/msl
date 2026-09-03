@@ -266,6 +266,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         seed=cfg.seed,
         eval_every=cfg.eval_every,
         results_root=cfg.results_root,
+        output_root=cfg.output_root,
         requested_device=cfg.requested_device,
         resolved_device=str(device),
         git_commit=cfg.git_commit or git_commit(),
