@@ -6,6 +6,7 @@
 .agents/
 .codex/
 /mytools/paper-related/paper_results/
+/mytools/paper-related/diagnostics/
 
 __pycache__/
 *.pyc
