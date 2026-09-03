@@ -53,7 +53,7 @@ def test_steps_per_round_is_configurable_and_positive():
         )
 
 
-def test_training_cli_budget_defaults_and_overrides():
+def test_training_cli_budget_and_path_defaults_and_overrides():
     cli = _training_cli_module()
     base = [
         "--dataset", "mhealth",
@@ -66,9 +66,49 @@ def test_training_cli_budget_defaults_and_overrides():
     defaults = cli.parse_args(base)
     assert defaults.global_rounds == 200
     assert defaults.steps_per_round == 1
-    overridden = cli.parse_args(base + ["--global-rounds", "50", "--steps-per-round", "5"])
+    assert defaults.results_root == "results"
+    assert defaults.output_root is None
+
+    overridden = cli.parse_args(base + [
+        "--global-rounds", "50",
+        "--steps-per-round", "5",
+        "--results-root", "results",
+        "--output-root", "local/development-step-search/step_5",
+    ])
     assert overridden.global_rounds == 50
     assert overridden.steps_per_round == 5
+    assert overridden.results_root == "results"
+    assert overridden.output_root == "local/development-step-search/step_5"
+
+
+def test_output_root_changes_only_training_output_path():
+    cfg = build_stage3_config(
+        dataset="mhealth",
+        clients_per_modality=10,
+        unit="fold_01",
+        scheduler="ours",
+        discovery_method="isodata",
+        clients_per_round=4,
+        results_root="results",
+        output_root="local/development-step-search/step_5",
+    )
+    assert cfg.stage1_dir == "results/partition/mhealth/clients_per_modality_10/fold_01"
+    assert cfg.pretrained_encoder_dir == "results/discovery/mhealth/clients_per_modality_10/fold_01/fingerprints/client_encoders"
+    assert cfg.assignment_path == "results/discovery/mhealth/clients_per_modality_10/fold_01/methods/isodata/assignments.csv"
+    assert cfg.output_dir.startswith("local/development-step-search/step_5/training/mhealth/")
+
+
+def test_output_root_defaults_to_results_root():
+    cfg = build_stage3_config(
+        dataset="mhealth",
+        clients_per_modality=10,
+        unit="fold_01",
+        scheduler="random",
+        discovery_method=None,
+        clients_per_round=4,
+        results_root="custom-results",
+    )
+    assert cfg.output_dir.startswith("custom-results/training/mhealth/")
 
 
 def test_round_semantics_schedule_once_then_multiple_fresh_bindings():
