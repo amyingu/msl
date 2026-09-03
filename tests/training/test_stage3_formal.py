@@ -1,12 +1,23 @@
 from __future__ import annotations
 
+import importlib.util
 import inspect
+from pathlib import Path
 
 import pytest
 
 from MSL.training.config import DATASET_TRAINING_DEFAULTS, FINAL_EVAL_PANELS, FORMAL_BUDGETS, FORMAL_FUSION, build_stage3_config
 from MSL.training.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from MSL.training.trainer import run_stage3_training
+
+
+def _training_cli_module():
+    path = Path("experiments/training/train.py")
+    spec = importlib.util.spec_from_file_location("stage3_training_cli", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_formal_stage3_protocol_is_frozen():
@@ -40,6 +51,24 @@ def test_steps_per_round_is_configurable_and_positive():
             discovery_method=None,
             steps_per_round=0,
         )
+
+
+def test_training_cli_budget_defaults_and_overrides():
+    cli = _training_cli_module()
+    base = [
+        "--dataset", "mhealth",
+        "--clients-per-modality", "10",
+        "--unit", "fold_01",
+        "--scheduler", "ours",
+        "--discovery-method", "isodata",
+        "--clients-per-round", "4",
+    ]
+    defaults = cli.parse_args(base)
+    assert defaults.global_rounds == 200
+    assert defaults.steps_per_round == 1
+    overridden = cli.parse_args(base + ["--global-rounds", "50", "--steps-per-round", "5"])
+    assert overridden.global_rounds == 50
+    assert overridden.steps_per_round == 5
 
 
 def test_round_semantics_schedule_once_then_multiple_fresh_bindings():
