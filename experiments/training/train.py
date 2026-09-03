@@ -23,6 +23,7 @@ def parse_args(argv=None):
     parser.add_argument("--discovery-method", choices=FORMAL_METHODS, help="Required only with scheduler=ours.")
     parser.add_argument("--clients-per-round", type=int, required=True, help="Fixed client budget B per training round.")
     parser.add_argument("--steps-per-round", type=int, default=1, help="Fresh minibatch SL optimization steps performed after one client scheduling decision.")
+    parser.add_argument("--global-rounds", type=int, default=200, help="Number of client-scheduling rounds. Formal default is 200; development runs may override it explicitly.")
     parser.add_argument("--seed", type=int, default=101, help="Training trajectory seed.")
     parser.add_argument("--eval-every", type=int, default=5, help="Convergence evaluation interval; 0 means final-only.")
     parser.add_argument("--device", default="auto", help="Device request: auto, cpu, cuda, cuda:<id>, or mps.")
@@ -49,7 +50,7 @@ def main(argv=None):
         requested_device=args.device,
         resolved_device=str(resolved),
         git_commit=git_commit(),
-        global_rounds=200,
+        global_rounds=args.global_rounds,
         save_checkpoint=args.save_checkpoint,
     )
     result = run_stage3_training(cfg)
