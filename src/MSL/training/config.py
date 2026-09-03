@@ -58,6 +58,7 @@ class Stage3Config:
     class_weighting: str = "none"
     dropout: float = 0.2
     results_root: str = "results"
+    output_root: str = "results"
     requested_device: str = "auto"
     resolved_device: str = "cpu"
     stage1_dir: str = ""
@@ -152,6 +153,7 @@ def build_stage3_config(
         class_weighting=str(defaults["class_weighting"]),
         dropout=float(defaults["dropout"]),
         results_root=str(results_root),
+        output_root=str(resolved_output_root),
         requested_device=str(requested_device),
         resolved_device=str(resolved_device),
         stage1_dir=str(stage1_dir),
