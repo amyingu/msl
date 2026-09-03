@@ -94,13 +94,28 @@ iemocap : B in {3,4,6}, main B=3
 
 每个 B 比较 Random、全部 formal discovery methods 的 Ours、Oracle-Modality。
 
-## 7. Outputs
+## 7. Outputs and roots
 
-正式 run directory：
+正式流水线默认共享同一个 root：
+
+```text
+results/partition
+results/discovery
+results/training
+```
+
+Stage3 CLI 将输入 artifact root 与训练输出 root 分开：
+
+- `--results-root`：Stage1 partition 与 Stage2 discovery artifact 根目录，默认 `results`。
+- `--output-root`：仅控制 Stage3 training 输出根目录；若省略则继承 `--results-root`。
+
+因此不传 `--output-root` 时完全保持原有正式路径：
 
 ```text
 results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/group_attention/seed_101/
 ```
+
+Development 可直接复用正式 Stage1/2 artifacts，同时将训练结果写入 `local/`，无需复制或软链接正式 artifacts。
 
 核心输出：
 
@@ -148,7 +163,8 @@ python experiments/training/train.py \
   --steps-per-round 5 \
   --global-rounds 50 \
   --device cuda \
-  --results-root local/development-step-search/step_5
+  --results-root results \
+  --output-root local/development-step-search/step_5
 ```
 
 完整 Stage3 sweep：
