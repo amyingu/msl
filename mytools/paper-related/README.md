@@ -9,6 +9,8 @@
 ```text
 fusion              = group_attention
 training rounds     = 200
+steps per round     = 1
+optimizer updates   = 200
 seed                 = 101
 eval every           = 5 rounds
 convergence panels   = 5
@@ -123,6 +125,12 @@ python mytools/paper-related/summary.py \
 ```
 
 汇总 `metrics_final.json` 与 `posthoc_coverage.csv`，Macro-F1 为主指标。
+
+如需汇总全部正式 discovery variants，可显式传入：
+
+```text
+random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle
+```
 
 批量：
 
