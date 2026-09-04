@@ -25,22 +25,24 @@ unknown modality identities
 - binder：每个 optimization step 重新调用 `balanced_all_common_labels_rotating_remainder` sampler。
 - loss：所有数据集统一 `unweighted cross entropy`。
 - optimizer：AdamW；dataset-specific learning rate/dropout 保持 frozen defaults。
-- formal rounds 默认值：200。
+- formal rounds：200。
+- formal `steps_per_round`：1。
 - seed：101。
 - convergence evaluation：每 5 rounds，固定 5 client panels。
 - final evaluation：固定 20 client panels。
 - primary metric：Macro-F1；Accuracy / weighted-F1 为辅助指标。
 
-因此训练预算满足：
+正式训练预算因此固定为：
 
 ```text
-number of scheduler decisions = global_rounds
-planned optimizer updates = global_rounds * steps_per_round
+number of scheduler decisions = 200
+planned optimizer updates = 200 * 1 = 200
+1 round = 1 scheduler decision = 1 optimizer update
 ```
 
-CLI 保留 `--global-rounds` 与 `--steps-per-round` 覆盖能力：development / tuning runs 可显式覆盖默认值；正式实验脚本在参数冻结后应省略这些 override 或显式传入同一冻结值。正式 `results/` 不用于选择这些训练预算参数。
+CLI 保留 `--global-rounds` 与 `--steps-per-round` 覆盖能力，仅供 development / tuning runs 使用。正式 Stage3 全量实验使用冻结值 `global_rounds=200`、`steps_per_round=1`；正式 `results/` 不用于选择训练预算参数。
 
-当前代码默认 `steps_per_round=1` 仅用于向后兼容与 development baseline。正式 Stage3 全量运行前，`S` 只允许在 development artifact 上从预先声明的候选值中确定并一次性冻结；正式 `results/` 不用于选择 `S`。
+`steps_per_round=1` 的冻结依据来自 development-only controlled-budget experiments：在相同 optimizer-update budget 下，更频繁重新调度 client panel 的配置优于较大的 `steps_per_round`。该选择在正式实验开始前完成，之后不再根据 formal results 修改。
 
 正式训练路径默认关闭每个 step 的 client-parameter CPU clone/compare。该检查仅属于 test/debug instrumentation，不改变 forward/backward/optimizer 数学过程。
 
@@ -175,7 +177,7 @@ python experiments/training/train.py \
 bash mytools/runs/3training.sh
 ```
 
-`3training.sh` 默认 `RESULTS_ROOT=results` 且 `OUTPUT_ROOT=$RESULTS_ROOT`；可通过环境变量覆盖输入/输出根目录，而不修改 formal CLI 默认值。
+`3training.sh` 默认 `RESULTS_ROOT=results` 且 `OUTPUT_ROOT=$RESULTS_ROOT`；正式默认训练预算为 `global_rounds=200`、`steps_per_round=1`。可通过环境变量覆盖输入/输出根目录，而不修改 formal CLI 默认值。
 
 按数据集 nohup 脚本现在仅运行 Stage3，要求 Stage1/2 artifacts 已经存在；不会重新执行 partition 或 discovery：
 
