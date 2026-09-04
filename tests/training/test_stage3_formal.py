@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from MSL.training.config import DATASET_TRAINING_DEFAULTS, FINAL_EVAL_PANELS, FORMAL_BUDGETS, FORMAL_FUSION, build_stage3_config
+from MSL.training.config import (
+    CONVERGENCE_EVAL_PANELS,
+    DATASET_TRAINING_DEFAULTS,
+    FINAL_EVAL_PANELS,
+    FORMAL_BUDGETS,
+    FORMAL_FUSION,
+    build_stage3_config,
+)
 from MSL.training.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from MSL.training.trainer import run_stage3_training
 
@@ -22,7 +29,8 @@ def _training_cli_module():
 
 def test_formal_stage3_protocol_is_frozen():
     assert FORMAL_FUSION == "group_attention"
-    assert FINAL_EVAL_PANELS == 20
+    assert CONVERGENCE_EVAL_PANELS == 1
+    assert FINAL_EVAL_PANELS == 5
     assert FORMAL_BUDGETS == {
         "uci_har": (2, 3, 4),
         "mhealth": (4, 5, 8),
