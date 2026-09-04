@@ -19,8 +19,8 @@ BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_optimization_step
 LABEL_ALLOCATION = "balanced_all_common_labels_rotating_remainder"
 LATENT_DIMENSION = 128
 PROJECTION_DIMENSION = 128
-CONVERGENCE_EVAL_PANELS = 5
-FINAL_EVAL_PANELS = 20
+CONVERGENCE_EVAL_PANELS = 1
+FINAL_EVAL_PANELS = 5
 FORMAL_BUDGETS = {
     "uci_har": (2, 3, 4),
     "mhealth": (4, 5, 8),
