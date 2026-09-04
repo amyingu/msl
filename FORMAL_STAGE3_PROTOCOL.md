@@ -28,8 +28,9 @@ unknown modality identities
 - formal rounds：200。
 - formal `steps_per_round`：1。
 - seed：101。
-- convergence evaluation：每 5 rounds，固定 5 client panels。
-- final evaluation：固定 20 client panels。
+- convergence evaluation：每 5 rounds，固定 1 client panel。
+- final evaluation：固定 5 client panels；每个 fold/repeat 内以 5-panel mean 作为该独立训练运行的最终指标。
+- 论文最终 mean±std 只在独立 folds/repeats 的 run-level 指标之间统计；panel-level std 仅作诊断，不视为独立重复实验。
 - primary metric：Macro-F1；Accuracy / weighted-F1 为辅助指标。
 
 正式训练预算因此固定为：
@@ -85,6 +86,8 @@ same partition membership + same seed => same scheduling trajectory
 
 Ours 与 Oracle 若 partition membership 完全一致，则 canonical scheduler、prototype group IDs 与 panel seed 对齐；差异不再来自无语义的 cluster label numbering。
 
+为减少重复推理，formal evaluator 在**同一个 checkpoint 内**执行 exact-equivalent token reuse：先生成该 checkpoint 的全部固定 panels，对这些 panels 中出现的 unique clients，每个 paired-test minibatch 仅计算一次 client encoder + server projection，然后在内存中复用 projected token，并将多个 panels 合并为一次 batched fusion/server forward。缓存不跨 checkpoint，因为训练后模型参数可能变化。该优化不改变 panel composition、输入样本、client encoder、prototype、logits 定义或最终指标。
+
 ## 6. Formal budgets
 
 ```text
@@ -134,7 +137,7 @@ run_summary.json
 
 `training_log.csv` 每个 round 一行，同时记录 `steps_per_round`、该轮 successful/skipped optimizer steps 与 round-mean training loss。`metrics_final.json` 和 `run_summary.json` 记录实际 optimizer update 数量。
 
-`metrics_final.json` 的 group-attention 正式结果同时记录 panel mean/std、true-modality coverage statistics。
+`metrics_final.json` 的 group-attention 正式结果同时记录 panel mean/std、true-modality coverage statistics；其中 panel mean 是 fold/repeat 的 run-level final metric，panel std 仅用于描述该模型对 panel composition 的敏感性。论文正式统计在 folds/repeats 之间计算。
 
 ## 8. Entry points
 
