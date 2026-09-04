@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Stage3 formal No-D2D training.
-# Formal defaults are provided by experiments/training/train.py; this script
-# fixes seed/evaluation/fusion protocol and sweeps the frozen B sets.
+# Frozen formal budget: global_rounds=200, steps_per_round=1, eval_every=5, seed=101.
+# experiments/training/train.py provides the frozen round/step defaults; this script
+# fixes the remaining protocol settings and sweeps all formal B values and methods.
 # B sensitivity sets: uci_har={2,3,4}, mhealth={4,5,8}, pamap2/iemocap={3,4,6}.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
