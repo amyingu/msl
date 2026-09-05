@@ -1,105 +1,67 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DATASET=""
-CLIENTS_PER_MODALITY=10
-B=""
-METRIC="macro_f1"
-STD_BAND=0
-OVERWRITE=0
-RESULTS_ROOT="results"
-METHODS=()
-TARGET_RATIOS=(0.60 0.75 0.90)
+# Generate all paper-ready packages from frozen Stage3 formal-v2 results.
+# This script only reads existing Stage2/Stage3 artifacts; it does not retrain.
+# Formal fusion: group_attention (hierarchical group-only, no global client attention).
 
-usage() {
-  cat <<'EOF'
-Usage:
-  bash mytools/paper-related/generate_package.sh \
-    --dataset <uci_har|mhealth|pamap2|iemocap> \
-    --clients-per-round <B> \
-    [--clients-per-modality 10] \
-    [--methods random ours_isodata ... oracle] \
-    [--metric macro_f1] \
-    [--target-ratios 0.60 0.75 0.90] \
-    [--std-band] \
-    [--results-root results] \
-    [--overwrite]
+RESULTS_ROOT="${RESULTS_ROOT:-results}"
+CLIENTS_PER_MODALITY="${CLIENTS_PER_MODALITY:-10}"
+METRIC="${METRIC:-macro_f1}"
+STD_BAND="${STD_BAND:-0}"
+OVERWRITE="${OVERWRITE:-0}"
+TARGET_RATIOS="${TARGET_RATIOS:-0.60 0.75 0.90}"
+METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle}"
 
-If --methods is omitted, all nine formal Stage3 methods are used.
-EOF
+run_one() {
+  local dataset="$1" b="$2"
+  local common=(
+    --results-root "$RESULTS_ROOT"
+    --dataset "$dataset"
+    --clients-per-modality "$CLIENTS_PER_MODALITY"
+    --clients-per-round "$b"
+    --fusion group_attention
+    --methods $METHODS
+  )
+
+  if [[ "$OVERWRITE" == "1" ]]; then
+    common+=(--overwrite)
+  fi
+
+  python mytools/paper-related/generate_tables.py \
+    "${common[@]}" \
+    --target-metric "$METRIC" \
+    --target-ratios $TARGET_RATIOS
+
+  local figure_args=(
+    "${common[@]}"
+    --metric "$METRIC"
+  )
+  if [[ "$STD_BAND" == "1" ]]; then
+    figure_args+=(--std-band)
+  fi
+
+  python mytools/paper-related/generate_figures.py "${figure_args[@]}"
+  echo "PAPER_PACKAGE = READY dataset=$dataset B=$b"
 }
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --dataset)
-      DATASET="$2"; shift 2 ;;
-    --clients-per-modality)
-      CLIENTS_PER_MODALITY="$2"; shift 2 ;;
-    --clients-per-round)
-      B="$2"; shift 2 ;;
-    --metric)
-      METRIC="$2"; shift 2 ;;
-    --results-root)
-      RESULTS_ROOT="$2"; shift 2 ;;
-    --std-band)
-      STD_BAND=1; shift ;;
-    --overwrite)
-      OVERWRITE=1; shift ;;
-    --methods)
-      shift
-      METHODS=()
-      while [[ $# -gt 0 && "$1" != --* ]]; do METHODS+=("$1"); shift; done ;;
-    --target-ratios)
-      shift
-      TARGET_RATIOS=()
-      while [[ $# -gt 0 && "$1" != --* ]]; do TARGET_RATIOS+=("$1"); shift; done ;;
-    -h|--help)
-      usage; exit 0 ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      usage >&2
-      exit 2 ;;
-  esac
+# Keep the same explicit shell-loop style as mytools/runs/3training.sh.
+for b in 2 3 4; do
+  run_one uci_har "$b"
 done
 
-if [[ -z "$DATASET" || -z "$B" ]]; then
-  usage >&2
-  exit 2
-fi
+for b in 4 5 8; do
+  run_one mhealth "$b"
+done
 
-COMMON=(
-  --results-root "$RESULTS_ROOT"
-  --dataset "$DATASET"
-  --clients-per-modality "$CLIENTS_PER_MODALITY"
-  --clients-per-round "$B"
-)
+for b in 3 4 6; do
+  run_one pamap2 "$b"
+done
 
-if (( OVERWRITE )); then
-  COMMON+=(--overwrite)
-fi
+for b in 3 4 6; do
+  run_one iemocap "$b"
+done
 
-METHOD_ARGS=()
-if (( ${#METHODS[@]} > 0 )); then
-  METHOD_ARGS=(--methods "${METHODS[@]}")
-fi
-
-python mytools/paper-related/generate_tables.py \
-  "${COMMON[@]}" \
-  "${METHOD_ARGS[@]}" \
-  --target-metric "$METRIC" \
-  --target-ratios "${TARGET_RATIOS[@]}"
-
-FIGURE_ARGS=(
-  "${COMMON[@]}"
-  "${METHOD_ARGS[@]}"
-  --metric "$METRIC"
-)
-if (( STD_BAND )); then
-  FIGURE_ARGS+=(--std-band)
-fi
-
-python mytools/paper-related/generate_figures.py "${FIGURE_ARGS[@]}"
-
-echo "PAPER_PACKAGE = READY"
-echo "dataset=$DATASET B=$B"
-echo "root=mytools/paper-related/paper_results/$DATASET/clients-per-modality-$CLIENTS_PER_MODALITY/B$B"
+echo "ALL_PAPER_PACKAGES = READY"
+echo "results_root=$RESULTS_ROOT"
+echo "paper_root=mytools/paper-related/paper_results"
