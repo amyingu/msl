@@ -13,8 +13,8 @@ steps per round     = 1
 optimizer updates   = 200
 seed                 = 101
 eval every           = 5 rounds
-convergence panels   = 5
-final panels         = 20
+convergence panels   = 1
+final panels         = 5
 primary metric       = macro_f1
 Stage3 loss          = unweighted CE
 ```
@@ -44,6 +44,8 @@ oracle
 
 其中聚类方法自动映射到 `ours_<method>` artifact。论文显示名使用 `RandomSL`、`Ours-ISODATA`、`Oracle-Modality` 等。
 
+论文表格中的跨 fold/repeat 汇总统一显示为 `mean±std`（真正的 `±` 字符）。`metrics_final.json` 内部的 `*_std` 是 5 个 final panels 之间的诊断性波动；paper-related 脚本重新从各独立 fold/repeat 的 run-level mean 计算论文层面的 mean±std。
+
 ## 2. Artifact path
 
 ```text
@@ -69,7 +71,7 @@ python mytools/paper-related/convergence.py \
   --overwrite
 ```
 
-`--fusion` 可省略，正式值固定为 `group_attention`。
+`--fusion` 可省略，正式值固定为 `group_attention`。批量脚本默认只画主比较 `RandomSL / Ours-ISODATA / Oracle-Modality`，避免 9 条曲线过度拥挤。
 
 批量：
 
@@ -79,7 +81,7 @@ bash mytools/paper-related/convergence.sh
 
 ## 4. discovery.py
 
-Discovery 与 B/fusion 无关：
+Discovery 与 B/fusion 无关，自动汇总全部 7 个 discovery methods：
 
 ```bash
 python mytools/paper-related/discovery.py \
@@ -107,6 +109,8 @@ python mytools/paper-related/target.py \
   --overwrite
 ```
 
+批量脚本默认只输出主比较 `RandomSL / Ours-ISODATA / Oracle-Modality`。
+
 批量：
 
 ```bash
@@ -120,17 +124,11 @@ python mytools/paper-related/summary.py \
   --dataset mhealth \
   --clients-per-modality 10 \
   --clients-per-round 4 \
-  --methods random ours_isodata oracle \
+  --methods random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle \
   --overwrite
 ```
 
-汇总 `metrics_final.json` 与 `posthoc_coverage.csv`，Macro-F1 为主指标。
-
-如需汇总全部正式 discovery variants，可显式传入：
-
-```text
-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle
-```
+汇总 `metrics_final.json` 与 `posthoc_coverage.csv`。Macro-F1 为主指标。批量 `summary.sh` 默认汇总全部正式方法，而不是只汇总三个主比较方法。
 
 批量：
 
