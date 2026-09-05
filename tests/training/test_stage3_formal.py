@@ -12,8 +12,11 @@ from MSL.training.config import (
     FINAL_EVAL_PANELS,
     FORMAL_BUDGETS,
     FORMAL_FUSION,
+    GLOBAL_CLIENT_ATTENTION_FUSION,
+    PROTOCOL_VERSION,
     build_stage3_config,
 )
+from MSL.training.fusion import GroupAwareAttentionFusion, create_fusion
 from MSL.training.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from MSL.training.trainer import run_stage3_training
 
@@ -28,7 +31,9 @@ def _training_cli_module():
 
 
 def test_formal_stage3_protocol_is_frozen():
+    assert PROTOCOL_VERSION == "stage3_no_d2d_formal_v2"
     assert FORMAL_FUSION == "group_attention"
+    assert GLOBAL_CLIENT_ATTENTION_FUSION == "group_attention_global"
     assert CONVERGENCE_EVAL_PANELS == 1
     assert FINAL_EVAL_PANELS == 5
     assert FORMAL_BUDGETS == {
@@ -38,6 +43,26 @@ def test_formal_stage3_protocol_is_frozen():
         "iemocap": (3, 4, 6),
     }
     assert all(values["class_weighting"] == "none" for values in DATASET_TRAINING_DEFAULTS.values())
+
+
+def test_formal_group_attention_has_no_global_client_branch_by_default():
+    fusion = create_fusion("group_attention", fingerprint_dim=15)
+    assert isinstance(fusion, GroupAwareAttentionFusion)
+    assert fusion.global_client_attention is False
+    assert fusion.global_score is None
+    assert fusion.combine is None
+    assert fusion.within_group_score is not None
+    assert fusion.across_group_score is not None
+
+
+def test_global_client_attention_variant_restores_previous_branch():
+    fusion = create_fusion("group_attention_global", fingerprint_dim=15)
+    assert isinstance(fusion, GroupAwareAttentionFusion)
+    assert fusion.global_client_attention is True
+    assert fusion.global_score is not None
+    assert fusion.combine is not None
+    assert fusion.within_group_score is not None
+    assert fusion.across_group_score is not None
 
 
 def test_steps_per_round_is_configurable_and_positive():
@@ -61,7 +86,7 @@ def test_steps_per_round_is_configurable_and_positive():
         )
 
 
-def test_training_cli_budget_and_path_defaults_and_overrides():
+def test_training_cli_budget_path_and_global_attention_defaults():
     cli = _training_cli_module()
     base = [
         "--dataset", "mhealth",
@@ -76,6 +101,10 @@ def test_training_cli_budget_and_path_defaults_and_overrides():
     assert defaults.steps_per_round == 1
     assert defaults.results_root == "results"
     assert defaults.output_root is None
+    assert defaults.global_client_attention is False
+
+    enabled = cli.parse_args(base + ["--global-client-attention"])
+    assert enabled.global_client_attention is True
 
     overridden = cli.parse_args(base + [
         "--global-rounds", "50",
@@ -87,6 +116,26 @@ def test_training_cli_budget_and_path_defaults_and_overrides():
     assert overridden.steps_per_round == 5
     assert overridden.results_root == "results"
     assert overridden.output_root == "local/development-step-search/step_5"
+
+
+def test_fusion_variant_changes_only_stage3_output_namespace():
+    base = dict(
+        dataset="mhealth",
+        clients_per_modality=10,
+        unit="fold_01",
+        scheduler="ours",
+        discovery_method="isodata",
+        clients_per_round=4,
+        results_root="results",
+    )
+    formal = build_stage3_config(**base, fusion="group_attention")
+    historical = build_stage3_config(**base, fusion="group_attention_global")
+
+    assert formal.stage1_dir == historical.stage1_dir
+    assert formal.pretrained_encoder_dir == historical.pretrained_encoder_dir
+    assert formal.assignment_path == historical.assignment_path
+    assert "/group_attention/seed_101" in formal.output_dir
+    assert "/group_attention_global/seed_101" in historical.output_dir
 
 
 def test_output_root_changes_only_training_output_path():
@@ -131,6 +180,20 @@ def test_round_semantics_schedule_once_then_multiple_fresh_bindings():
     assert source.count("selected_ids = scheduler.sample_round()") == 1
 
 
+def test_training_run_scripts_use_formal_v2_default_without_global_flag():
+    scripts = [
+        Path("mytools/runs/3training.sh"),
+        Path("mytools/runs/nohup-datasets/uci_har.sh"),
+        Path("mytools/runs/nohup-datasets/mhealth.sh"),
+        Path("mytools/runs/nohup-datasets/pamap2.sh"),
+        Path("mytools/runs/nohup-datasets/iemocap.sh"),
+    ]
+    for script in scripts:
+        text = script.read_text(encoding="utf-8")
+        assert "experiments/training/train.py" in text
+        assert "--global-client-attention" not in text
+
+
 def test_dataset_nohup_scripts_are_stage3_only_and_root_configurable():
     scripts = [
         Path("mytools/runs/nohup-datasets/uci_har.sh"),
@@ -147,6 +210,18 @@ def test_dataset_nohup_scripts_are_stage3_only_and_root_configurable():
         assert 'OUTPUT_ROOT="${OUTPUT_ROOT:-$RESULTS_ROOT}"' in text
         assert '--results-root "$RESULTS_ROOT"' in text
         assert '--output-root "$OUTPUT_ROOT"' in text
+
+
+def test_paper_package_script_matches_runs_style_and_formal_budgets():
+    text = Path("mytools/paper-related/generate_package.sh").read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+    assert 'RESULTS_ROOT="${RESULTS_ROOT:-results}"' in text
+    assert "run_one()" in text
+    assert "--fusion group_attention" in text
+    assert "for b in 2 3 4; do" in text
+    assert "for b in 4 5 8; do" in text
+    assert text.count("for b in 3 4 6; do") == 2
+    assert "group_attention_global" not in text
 
 
 def test_group_canonicalization_ignores_numeric_cluster_labels():
