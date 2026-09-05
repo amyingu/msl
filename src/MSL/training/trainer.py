@@ -41,6 +41,13 @@ from MSL.training.scheduling import build_scheduler, canonicalize_groups
 from MSL.training.split_learning import split_learning_step
 
 
+_GROUPAWARE_FUSIONS = {"group_attention", "group_attention_global"}
+
+
+def _is_groupaware_fusion(fusion: str) -> bool:
+    return str(fusion) in _GROUPAWARE_FUSIONS
+
+
 def git_commit() -> str | None:
     try:
         return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
@@ -162,7 +169,7 @@ def _evaluate_groupaware(cfg, *, server, artifacts, true_modality, test_payload,
 
 
 def _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches):
-    if cfg.fusion == "group_attention":
+    if _is_groupaware_fusion(cfg.fusion):
         return _evaluate_groupaware(
             cfg,
             server=server,
@@ -177,7 +184,7 @@ def _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, tr
 
 
 def _evaluate_final(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches):
-    if cfg.fusion == "group_attention":
+    if _is_groupaware_fusion(cfg.fusion):
         return _evaluate_groupaware(
             cfg,
             server=server,
@@ -202,7 +209,7 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "matched_initialization": True,
         "stage2_pretrained_encoder_dir": cfg.pretrained_encoder_dir,
         "pretrained_encoder_provenance": cfg.pretrained_encoder_dir,
-        "stable_seed_policy": "server=sha256(training_seed, role, dataset, unit, fusion)",
+        "stable_seed_policy": "server=sha256(training_seed, role, dataset, unit, group_attention) for both group-attention variants",
         "partition_source": cfg.stage1_dir,
         "true_modality_source": str(Path(cfg.stage1_dir) / "true-modality.csv"),
         "assignment_source": cfg.assignment_path if cfg.scheduler == "ours" else None,
@@ -214,11 +221,12 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "formal_stage3_loss": "unweighted_cross_entropy",
         "fusion_group_semantics": "random=singleton,ours=pred_cluster,oracle=true_modality",
         "fusion_prototype_semantics": "random=zeros,ours=predicted-group standardized-fingerprint centroid,oracle=true-group standardized-fingerprint centroid",
+        "fusion_architecture": "hierarchical_group_only" if cfg.fusion == "group_attention" else ("hierarchical_group_plus_global_client" if cfg.fusion == "group_attention_global" else cfg.fusion),
         "group_label_policy": "canonicalized_by_membership; arbitrary numeric group labels do not affect scheduling or prototype group ids",
-        "test_semantics": "naturally_paired_multimodal_samples_with_one_token_per_selected_client",
+        "test_semantics": "naturally_paired_multimodal_samples_with_one_token_per_selected_client; evaluation uses the same fusion module as training",
         "fingerprint_dim": int(fingerprint_dim),
-        "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS if cfg.fusion == "group_attention" else None,
-        "groupaware_final_panels": FINAL_EVAL_PANELS if cfg.fusion == "group_attention" else None,
+        "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS if _is_groupaware_fusion(cfg.fusion) else None,
+        "groupaware_final_panels": FINAL_EVAL_PANELS if _is_groupaware_fusion(cfg.fusion) else None,
     }
 
 
@@ -293,7 +301,8 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     truth_for_scheduler = read_true_modality(true_modality_path) if cfg.scheduler == "oracle" else None
     scheduler = build_scheduler(cfg.scheduler, artifacts.clients, cfg.clients_per_round, cfg.seed, truth_for_scheduler)
     binder = CommonLabelBinder(cfg.batch_size, cfg.seed)
-    seed_all(stable_seed(cfg.seed, "server", cfg.dataset, cfg.unit, cfg.fusion))
+    server_seed_fusion_key = "group_attention" if _is_groupaware_fusion(cfg.fusion) else cfg.fusion
+    seed_all(stable_seed(cfg.seed, "server", cfg.dataset, cfg.unit, server_seed_fusion_key))
     server = Stage3Server(cfg.fusion, artifacts.num_classes, cfg.dropout, fingerprint_dim=artifacts.fingerprint_dim).to(device)
     server_optimizer = torch.optim.AdamW(server.parameters(), lr=cfg.server_lr, weight_decay=cfg.weight_decay)
     class_weights = class_weights_from_training_labels(artifacts.clients, artifacts.num_classes, cfg.class_weighting, device)
