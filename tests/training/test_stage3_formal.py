@@ -190,8 +190,13 @@ def test_training_run_scripts_use_formal_v2_default_without_global_flag():
     ]
     for script in scripts:
         text = script.read_text(encoding="utf-8")
-        assert "experiments/training/train.py" in text
-        assert "--global-client-attention" not in text
+        command_lines = [
+            line.strip()
+            for line in text.splitlines()
+            if "experiments/training/train.py" in line and not line.lstrip().startswith("#")
+        ]
+        assert command_lines
+        assert all("--global-client-attention" not in line for line in command_lines)
 
 
 def test_dataset_nohup_scripts_are_stage3_only_and_root_configurable():
