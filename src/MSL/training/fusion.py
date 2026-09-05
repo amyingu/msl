@@ -63,18 +63,34 @@ class SetTransformerFusion(nn.Module):
 
 
 class GroupAwareAttentionFusion(nn.Module):
-    """Group-aware attention conditioned on fixed Stage2 fingerprint prototypes."""
+    """Hierarchical group-aware attention conditioned on fixed Stage2 fingerprint prototypes.
 
-    def __init__(self, fingerprint_dim: int):
+    The formal/default path first aggregates selected clients within each discovered
+    group and then attends across group representations.  The optional global
+    client-attention branch reproduces the previous Stage3 fusion structure.
+    """
+
+    def __init__(self, fingerprint_dim: int, global_client_attention: bool = False):
         super().__init__()
         if int(fingerprint_dim) <= 0:
             raise ValueError("fingerprint_dim must be positive for group_attention")
         self.fingerprint_dim = int(fingerprint_dim)
+        self.global_client_attention = bool(global_client_attention)
         self.prototype_encoder = nn.Linear(self.fingerprint_dim, 128, bias=False)
-        self.global_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
+
+        # Keep the historical module creation order when the optional global
+        # branch is enabled so group_attention_global can reproduce the prior
+        # fusion architecture under the same initialization seed.
+        if self.global_client_attention:
+            self.global_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
+        else:
+            self.global_score = None
         self.within_group_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
         self.across_group_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
-        self.combine = nn.Sequential(nn.Linear(256, 128), nn.GELU(), nn.Linear(128, 128))
+        if self.global_client_attention:
+            self.combine = nn.Sequential(nn.Linear(256, 128), nn.GELU(), nn.Linear(128, 128))
+        else:
+            self.combine = None
 
     def forward(self, x, mask, group_ids=None, group_prototypes=None):
         if group_ids is None or group_prototypes is None:
@@ -89,9 +105,6 @@ class GroupAwareAttentionFusion(nn.Module):
             raise ValueError("group_prototypes must have shape [batch, tokens, fingerprint_dim]")
 
         conditioned = x + torch.tanh(self.prototype_encoder(group_prototypes.to(x.dtype)))
-        global_scores = _masked_fill_scores(self.global_score(conditioned).squeeze(-1), mask)
-        global_weights = torch.softmax(global_scores, dim=1).unsqueeze(-1)
-        global_repr = (conditioned * global_weights).sum(dim=1)
 
         per_batch_groups = []
         max_groups = 0
@@ -120,6 +133,13 @@ class GroupAwareAttentionFusion(nn.Module):
         group_scores = _masked_fill_scores(self.across_group_score(group_set).squeeze(-1), group_mask)
         group_weights = torch.softmax(group_scores, dim=1).unsqueeze(-1)
         group_repr = (group_set * group_weights).sum(dim=1)
+
+        if not self.global_client_attention:
+            return group_repr
+
+        global_scores = _masked_fill_scores(self.global_score(conditioned).squeeze(-1), mask)
+        global_weights = torch.softmax(global_scores, dim=1).unsqueeze(-1)
+        global_repr = (conditioned * global_weights).sum(dim=1)
         return self.combine(torch.cat([global_repr, group_repr], dim=-1))
 
 
@@ -128,5 +148,6 @@ def create_fusion(name: str, fingerprint_dim: int | None = None) -> nn.Module:
     if name == "attention": return AttentionFusion()
     if name == "deepsets": return DeepSetsFusion()
     if name == "set_transformer": return SetTransformerFusion()
-    if name == "group_attention": return GroupAwareAttentionFusion(int(fingerprint_dim or 0))
+    if name == "group_attention": return GroupAwareAttentionFusion(int(fingerprint_dim or 0), global_client_attention=False)
+    if name == "group_attention_global": return GroupAwareAttentionFusion(int(fingerprint_dim or 0), global_client_attention=True)
     raise ValueError(f"unsupported fusion={name!r}")
