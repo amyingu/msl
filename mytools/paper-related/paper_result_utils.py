@@ -108,9 +108,10 @@ def fmt_number(value: float | None, digits: int = 4) -> str:
 
 
 def fmt_avg_std(values: list[float], digits: int = 4) -> str:
+    """Format paper-facing mean and population std with the true ± symbol."""
     if not values:
         return "NA"
-    return f"{mean(values):.{digits}f}+-{pstdev(values):.{digits}f}"
+    return f"{mean(values):.{digits}f}±{pstdev(values):.{digits}f}"
 
 
 def display_method(method: str) -> str:
