@@ -1,94 +1,182 @@
 # Stage3 Formal No-D2D Protocol
 
-本文件冻结 `V3ex/formal-nod2d` 的 Stage3 正式实验协议。后续正式结果以本协议与代码中的 `stage3_no_d2d_formal_v1` 为准。
+本文件冻结 `V3ex/formal-nod2d` 当前 Stage3 正式实验协议。正式结果以本协议与代码中的 `stage3_no_d2d_formal_v2` 为准。
 
-## 1. 研究链条
+## 1. Research chain
 
 ```text
-unknown modality identities
--> Stage2 fingerprint
--> modality discovery
--> modality-aware client collaboration
--> prototype-conditioned multimodal fusion
+unknown physical modality identities
+-> Stage2 supervised client pretraining
+-> task-conditioned fingerprint
+-> unknown-modality discovery
+-> predicted client groups
+-> group-aware client scheduling
+-> hierarchical group-aware multimodal fusion
 -> common downstream classification
 ```
 
-客户端物理上保持 unimodal；服务器在 Ours 条件下不使用真实 modality identity。`true-modality.csv` 仅用于 Oracle-Modality、paired-test simulator routing 与 posthoc coverage。
+客户端物理上保持 unimodal。Ours 在 discovery / Stage3 collaboration 中不读取真实 modality identity；`true-modality.csv` 仅用于 Oracle、paired-test simulator routing 和 post-hoc analysis。
+
+Stage1 与 Stage2 artifacts 独立于本次 Stage3 fusion 定义，因此已有 `results/partition/` 与 `results/discovery/` 可以直接复用。
 
 ## 2. Stage3 training
 
-- 初始化：Stage2 pretrained client encoders。
-- latent/projection dimension：128。
+- client initialization：加载 Stage2 pretrained client encoder checkpoint，并在 Stage3 Split Learning 中继续 fine-tune。
+- latent dimension：128。
+- server projection dimension：128。
 - 每轮固定选择 `B` 个 distinct clients。
-- 一个 round 只执行一次 scheduler decision；该 round 内 selected clients 保持不变。
-- `steps_per_round=S` 表示对同一 selected-client panel 连续执行 `S` 个 fresh common-label minibatch Split Learning optimization steps；不是对同一个 minibatch 重复训练。
-- binder：每个 optimization step 重新调用 `balanced_all_common_labels_rotating_remainder` sampler。
-- loss：所有数据集统一 `unweighted cross entropy`。
-- optimizer：AdamW；dataset-specific learning rate/dropout 保持 frozen defaults。
+- 一个 round 只执行一次 scheduler decision；formal `steps_per_round=1`。
+- common-label weak binding：所有 selected clients 使用共同 label intersection，batch 在共同标签上平衡分配。
+- Stage3 loss：所有数据集统一 unweighted cross entropy。
+- optimizer：AdamW。
+- weight decay：`1e-4`。
+- max grad norm：5.0。
 - formal rounds：200。
-- formal `steps_per_round`：1。
-- seed：101。
-- convergence evaluation：每 5 rounds，固定 1 client panel。
-- final evaluation：固定 5 client panels；每个 fold/repeat 内以 5-panel mean 作为该独立训练运行的最终指标。
-- 论文最终 mean±std 只在独立 folds/repeats 的 run-level 指标之间统计；panel-level std 仅作诊断，不视为独立重复实验。
-- primary metric：Macro-F1；Accuracy / weighted-F1 为辅助指标。
+- training seed：101。
+- convergence evaluation：每 5 rounds，1 个固定 client panel。
+- final evaluation：5 个固定 client panels；每个 fold/repeat 的 5-panel mean 是 run-level final metric。
+- 论文 mean±std 在独立 folds/repeats 之间统计；panel std 只表示 client-composition sensitivity。
 
-正式训练预算因此固定为：
+固定训练预算的目的不是要求各方法收敛，而是在相同的 200 次 scheduling / optimization opportunity 下比较训练速度与最终精度。
+
+## 3. Formal fusion
+
+正式默认 fusion 名称仍为：
 
 ```text
-number of scheduler decisions = 200
-planned optimizer updates = 200 * 1 = 200
-1 round = 1 scheduler decision = 1 optimizer update
+group_attention
 ```
 
-CLI 保留 `--global-rounds` 与 `--steps-per-round` 覆盖能力，仅供 development / tuning runs 使用。正式 Stage3 全量实验使用冻结值 `global_rounds=200`、`steps_per_round=1`；正式 `results/` 不用于选择训练预算参数。
+但 `stage3_no_d2d_formal_v2` 中它的定义是 **hierarchical group-only fusion**，不包含 all-client global attention branch。
 
-`steps_per_round=1` 的冻结依据来自 development-only controlled-budget experiments：在相同 optimizer-update budget 下，更频繁重新调度 client panel 的配置优于较大的 `steps_per_round`。该选择在正式实验开始前完成，之后不再根据 formal results 修改。
-
-正式训练路径默认关闭每个 step 的 client-parameter CPU clone/compare。该检查仅属于 test/debug instrumentation，不改变 forward/backward/optimizer 数学过程。
-
-Stage2 class weighting 独立于 Stage3，本协议不修改 Stage2。
-
-## 3. Fusion
-
-正式 fusion 固定为 `group_attention`。对选中 client token：
+对 selected client `i`：
 
 ```text
-z_i = P(E_i(x_i))
+h_i = E_i(x_i)
+z_i = P(h_i)
 conditioned_i = z_i + tanh(W_p p_gi)
 ```
 
-`W_p` 为 bias-free fingerprint projection。随后执行 global attention、within-group attention、across-group attention。
+其中 `p_gi` 为该 client 所属 group 的固定 Stage2 standardized-fingerprint centroid，`W_p` 为 bias-free fingerprint projection。
 
-Prototype 使用固定 Stage2 standardized fingerprint centroid：
+随后只执行两级 attention：
 
-- Random：singleton group + zero prototype。
-- Ours：predicted-group centroid。
-- Oracle-Modality：true-modality-group centroid。
+```text
+conditioned client tokens
+-> within-group attention
+-> one representation per selected group
+-> across-group attention
+-> fused multimodal representation [128]
+-> shared backbone
+-> classifier
+```
+
+形式上：
+
+```text
+r_g = WithinAttention({conditioned_i | g_i = g})
+r_multi = AcrossGroupAttention({r_g})
+```
+
+`r_multi` 直接作为 fusion 输出，不再与 client-level global representation concat。
+
+Prototype semantics：
+
+- Random：每个 selected client 作为 singleton group，prototype 为 zero vector。
+- Ours：使用 frozen `pred_cluster` 与 predicted-group fingerprint centroid。
+- Oracle：使用 true-modality group 与对应 fingerprint centroid。
+
+### Optional historical fusion
+
+CLI flag：
+
+```text
+--global-client-attention
+```
+
+用于恢复此前的 Stage3 fusion：
+
+```text
+global client-token attention branch
++
+within-group -> across-group branch
+-> concat
+-> combine MLP
+```
+
+该配置名为：
+
+```text
+group_attention_global
+```
+
+输出目录因此自然区分：
+
+```text
+.../group_attention/seed_101/          # formal v2, no global client attention
+.../group_attention_global/seed_101/   # previous global + group structure
+```
+
+两种 fusion 的 evaluation 都复用训练时同一个 `Stage3Server`，因此 train/test fusion 严格一致。
 
 ## 4. Scheduler
 
-- Random：从全部 clients 中随机选择固定预算 `B`。
-- Ours：predicted groups 上的 fixed-budget group round-robin。
-- Oracle-Modality：true modality groups 上使用同一 fixed-budget scheduler。
+- Random：从全部 clients 随机抽取固定预算 `B`。
+- Ours：在 Stage2 predicted groups 上执行 fixed-budget group round-robin，尽量覆盖不同 discovered groups。
+- Oracle：在 true modality groups 上使用相同 fixed-budget scheduler。
 
-Group numeric labels 不具有语义。正式 scheduler 先按 group membership canonicalize，因此满足：
+Group numeric labels 无语义。实现先按 membership canonicalize，因此：
 
 ```text
 same partition membership + same seed => same scheduling trajectory
 ```
 
-即 cluster ID 的任意 permutation 不得改变调度。
+Ours 的 discovered identity 不只用于 scheduling，同时作为 `group_attention` 的 group identity；但不会创建 cluster-specific encoder、projection、backbone 或 classifier。
 
-## 5. Test semantics
+## 5. Split Learning semantics
 
-测试样本保持数据集原生 naturally paired multimodal sample。每个 evaluation panel 选择 `B` 个 client；每个 client 使用其物理 modality 对应的 paired-test input 产生一个 token。训练与测试使用相同的固定 Stage2 prototype semantics。
+客户端：
 
-Ours 与 Oracle 若 partition membership 完全一致，则 canonical scheduler、prototype group IDs 与 panel seed 对齐；差异不再来自无语义的 cluster label numbering。
+```text
+x_i -> client-specific encoder E_i -> h_i
+cut_i = detach(h_i).requires_grad_(True)
+```
 
-为减少重复推理，formal evaluator 在**同一个 checkpoint 内**执行 exact-equivalent token reuse：先生成该 checkpoint 的全部固定 panels，对这些 panels 中出现的 unique clients，每个 paired-test minibatch 仅计算一次 client encoder + server projection，然后在内存中复用 projected token，并将多个 panels 合并为一次 batched fusion/server forward。缓存不跨 checkpoint，因为训练后模型参数可能变化。该优化不改变 panel composition、输入样本、client encoder、prototype、logits 定义或最终指标。
+服务器：
 
-## 6. Formal budgets
+```text
+cut tokens
+-> shared projection
+-> group-aware fusion
+-> shared backbone
+-> classifier
+-> cross entropy
+```
+
+server backward 得到 `cut_i.grad` 后返回对应客户端：
+
+```text
+h_i.backward(cut_i.grad)
+```
+
+因此 client encoders 与 server backend 联合训练，但不存在 FedAvg。
+
+## 6. Test semantics
+
+测试样本是 dataset 原生 naturally paired multimodal samples。每个 panel 选择 `B` 个具体 trained clients；同一个 paired sample 中，每个 client 根据其 physical modality 读取对应输入 slice，并通过自己的训练后 encoder 产生一个 token。
+
+`true-modality.csv` 在 Ours 测试中只承担 simulator physical-input routing；服务器 fusion 使用的是训练阶段冻结的 predicted group identity 与 predicted-group fingerprint centroid。测试不重新 clustering。
+
+训练与测试 fusion 一致：
+
+```text
+group_attention training        -> group_attention evaluation
+group_attention_global training -> group_attention_global evaluation
+```
+
+同一个 checkpoint 内可缓存 unique selected clients 的 encoder + projection token，并在多个 panels 之间复用；缓存不跨 checkpoint，不改变 logits 或 metrics。
+
+## 7. Formal budgets
 
 ```text
 uci_har : B in {2,3,4}, main B=2
@@ -97,34 +185,24 @@ pamap2  : B in {3,4,6}, main B=3
 iemocap : B in {3,4,6}, main B=3
 ```
 
-每个 B 比较 Random、全部 formal discovery methods 的 Ours、Oracle-Modality。
+每个 B 比较 Random、7 个 formal discovery variants 的 Ours、Oracle，共 9 conditions。
 
-## 7. Outputs and roots
+## 8. Paths and outputs
 
-正式流水线默认共享同一个 root：
+输入 artifacts：
 
 ```text
-results/partition
-results/discovery
-results/training
+results/partition/<dataset>/clients_per_modality_<N>/<unit>/
+results/discovery/<dataset>/clients_per_modality_<N>/<unit>/
 ```
 
-Stage3 CLI 将输入 artifact root 与训练输出 root 分开：
-
-- `--results-root`：Stage1 partition 与 Stage2 discovery artifact 根目录，默认 `results`。
-- `--output-root`：仅控制 Stage3 training 输出根目录；若省略则继承 `--results-root`。
-
-`Stage3Config` 与每次运行生成的 `config.json` 同时记录 `results_root`、`output_root` 和最终 `output_dir`，便于追溯输入来源与输出位置。
-
-因此不传 `--output-root` 时完全保持原有正式路径：
+正式 Stage3 v2 输出：
 
 ```text
 results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/group_attention/seed_101/
 ```
 
-Development 可直接复用正式 Stage1/2 artifacts，同时将训练结果写入 `local/`，无需复制或软链接正式 artifacts。
-
-核心输出：
+主要文件：
 
 ```text
 config.json
@@ -135,13 +213,11 @@ metrics_final.json
 run_summary.json
 ```
 
-`training_log.csv` 每个 round 一行，同时记录 `steps_per_round`、该轮 successful/skipped optimizer steps 与 round-mean training loss。`metrics_final.json` 和 `run_summary.json` 记录实际 optimizer update 数量。
+`config.json` 记录 `protocol_version=stage3_no_d2d_formal_v2`、fusion architecture、Stage1/2 artifact provenance 和测试语义。
 
-`metrics_final.json` 的 group-attention 正式结果同时记录 panel mean/std、true-modality coverage statistics；其中 panel mean 是 fold/repeat 的 run-level final metric，panel std 仅用于描述该模型对 panel composition 的敏感性。论文正式统计在 folds/repeats 之间计算。
+## 9. Entry points
 
-## 8. Entry points
-
-单次正式默认训练：
+默认正式训练（无 global client attention）：
 
 ```bash
 python experiments/training/train.py \
@@ -157,7 +233,7 @@ python experiments/training/train.py \
   --results-root results
 ```
 
-Development override 示例：
+恢复此前 global + group fusion：
 
 ```bash
 python experiments/training/train.py \
@@ -167,26 +243,15 @@ python experiments/training/train.py \
   --scheduler ours \
   --discovery-method isodata \
   --clients-per-round 4 \
-  --steps-per-round 5 \
-  --global-rounds 50 \
+  --global-client-attention \
   --device cuda \
-  --results-root results \
-  --output-root local/development-step-search/step_5
+  --results-root results
 ```
 
-完整 Stage3 sweep：
+完整正式 Stage3 v2 sweep：
 
 ```bash
 bash mytools/runs/3training.sh
 ```
 
-`3training.sh` 默认 `RESULTS_ROOT=results` 且 `OUTPUT_ROOT=$RESULTS_ROOT`；正式默认训练预算为 `global_rounds=200`、`steps_per_round=1`。可通过环境变量覆盖输入/输出根目录，而不修改 formal CLI 默认值。
-
-按数据集 nohup 脚本现在仅运行 Stage3，要求 Stage1/2 artifacts 已经存在；不会重新执行 partition 或 discovery：
-
-```bash
-bash mytools/runs/nohup-datasets/uci_har.sh
-bash mytools/runs/nohup-datasets/mhealth.sh
-bash mytools/runs/nohup-datasets/pamap2.sh
-bash mytools/runs/nohup-datasets/iemocap.sh
-```
+`mytools/runs/3training.sh` 和 `mytools/runs/nohup-datasets/*.sh` 不传 `--global-client-attention`，因此全部运行新的 formal hierarchical group-only fusion，并直接复用已有 Stage1/2 artifacts。
