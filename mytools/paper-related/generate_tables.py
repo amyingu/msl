@@ -10,12 +10,10 @@ from paper_result_utils import (
     DISCOVERY_METHODS,
     FORMAL_UNITS,
     TARGET_RATIOS,
-    TRAINING_METHODS,
     add_training_args,
     discovery_method_dir,
     display_method,
     fmt_avg_std,
-    fmt_number,
     fmt_tex_avg_std,
     latex_escape,
     mean,
@@ -38,7 +36,7 @@ def _training_full_coverage(run_dir) -> float:
 
 
 def _method_values(args: argparse.Namespace, method: str) -> dict[str, list[float]]:
-    values = {metric: [] for metric in METRICS}
+    values: dict[str, list[float]] = {metric: [] for metric in METRICS}
     values["training_full_coverage"] = []
     for unit in FORMAL_UNITS[args.dataset]:
         run_dir = training_run_dir(
@@ -57,78 +55,85 @@ def _method_values(args: argparse.Namespace, method: str) -> dict[str, list[floa
     return values
 
 
-def _best_non_oracle_method(method_values: dict[str, dict[str, list[float]]], metric: str) -> str | None:
-    candidates = [m for m in method_values if m != "oracle" and method_values[m][metric]]
+def _best_non_oracle(method_values: dict[str, dict[str, list[float]]], metric: str) -> str | None:
+    candidates = [method for method in method_values if method != "oracle" and method_values[method][metric]]
     if not candidates:
         return None
-    return max(candidates, key=lambda m: float(mean(method_values[m][metric]) or float("-inf")))
+    return max(candidates, key=lambda method: float(mean(method_values[method][metric]) or float("-inf")))
+
+
+def _tex_table(columns: str, header: str, body: list[str]) -> str:
+    return "\n".join(
+        [
+            f"\\begin{{tabular}}{{{columns}}}",
+            "\\toprule",
+            header + " \\\\",
+            "\\midrule",
+            *body,
+            "\\bottomrule",
+            "\\end{tabular}",
+            "",
+        ]
+    )
 
 
 def build_performance(args: argparse.Namespace, method_values: dict[str, dict[str, list[float]]]) -> tuple[list[dict[str, Any]], str]:
-    rows = []
-    best = {metric: _best_non_oracle_method(method_values, metric) for metric in METRICS}
+    rows: list[dict[str, Any]] = []
+    best = {metric: _best_non_oracle(method_values, metric) for metric in METRICS}
+    tex_rows: list[str] = []
     for method in args.methods:
-        vals = method_values[method]
+        values = method_values[method]
         rows.append(
             {
                 "method": display_method(method),
-                "macro_f1": fmt_avg_std(vals["macro_f1"]),
-                "accuracy": fmt_avg_std(vals["accuracy"]),
-                "weighted_f1": fmt_avg_std(vals["weighted_f1"]),
+                "macro_f1": fmt_avg_std(values["macro_f1"]),
+                "accuracy": fmt_avg_std(values["accuracy"]),
+                "weighted_f1": fmt_avg_std(values["weighted_f1"]),
             }
         )
-
-    tex = [
-        r"\begin{tabular}{lccc}",
-        r"\toprule",
-        r"Method & Macro-F1 $\uparrow$ & Accuracy $\uparrow$ & Weighted-F1 $\uparrow$ \\",
-        r"\midrule",
-    ]
-    for method in args.methods:
-        vals = method_values[method]
-        tex.append(
+        tex_rows.append(
             "{} & {} & {} & {} \\\\".format(
                 latex_escape(display_method(method)),
-                fmt_tex_avg_std(vals["macro_f1"], bold=(method == best["macro_f1"])),
-                fmt_tex_avg_std(vals["accuracy"], bold=(method == best["accuracy"])),
-                fmt_tex_avg_std(vals["weighted_f1"], bold=(method == best["weighted_f1"])),
+                fmt_tex_avg_std(values["macro_f1"], bold=(method == best["macro_f1"])),
+                fmt_tex_avg_std(values["accuracy"], bold=(method == best["accuracy"])),
+                fmt_tex_avg_std(values["weighted_f1"], bold=(method == best["weighted_f1"])),
             )
         )
-    tex.extend([r"\bottomrule", r"\end{tabular}", ""])
-    return rows, "\n".join(tex)
+    tex = _tex_table(
+        "lccc",
+        "Method & Macro-F1 $\\uparrow$ & Accuracy $\\uparrow$ & Weighted-F1 $\\uparrow$",
+        tex_rows,
+    )
+    return rows, tex
 
 
 def build_mechanism(args: argparse.Namespace, method_values: dict[str, dict[str, list[float]]]) -> tuple[list[dict[str, Any]], str]:
-    rows = []
-    best_cov = _best_non_oracle_method(method_values, "training_full_coverage")
-    best_f1 = _best_non_oracle_method(method_values, "macro_f1")
+    rows: list[dict[str, Any]] = []
+    best_cov = _best_non_oracle(method_values, "training_full_coverage")
+    best_f1 = _best_non_oracle(method_values, "macro_f1")
+    tex_rows: list[str] = []
     for method in args.methods:
-        vals = method_values[method]
+        values = method_values[method]
         rows.append(
             {
                 "method": display_method(method),
-                "train_full_coverage_rate": fmt_avg_std(vals["training_full_coverage"]),
-                "final_macro_f1": fmt_avg_std(vals["macro_f1"]),
+                "train_full_coverage_rate": fmt_avg_std(values["training_full_coverage"]),
+                "final_macro_f1": fmt_avg_std(values["macro_f1"]),
             }
         )
-
-    tex = [
-        r"\begin{tabular}{lcc}",
-        r"\toprule",
-        r"Method & Train Full-Coverage Rate $\uparrow$ & Final Macro-F1 $\uparrow$ \\",
-        r"\midrule",
-    ]
-    for method in args.methods:
-        vals = method_values[method]
-        tex.append(
+        tex_rows.append(
             "{} & {} & {} \\\\".format(
                 latex_escape(display_method(method)),
-                fmt_tex_avg_std(vals["training_full_coverage"], bold=(method == best_cov)),
-                fmt_tex_avg_std(vals["macro_f1"], bold=(method == best_f1)),
+                fmt_tex_avg_std(values["training_full_coverage"], bold=(method == best_cov)),
+                fmt_tex_avg_std(values["macro_f1"], bold=(method == best_f1)),
             )
         )
-    tex.extend([r"\bottomrule", r"\end{tabular}", ""])
-    return rows, "\n".join(tex)
+    tex = _tex_table(
+        "lcc",
+        "Method & Train Full-Coverage Rate $\\uparrow$ & Final Macro-F1 $\\uparrow$",
+        tex_rows,
+    )
+    return rows, tex
 
 
 def _first_round_at_target(curve: list[dict[str, str]], target: float, metric: str) -> int | None:
@@ -137,13 +142,18 @@ def _first_round_at_target(curve: list[dict[str, str]], target: float, metric: s
 
 
 def build_target(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
-    rows = []
-    tex_rows = []
+    rows: list[dict[str, Any]] = []
+    tex_rows: list[str] = []
+    units = FORMAL_UNITS[args.dataset]
+
     for method in args.methods:
         for ratio in args.target_ratios:
             rounds: list[float] = []
             speedups: list[float] = []
-            for unit in FORMAL_UNITS[args.dataset]:
+            all_rounds_defined = True
+            all_speedups_defined = True
+
+            for unit in units:
                 oracle_dir = training_run_dir(args.results_root, args.dataset, args.clients_per_modality, args.clients_per_round, unit, "oracle", args.fusion)
                 oracle_final = safe_float(read_json(oracle_dir / "metrics_final.json")[args.target_metric])
                 target = float(ratio) * oracle_final
@@ -154,44 +164,46 @@ def build_target(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
                 method_dir = training_run_dir(args.results_root, args.dataset, args.clients_per_modality, args.clients_per_round, unit, method, args.fusion)
                 method_round = _first_round_at_target(read_csv(method_dir / "convergence.csv"), target, args.target_metric)
 
-                if method_round is not None:
+                if method_round is None:
+                    all_rounds_defined = False
+                else:
                     rounds.append(float(method_round))
-                if method_round is not None and random_round is not None:
+
+                if method_round is None or random_round is None:
+                    all_speedups_defined = False
+                else:
                     speedups.append(float(random_round) / float(method_round))
 
+            rounds_display = fmt_avg_std(rounds, digits=2) if all_rounds_defined else "NA"
+            speedup_display = fmt_avg_std(speedups, digits=3) if all_speedups_defined else "NA"
             rows.append(
                 {
                     "method": display_method(method),
                     "target": f"{float(ratio):.2f}",
-                    "rounds": fmt_avg_std(rounds, digits=2),
-                    "speedup_vs_random": fmt_avg_std(speedups, digits=3),
+                    "rounds": rounds_display,
+                    "speedup_vs_random": speedup_display,
                 }
             )
             tex_rows.append(
                 "{} & {:.2f} & {} & {} \\\\".format(
                     latex_escape(display_method(method)),
                     float(ratio),
-                    fmt_tex_avg_std(rounds, digits=2),
-                    fmt_tex_avg_std(speedups, digits=3),
+                    fmt_tex_avg_std(rounds, digits=2) if all_rounds_defined else "--",
+                    fmt_tex_avg_std(speedups, digits=3) if all_speedups_defined else "--",
                 )
             )
 
-    tex = [
-        r"\begin{tabular}{lccc}",
-        r"\toprule",
-        r"Method & Target & Rounds $\downarrow$ & Speedup vs. Random $\uparrow$ \\",
-        r"\midrule",
-        *tex_rows,
-        r"\bottomrule",
-        r"\end{tabular}",
-        "",
-    ]
-    return rows, "\n".join(tex)
+    tex = _tex_table(
+        "lccc",
+        "Method & Target & Rounds $\\downarrow$ & Speedup vs. Random $\\uparrow$",
+        tex_rows,
+    )
+    return rows, tex
 
 
 def build_discovery(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
-    rows = []
-    tex_rows = []
+    rows: list[dict[str, Any]] = []
+    tex_rows: list[str] = []
     for method in DISCOVERY_METHODS:
         q_values: list[float] = []
         ari: list[float] = []
@@ -224,18 +236,12 @@ def build_discovery(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str
                 fmt_tex_avg_std(h_acc),
             )
         )
-
-    tex = [
-        r"\begin{tabular}{lcccc}",
-        r"\toprule",
-        r"Method & Estimated $q$ & ARI $\uparrow$ & NMI $\uparrow$ & H-Acc $\uparrow$ \\",
-        r"\midrule",
-        *tex_rows,
-        r"\bottomrule",
-        r"\end{tabular}",
-        "",
-    ]
-    return rows, "\n".join(tex)
+    tex = _tex_table(
+        "lcccc",
+        "Method & Estimated $q$ & ARI $\\uparrow$ & NMI $\\uparrow$ & H-Acc $\\uparrow$",
+        tex_rows,
+    )
+    return rows, tex
 
 
 def parse_args() -> argparse.Namespace:
