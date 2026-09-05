@@ -10,9 +10,12 @@ from MSL.discovery import FORMAL_METHODS
 
 DATASETS = ("uci_har", "mhealth", "pamap2", "iemocap")
 SCHEDULERS = ("random", "ours", "oracle")
-# Legacy modules remain importable for regression tests, but the formal CLI is fixed to group_attention.
-FUSIONS = ("mean", "attention", "deepsets", "set_transformer", "group_attention")
+# Legacy modules remain importable for regression tests. Formal Stage3 defaults to
+# hierarchical group attention; group_attention_global restores the previous
+# global-client + hierarchical-group fusion structure.
+FUSIONS = ("mean", "attention", "deepsets", "set_transformer", "group_attention", "group_attention_global")
 FORMAL_FUSION = "group_attention"
+GLOBAL_CLIENT_ATTENTION_FUSION = "group_attention_global"
 PROTOCOL_VERSION = "stage3_no_d2d_formal_v1"
 BINDING_PROTOCOL = "all_scheduled_clients_common_label_multi_label"
 BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_optimization_step"
