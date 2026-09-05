@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+METHODS="random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle"
+
 run_dataset() {
   local dataset="$1" budgets="$2"
   for i in $budgets; do
@@ -9,7 +11,7 @@ run_dataset() {
       --clients-per-modality 10 \
       --clients-per-round "$i" \
       --fusion group_attention \
-      --methods random ours_isodata oracle \
+      --methods $METHODS \
       --overwrite
   done
 }
