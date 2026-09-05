@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shared helpers for formal No-D2D paper-result aggregation scripts."""
+"""Shared helpers for paper-ready No-D2D result generation."""
 
 from __future__ import annotations
 
@@ -11,12 +11,10 @@ import statistics
 from pathlib import Path
 from typing import Any, Iterable
 
-
 DATASETS = ("uci_har", "mhealth", "pamap2", "iemocap")
 FUSIONS = ("group_attention",)
 DISCOVERY_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic")
 TRAINING_METHODS = ("random", "ours_isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic", "oracle")
-DEFAULT_COMPARE_METHODS = ("random", "ours_isodata", "oracle")
 TARGET_RATIOS = (0.60, 0.75, 0.90)
 FINAL_ROUND = 200
 EVAL_EVERY = 5
@@ -28,6 +26,15 @@ FORMAL_UNITS = {
     "pamap2": tuple(f"fold_{index:02d}" for index in range(1, 9)),
     "iemocap": tuple(f"fold_{index:02d}" for index in range(1, 6)),
 }
+
+FORMAL_BUDGETS = {
+    "uci_har": (2, 3, 4),
+    "mhealth": (4, 5, 8),
+    "pamap2": (3, 4, 6),
+    "iemocap": (3, 4, 6),
+}
+
+MAIN_BUDGET = {"uci_har": 2, "mhealth": 4, "pamap2": 3, "iemocap": 3}
 
 DISPLAY_NAMES = {
     "random": "RandomSL",
@@ -80,6 +87,13 @@ def write_csv(path: Path, rows: Iterable[dict[str, Any]], fieldnames: list[str],
             writer.writerow({field: row.get(field, "") for field in fieldnames})
 
 
+def write_text(path: Path, text: str, overwrite: bool) -> None:
+    if path.exists() and not overwrite:
+        raise ResultError(f"output exists; pass --overwrite to replace: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
 def read_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ResultError(f"missing JSON: {path}")
@@ -103,15 +117,40 @@ def pstdev(values: list[float]) -> float | None:
     return None if not values else float(statistics.pstdev(values))
 
 
+def mean_std(values: list[float]) -> tuple[float | None, float | None]:
+    return mean(values), pstdev(values)
+
+
 def fmt_number(value: float | None, digits: int = 4) -> str:
     return "NA" if value is None else f"{value:.{digits}f}"
 
 
 def fmt_avg_std(values: list[float], digits: int = 4) -> str:
-    """Format paper-facing mean and population std with the true ± symbol."""
     if not values:
         return "NA"
-    return f"{mean(values):.{digits}f}±{pstdev(values):.{digits}f}"
+    avg, std = mean_std(values)
+    return f"{avg:.{digits}f}±{std:.{digits}f}"
+
+
+def fmt_tex_avg_std(values: list[float], digits: int = 4, bold: bool = False) -> str:
+    if not values:
+        return "--"
+    avg, std = mean_std(values)
+    body = f"{avg:.{digits}f} \\pm {std:.{digits}f}"
+    return f"$\\mathbf{{{body}}}$" if bold else f"${body}$"
+
+
+def latex_escape(text: str) -> str:
+    replacements = {
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+    }
+    return "".join(replacements.get(char, char) for char in str(text))
 
 
 def display_method(method: str) -> str:
@@ -126,15 +165,35 @@ def condition_for_method(method: str) -> str:
     raise ResultError(f"unknown method: {method}")
 
 
-def default_output_root(dataset: str, clients_per_modality: int, script_name: str, clients_per_round: int | None = None) -> Path:
-    root = Path("mytools/paper-related/paper_results") / dataset / f"clients-per-modality-{clients_per_modality}"
-    if clients_per_round is not None:
-        root = root / f"B{int(clients_per_round)}"
-    return root / script_name
+def package_root(dataset: str, clients_per_modality: int, clients_per_round: int) -> Path:
+    return (
+        Path("mytools/paper-related/paper_results")
+        / dataset
+        / f"clients-per-modality-{clients_per_modality}"
+        / f"B{int(clients_per_round)}"
+    )
+
+
+def output_tables_dir(dataset: str, clients_per_modality: int, clients_per_round: int, output_root: Path | None) -> Path:
+    return output_root if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round) / "tables"
+
+
+def output_figures_dir(dataset: str, clients_per_modality: int, clients_per_round: int, output_root: Path | None) -> Path:
+    return output_root if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round) / "figures"
 
 
 def training_run_dir(results_root: Path, dataset: str, clients_per_modality: int, clients_per_round: int, unit: str, method: str, fusion: str) -> Path:
-    return results_root / "training" / dataset / f"clients_per_modality_{clients_per_modality}" / f"B{clients_per_round}" / unit / condition_for_method(method) / fusion / f"seed_{TRAINING_SEED}"
+    return (
+        results_root
+        / "training"
+        / dataset
+        / f"clients_per_modality_{clients_per_modality}"
+        / f"B{clients_per_round}"
+        / unit
+        / condition_for_method(method)
+        / fusion
+        / f"seed_{TRAINING_SEED}"
+    )
 
 
 def discovery_method_dir(results_root: Path, dataset: str, clients_per_modality: int, unit: str, method: str) -> Path:
@@ -145,11 +204,20 @@ def add_common_dataset_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--results-root", type=Path, default=Path("results"))
     parser.add_argument("--dataset", required=True, choices=DATASETS)
     parser.add_argument("--clients-per-modality", type=int, required=True)
+    parser.add_argument("--clients-per-round", type=int, required=True)
     parser.add_argument("--output-root", type=Path, default=None)
     parser.add_argument("--overwrite", action="store_true")
 
 
 def add_training_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--clients-per-round", type=int, required=True)
+    add_common_dataset_args(parser)
     parser.add_argument("--fusion", default="group_attention", choices=FUSIONS)
-    parser.add_argument("--methods", nargs="+", choices=TRAINING_METHODS, default=list(DEFAULT_COMPARE_METHODS))
+    parser.add_argument("--methods", nargs="+", choices=TRAINING_METHODS, default=list(TRAINING_METHODS))
+
+
+def require_formal_budget(dataset: str, clients_per_round: int) -> None:
+    if int(clients_per_round) not in FORMAL_BUDGETS[dataset]:
+        raise ResultError(
+            f"B={clients_per_round} is not a frozen formal budget for {dataset}; "
+            f"expected one of {FORMAL_BUDGETS[dataset]}"
+        )
