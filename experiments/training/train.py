@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from MSL.config.device import resolve_device
 from MSL.discovery import FORMAL_METHODS
-from MSL.training.config import DATASETS, FORMAL_FUSION, SCHEDULERS, build_stage3_config
+from MSL.training.config import DATASETS, FORMAL_FUSION, GLOBAL_CLIENT_ATTENTION_FUSION, SCHEDULERS, build_stage3_config
 from MSL.training.trainer import git_commit, run_stage3_training
 
 
@@ -26,6 +26,7 @@ def parse_args(argv=None):
     parser.add_argument("--global-rounds", type=int, default=200, help="Number of client scheduling rounds.")
     parser.add_argument("--seed", type=int, default=101, help="Training trajectory seed.")
     parser.add_argument("--eval-every", type=int, default=5, help="Convergence evaluation interval; 0 means final-only.")
+    parser.add_argument("--global-client-attention", action="store_true", help="Restore the previous Stage3 fusion by adding a global client-token attention branch alongside hierarchical group attention.")
     parser.add_argument("--device", default="auto", help="Device request: auto, cpu, cuda, cuda:<id>, or mps.")
     parser.add_argument("--results-root", default="results", help="Root containing Stage1 partition and Stage2 discovery artifacts.")
     parser.add_argument("--output-root", default=None, help="Root for Stage3 outputs only; defaults to --results-root.")
@@ -36,13 +37,14 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     resolved = resolve_device(args.device)
+    fusion = GLOBAL_CLIENT_ATTENTION_FUSION if args.global_client_attention else FORMAL_FUSION
     cfg = build_stage3_config(
         dataset=args.dataset,
         clients_per_modality=args.clients_per_modality,
         unit=args.unit,
         scheduler=args.scheduler,
         discovery_method=args.discovery_method,
-        fusion=FORMAL_FUSION,
+        fusion=fusion,
         clients_per_round=args.clients_per_round,
         steps_per_round=args.steps_per_round,
         seed=args.seed,
