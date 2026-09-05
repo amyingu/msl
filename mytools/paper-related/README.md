@@ -1,25 +1,30 @@
 # No-D2D Paper-Ready Result Pipeline
 
-本目录用于 `V3ex/formal-nod2d` 正式 No-D2D 结果的论文级后处理。脚本只读取 frozen artifacts；不会重新运行 Stage1 partition、Stage2 discovery 或 Stage3 training。
+本目录用于 `V3ex/formal-nod2d` 当前正式 Stage3 v2 结果的论文后处理。脚本只读取 frozen artifacts，不重新运行 Stage1 partition、Stage2 discovery 或 Stage3 training。
 
-正式 Stage3 协议以仓库根目录 `FORMAL_STAGE3_PROTOCOL.md` 为准。
-
-## 1. Frozen protocol used by this pipeline
+正式协议：
 
 ```text
-fusion              = group_attention
-training rounds     = 200
-steps per round     = 1
-optimizer updates   = 200
-seed                 = 101
-eval every           = 5 rounds
-convergence panels   = 1
-final panels         = 5
-primary metric       = macro_f1
-Stage3 loss          = unweighted CE
+protocol_version      = stage3_no_d2d_formal_v2
+fusion                = group_attention
+fusion architecture   = prototype conditioning
+                        -> within-group attention
+                        -> across-group attention
+                        -> server backbone/classifier
+global client branch  = disabled in formal results
+training rounds       = 200
+steps per round       = 1
+seed                   = 101
+eval every             = 5
+convergence panels     = 1
+final panels           = 5
+primary metric         = macro_f1
+Stage3 loss            = unweighted CE
 ```
 
-正式预算：
+历史 `global_repr + group_repr` 训练结果不属于当前 formal paper pipeline；`--global-client-attention` 生成的 `group_attention_global` 也不会被本目录默认读取。
+
+## 1. Formal budgets
 
 ```text
 uci_har : B in {2,3,4}, main B=2
@@ -28,50 +33,131 @@ pamap2  : B in {3,4,6}, main B=3
 iemocap : B in {3,4,6}, main B=3
 ```
 
-每个 Stage3 run 的 `metrics_final.json` 中，`macro_f1` / `accuracy` / `weighted_f1` 已经是该 fold/repeat 内 5 个 final panels 的均值。论文级 `mean±std` 只在独立 formal folds/repeats 的这些 run-level 指标之间统计；`metrics_final.json` 中的 panel std 不作为论文重复实验 std。
-
-## 2. Formal methods
-
-所有 Stage3 paper scripts 默认包含全部 9 个正式方法，并允许通过 `--methods` 指定任意子集：
+每个 B 包含 9 个 Stage3 conditions：
 
 ```text
 random
 ours_isodata
-kmeans_2
-kmeans_3
-kmeans_4
-kmeans_5
-auto_kmeans
-gmm_bic
+ours_kmeans_2
+ours_kmeans_3
+ours_kmeans_4
+ours_kmeans_5
+ours_auto_kmeans
+ours_gmm_bic
 oracle
 ```
 
-论文显示名固定为：
+paper CLI 中可使用简写 `kmeans_2`、`auto_kmeans` 等，工具会自动映射到 `ours_<method>` artifact directory。
+
+## 2. Formal statistics
+
+每个 `metrics_final.json` 中：
 
 ```text
-RandomSL
-Ours-ISODATA
-KMeans-2
-KMeans-3
-KMeans-4
-KMeans-5
-Auto-KMeans
-GMM+BIC
-Oracle-Modality
+macro_f1
+accuracy
+weighted_f1
 ```
 
-`kmeans_* / auto_kmeans / gmm_bic` 在 Stage3 artifact 中自动映射到对应的 `ours_<method>` condition。
+已经是该 fold/repeat 内 5 个 fixed final panels 的 mean。
 
-Stage2 discovery 表只包含 7 个 discovery methods，因为 Random/Oracle 本身不是 discovery 方法。
+论文 mean±std 在独立 folds/repeats 的 run-level metrics 上统计：
 
-## 3. Package-oriented output
+```text
+UCI-HAR : 5 repeats
+MHEALTH : 5 folds
+PAMAP2  : 8 folds
+IEMOCAP : 5 folds
+```
 
-论文结果按 `dataset + clients_per_modality + B` 组织成一个完整 package：
+panel-level std 只描述同一个 trained model 对 client-panel composition 的敏感性，不作为论文独立重复实验 std。
+
+## 3. Input paths
+
+Stage3 formal-v2：
+
+```text
+results/training/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
+```
+
+主要读取：
+
+```text
+metrics_final.json
+convergence.csv
+posthoc_coverage.csv
+```
+
+Stage2 discovery：
+
+```text
+results/discovery/<dataset>/clients_per_modality_10/<unit>/methods/<method>/discovery.json
+```
+
+本目录不会修改 `results/`。
+
+## 4. Shell entry point
+
+`generate_package.sh` 已改成与 `mytools/runs/*.sh` 相同的固定 shell-runner 风格：
+
+- `set -euo pipefail`
+- 顶部环境变量配置
+- `run_one()`
+- dataset/B 显式 loops
+- 不再解析一长串 command-line options
+
+直接生成全部 12 个 formal dataset/B packages：
+
+```bash
+bash mytools/paper-related/generate_package.sh
+```
+
+默认：
+
+```text
+RESULTS_ROOT=results
+CLIENTS_PER_MODALITY=10
+METRIC=macro_f1
+STD_BAND=0
+OVERWRITE=0
+TARGET_RATIOS="0.60 0.75 0.90"
+METHODS="random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle"
+```
+
+覆盖已有 paper outputs：
+
+```bash
+OVERWRITE=1 bash mytools/paper-related/generate_package.sh
+```
+
+绘制 convergence std band：
+
+```bash
+STD_BAND=1 OVERWRITE=1 bash mytools/paper-related/generate_package.sh
+```
+
+只处理指定 methods 时可通过环境变量限制：
+
+```bash
+METHODS="random ours_isodata oracle" \
+OVERWRITE=1 \
+bash mytools/paper-related/generate_package.sh
+```
+
+修改 metric：
+
+```bash
+METRIC=accuracy OVERWRITE=1 bash mytools/paper-related/generate_package.sh
+```
+
+## 5. Package output
+
+每个 dataset/B：
 
 ```text
 mytools/paper-related/paper_results/
 └── <dataset>/
-    └── clients-per-modality-<N>/
+    └── clients-per-modality-10/
         └── B<B>/
             ├── tables/
             │   ├── performance.csv
@@ -88,27 +174,9 @@ mytools/paper-related/paper_results/
                 └── convergence_macro_f1_source.csv
 ```
 
-如果 `--metric accuracy` 或 `--metric weighted_f1`，figure 文件名中的 `macro_f1` 相应替换。
+## 6. Generated tables
 
-CSV 使用真实 Unicode `±`，例如：
-
-```text
-0.8421±0.0234
-```
-
-LaTeX 使用：
-
-```text
-$0.8421 \pm 0.0234$
-```
-
-性能表与机制表中，最佳 non-Oracle method 自动加粗；Oracle-Modality 保留为 upper-bound/reference，不参与 non-Oracle 最佳方法加粗判定。
-
-## 4. Tables generated by `generate_tables.py`
-
-### 4.1 `performance.csv/.tex`
-
-列：
+### Performance
 
 ```text
 Method
@@ -117,21 +185,7 @@ Accuracy ↑
 Weighted-F1 ↑
 ```
 
-示例 CSV：
-
-```text
-method,macro_f1,accuracy,weighted_f1
-RandomSL,0.7812±0.0314,0.8010±0.0271,0.7798±0.0320
-Ours-ISODATA,0.8467±0.0189,0.8612±0.0175,0.8449±0.0191
-...
-Oracle-Modality,0.8721±0.0152,0.8840±0.0147,0.8709±0.0155
-```
-
-数值示例仅展示格式，不代表真实实验结果。
-
-### 4.2 `scheduling_mechanism.csv/.tex`
-
-列：
+### Scheduling mechanism
 
 ```text
 Method
@@ -139,33 +193,9 @@ Train Full-Coverage Rate ↑
 Final Macro-F1 ↑
 ```
 
-定义：
+`Train Full-Coverage Rate` 来自 `posthoc_coverage.csv`，用于观察更高真实 modality coverage 是否伴随更高分类性能。
 
-- `Train Full-Coverage Rate`：一个 formal unit 的 200 training rounds 中，selected client panel 覆盖全部真实 modalities 的 round 比例；再跨 folds/repeats 求 mean±std。
-- `Final Macro-F1`：每个 formal unit 的 5-panel final Macro-F1 mean；再跨 folds/repeats 求 mean±std。
-
-该表用于直接观察“训练阶段更高的 modality coverage 是否伴随更高的最终分类性能”。
-
-示例：
-
-```text
-method,train_full_coverage_rate,final_macro_f1
-RandomSL,0.5420±0.0612,0.7812±0.0314
-Ours-ISODATA,0.9180±0.0284,0.8467±0.0189
-...
-Oracle-Modality,1.0000±0.0000,0.8721±0.0152
-```
-
-### 4.3 `target.csv/.tex`
-
-列：
-
-```text
-Method
-Target
-Rounds ↓
-Speedup vs Random ↑
-```
+### Target / speed
 
 默认 target ratios：
 
@@ -173,189 +203,85 @@ Speedup vs Random ↑
 0.60 0.75 0.90
 ```
 
-对每个 formal unit，target 定义为：
+每个 formal unit：
 
 ```text
-target = ratio × Oracle-Modality final metric
+target = ratio × Oracle final metric
 ```
 
-`Rounds` 是 convergence curve 第一次达到 target 所需 communication round。
+`Rounds` 是 convergence curve 首次达到 target 的 communication round；`Speedup vs Random` 是 Random reaching round / method reaching round。
 
-`Speedup vs Random` 定义为：
+### Discovery
 
-```text
-Random reaching round / method reaching round
-```
-
-因此 `speedup > 1` 表示比 Random 更快。
-
-如果某个 method 或 Random 在 formal unit 内没有达到该 target，则该 unit 不具有对应 reaching/speedup 数值；此情况必须在解释 target 表时与原始 convergence curve 一起检查，不能将缺失视为成功达到。
-
-### 4.4 `discovery.csv/.tex`
-
-列：
+来自 Stage2 `discovery.json`：
 
 ```text
-Method
 Estimated q
-ARI ↑
-NMI ↑
-H-Acc ↑
+ARI
+NMI
+Hungarian accuracy
 ```
 
-该表来自 Stage2 `discovery.json`，与 Stage3 B 本身无关；为了每个 B package 自包含，同一个 dataset 的 discovery summary 会写入当前 B package 的 `tables/` 目录。
+## 7. Figure
 
-## 5. Figure generated by `generate_figures.py`
-
-默认绘制 Macro-F1 convergence：
+`generate_figures.py` 默认画：
 
 ```text
 x-axis = Communication Round
 y-axis = Macro-F1
-lines  = methods selected by --methods
 ```
 
-默认 `--methods` 为全部 9 个正式 Stage3 methods；可显式指定任意子集。
+可通过 `METRIC` 改成 `accuracy` 或 `weighted_f1`。
 
-例如只画主三组：
+## 8. Direct Python entry points
 
-```bash
-python mytools/paper-related/generate_figures.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --clients-per-round 2 \
-  --methods random ours_isodata oracle \
-  --metric macro_f1 \
-  --overwrite
-```
-
-画全部 9 个方法时可直接省略 `--methods`。
-
-如果需要跨 formal units 的 std 阴影：
-
-```text
---std-band
-```
-
-figure source CSV 同时保存每个 method 在每个 evaluation round 的 cross-unit mean 和 std，便于独立复图。
-
-## 6. Recommended one-command entry point
-
-生成一个 dataset/B 的完整 paper package：
-
-```bash
-bash mytools/paper-related/generate_package.sh \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --clients-per-round 2 \
-  --overwrite
-```
-
-默认行为：
-
-```text
-methods       = all 9 formal Stage3 methods
-metric        = macro_f1
-target ratios = 0.60 0.75 0.90
-std band      = off
-```
-
-指定方法子集：
-
-```bash
-bash mytools/paper-related/generate_package.sh \
-  --dataset pamap2 \
-  --clients-per-round 3 \
-  --methods random ours_isodata oracle \
-  --overwrite
-```
-
-带 convergence std band：
-
-```bash
-bash mytools/paper-related/generate_package.sh \
-  --dataset mhealth \
-  --clients-per-round 4 \
-  --std-band \
-  --overwrite
-```
-
-## 7. Direct Python entry points
-
-仅生成表：
+若只需要单个 dataset/B，可直接运行 Python script：
 
 ```bash
 python mytools/paper-related/generate_tables.py \
-  --dataset iemocap \
+  --results-root results \
+  --dataset uci_har \
   --clients-per-modality 10 \
-  --clients-per-round 3 \
+  --clients-per-round 2 \
+  --fusion group_attention \
   --overwrite
 ```
 
-仅生成 convergence figure：
-
 ```bash
 python mytools/paper-related/generate_figures.py \
-  --dataset iemocap \
+  --results-root results \
+  --dataset uci_har \
   --clients-per-modality 10 \
-  --clients-per-round 3 \
+  --clients-per-round 2 \
+  --fusion group_attention \
   --metric macro_f1 \
   --overwrite
 ```
 
-## 8. Inputs read from frozen artifacts
+## 9. Expected run counts
 
-Stage3 input paths：
-
-```text
-results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/group_attention/seed_101/
-```
-
-主要读取：
+完整 Stage3 formal-v2 sweep：
 
 ```text
-metrics_final.json
-convergence.csv
-posthoc_coverage.csv
-```
-
-Stage2 discovery input：
-
-```text
-results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/discovery.json
-```
-
-本目录脚本不会写入或修改 `results/`。
-
-## 9. Recommended pre-check after a full Stage3 sweep
-
-正式完整 sweep 应有：
-
-```text
-uci_har  = 135 metrics_final.json
-mhealth  = 135
-pamap2   = 216
-iemocap   = 135
+uci_har  = 5 units × 3 B × 9 conditions = 135
+mhealth  = 5 × 3 × 9 = 135
+pamap2   = 8 × 3 × 9 = 216
+iemocap  = 5 × 3 × 9 = 135
 TOTAL    = 621
 ```
 
-检查：
+检查时建议限定当前 formal fusion：
 
 ```bash
-for d in uci_har mhealth pamap2 iemocap; do
-  printf "%-10s " "$d"
-  find "results/training/$d" -name metrics_final.json | wc -l
-done
-
-find results/training -name metrics_final.json | wc -l
+find results/training -path '*/group_attention/seed_101/metrics_final.json' | wc -l
 ```
 
-## 10. Files in this directory
+## 10. Files
 
 ```text
-README.md                 this specification
-paper_result_utils.py     shared artifact paths, formal methods, formatting, statistics
-generate_tables.py        performance/mechanism/target/discovery CSV+LaTeX tables
-generate_figures.py       convergence PDF+PNG+source CSV
-generate_package.sh       unified dataset/B package entry point
+README.md
+paper_result_utils.py
+generate_tables.py
+generate_figures.py
+generate_package.sh
 ```
