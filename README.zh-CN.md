@@ -112,8 +112,7 @@ results/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ```text
 results/partition/      阶段 1 划分
 results/discovery/      阶段 2 指纹与聚类
-results/training/                 阶段 3 组注意力训练（代码规定目录；当前为向量化融合）
-results/training-server-fusion/   归档：慢融合中断半成品，不是正式树
+results/training/                 阶段 3 组注意力训练（代码规定目录）
 results/paper-results/  论文表图
 ```
 

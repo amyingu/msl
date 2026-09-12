@@ -177,4 +177,4 @@ pytest tests/training/test_stage3_formal.py tests/training/test_stage3_skeleton.
 
 已有 `results/partition/` 与 `results/discovery/` 可直接复用，不必重跑阶段 1 / 阶段 2。
 
-历史 v3 结果已整体归档为 `results-v3ex/`（含当时的 `training-fusion/`）。慢融合（Python 循环）的中断半成品在 `results/training-server-fusion/`。当前代码（向量化融合，公式不变）写入 `results/training/`。
+历史 v3 结果已整体归档为 `results-v3ex/`（含当时的 `training-fusion/`）。当前正式训练写入 `results/training/`。
