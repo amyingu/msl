@@ -25,7 +25,11 @@ POSTHOC_FIELDS = [
     "true_modality_coverage", "full_true_modality_coverage",
     "per_true_modality_selected_json",
 ]
-CONVERGENCE_FIELDS = ["round", "successful_steps", "cumulative_training_seconds", "elapsed_wall_seconds", "accuracy", "macro_f1", "weighted_f1"]
+CONVERGENCE_FIELDS = [
+    "round", "successful_steps", "cumulative_training_seconds", "elapsed_wall_seconds",
+    "accuracy", "macro_f1", "weighted_f1",
+    "num_panels", "full_coverage_panel_fraction", "mean_num_true_modalities",
+]
 
 
 def write_json(path: str | Path, payload: dict) -> None:
