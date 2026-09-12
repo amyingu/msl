@@ -14,7 +14,7 @@ from MSL.training.binding import CommonLabelBinder, WeakBatch
 from MSL.training.config import build_stage3_config
 from MSL.training.checkpoint import save_checkpoint
 from MSL.training.data import ClientState, class_weights_from_training_labels, evaluation_banks_from_truth, load_stage3_artifacts, read_assignments, seed_all, stable_seed
-from MSL.training.evaluation import evaluate_paired
+from MSL.training.client_token_evaluation import evaluate_client_token_panels
 from MSL.training.fusion import create_fusion
 from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available
 from MSL.training.models import Stage3Server
@@ -69,7 +69,20 @@ def _write_stage3_manifest(root: Path, *, with_truth: bool = True, with_assignme
     if with_assignments:
         assignment.parent.mkdir(parents=True, exist_ok=True)
         assignment.write_text("client_id,pred_cluster\nc0,0\nc1,1\n", encoding="utf-8")
+    fingerprints = root / "discovery" / "uci_har" / "clients_per_modality_1" / "repeat_01" / "fingerprints"
+    fingerprints.mkdir(parents=True, exist_ok=True)
+    (fingerprints / "standardized.csv").write_text("client_id,f0\nc0,0.1\nc1,-0.1\n", encoding="utf-8")
     return stage1, assignment
+
+
+FAKE_EVAL = {
+    "accuracy": 1.0,
+    "macro_f1": 1.0,
+    "weighted_f1": 1.0,
+    "num_panels": 1,
+    "full_coverage_panel_fraction": 1.0,
+    "mean_num_true_modalities": 2.0,
+}
 
 
 def _patch_tiny_stage3(monkeypatch):
@@ -87,15 +100,15 @@ def _patch_tiny_stage3(monkeypatch):
 
 
 def test_cli_config_validation():
-    build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="ours", discovery_method="isodata", fusion="mean")
+    build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="ours", discovery_method="isodata")
     with pytest.raises(ValueError, match="requires discovery_method"):
-        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="ours", discovery_method=None, fusion="mean")
+        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="ours", discovery_method=None)
     with pytest.raises(ValueError, match="must not use discovery_method"):
-        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method="isodata", fusion="mean")
+        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method="isodata")
     with pytest.raises(ValueError, match="clients_per_round"):
-        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method=None, fusion="mean", clients_per_round=0)
+        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method=None, clients_per_round=0)
     with pytest.raises(ValueError, match="eval_every"):
-        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method=None, fusion="mean", eval_every=-1)
+        build_stage3_config(dataset="uci_har", clients_per_modality=10, unit="repeat_01", scheduler="random", discovery_method=None, eval_every=-1)
 
 
 def test_clients_per_round_is_user_configurable_and_only_changes_training_path(tmp_path):
@@ -105,11 +118,10 @@ def test_clients_per_round_is_user_configurable_and_only_changes_training_path(t
         unit="repeat_01",
         scheduler="ours",
         discovery_method="isodata",
-        fusion="mean",
         clients_per_round=6,
         results_root=tmp_path,
     )
-    assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/mean/seed_101" in cfg.output_dir
+    assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/group_attention/seed_101" in cfg.output_dir
     assert cfg.stage1_dir.endswith("/partition/uci_har/clients_per_modality_10/repeat_01")
     assert cfg.pretrained_encoder_dir.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/fingerprints/client_encoders")
     assert cfg.assignment_path.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/methods/isodata/assignments.csv")
@@ -175,9 +187,11 @@ def test_stage3_loader_uses_manifest_and_assignments_without_truth(tmp_path, mon
         unit="repeat_01",
         scheduler="ours",
         discovery_method="isodata",
-        fusion="mean",
         results_root=str(tmp_path / "results"),
     )
+    fingerprints = Path(cfg.pretrained_encoder_dir).parent
+    fingerprints.mkdir(parents=True, exist_ok=True)
+    (fingerprints / "standardized.csv").write_text("client_id,f0\nc0,0.1\nc1,-0.1\n", encoding="utf-8")
     cfg = cfg.__class__(**{**cfg.to_dict(), "stage1_dir": str(stage1), "assignment_path": str(assignments)})
 
     artifacts = load_stage3_artifacts(cfg, torch.device("cpu"))
@@ -196,7 +210,6 @@ def test_stage3_pretrained_matched_initialization_is_scheduler_independent(tmp_p
             unit="repeat_01",
             scheduler=scheduler,
             discovery_method="isodata" if scheduler == "ours" else None,
-            fusion="mean",
             results_root=str(tmp_path),
             requested_device="cpu",
         )
@@ -209,8 +222,8 @@ def test_stage3_pretrained_matched_initialization_is_scheduler_independent(tmp_p
     }
     server_states = {}
     for scheduler in configs:
-        seed_all(stable_seed(configs[scheduler].seed, "server", "uci_har", "repeat_01", "mean"))
-        server_states[scheduler] = _state_signature(Stage3Server("mean", 2, 0.2))
+        seed_all(stable_seed(configs[scheduler].seed, "server", "uci_har", "repeat_01", "group_attention"))
+        server_states[scheduler] = _state_signature(Stage3Server("group_attention", 2, 0.2, fingerprint_dim=1))
 
     for scheduler in ["ours", "oracle"]:
         for client_id, reference in client_states["random"].items():
@@ -223,7 +236,7 @@ def test_stage3_scheduler_truth_and_assignment_access_order(tmp_path, monkeypatc
     _write_stage3_manifest(tmp_path)
     _patch_tiny_stage3(monkeypatch)
     monkeypatch.setattr("MSL.training.trainer.reconstruct_test_payload", lambda *_: {"unused": True})
-    monkeypatch.setattr("MSL.training.trainer.evaluate_paired", lambda *_, **__: {"accuracy": 1.0, "macro_f1": 1.0, "weighted_f1": 1.0, "num_test_samples": 2})
+    monkeypatch.setattr("MSL.training.trainer._evaluate_for_curve", lambda *_, **__: FAKE_EVAL)
     orders = {}
 
     for scheduler, method in [("random", None), ("ours", "isodata"), ("oracle", None)]:
@@ -245,7 +258,6 @@ def test_stage3_scheduler_truth_and_assignment_access_order(tmp_path, monkeypatc
             unit="repeat_01",
             scheduler=scheduler,
             discovery_method=method,
-            fusion="mean",
             clients_per_round=2,
             results_root=str(tmp_path),
             requested_device="cpu",
@@ -262,7 +274,7 @@ def test_stage3_default_outputs_and_optional_checkpoint(tmp_path, monkeypatch):
     _write_stage3_manifest(tmp_path)
     _patch_tiny_stage3(monkeypatch)
     monkeypatch.setattr("MSL.training.trainer.reconstruct_test_payload", lambda *_: {"unused": True})
-    monkeypatch.setattr("MSL.training.trainer.evaluate_paired", lambda *_, **__: {"accuracy": 1.0, "macro_f1": 1.0, "weighted_f1": 1.0, "num_test_samples": 2})
+    monkeypatch.setattr("MSL.training.trainer._evaluate_for_curve", lambda *_, **__: FAKE_EVAL)
     expected = {"config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "metrics_final.json", "run_summary.json"}
 
     cfg = build_stage3_config(
@@ -271,7 +283,6 @@ def test_stage3_default_outputs_and_optional_checkpoint(tmp_path, monkeypatch):
         unit="repeat_01",
         scheduler="random",
         discovery_method=None,
-        fusion="mean",
         clients_per_round=2,
         results_root=str(tmp_path),
         requested_device="cpu",
@@ -364,15 +375,16 @@ def test_binding_cluster_isolation_static():
     assert "q_hat" not in source
 
 
-@pytest.mark.parametrize("name", ["mean", "attention", "deepsets", "set_transformer"])
-def test_fusion_shapes_mask_permutation_and_backward(name):
+def test_fusion_shapes_mask_permutation_and_backward():
     torch.manual_seed(0)
-    fusion = create_fusion(name)
+    fusion = create_fusion("group_attention", fingerprint_dim=8)
     x = torch.randn(3, 4, 128, requires_grad=True)
     mask = torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]], dtype=torch.bool)
-    out = fusion(x, mask)
+    group_ids = torch.tensor([[0, 0, 1, 1], [0, 1, 1, 0], [0, 0, 0, 1]])
+    prototypes = torch.randn(3, 4, 8)
+    out = fusion(x, mask, group_ids, prototypes)
     perm = torch.tensor([2, 0, 1, 3])
-    out_perm = fusion(x[:, perm], mask[:, perm])
+    out_perm = fusion(x[:, perm], mask[:, perm], group_ids[:, perm], prototypes[:, perm])
     assert out.shape == (3, 128)
     assert torch.allclose(out, out_perm, atol=1e-5)
     out.sum().backward()
@@ -381,12 +393,14 @@ def test_fusion_shapes_mask_permutation_and_backward(name):
 
 def test_split_learning_one_step_cut_boundary_and_updates():
     clients = [make_client("c0"), make_client("c1"), make_client("c2")]
-    server = Stage3Server("mean", 2, 0.0)
+    server = Stage3Server("group_attention", 2, 0.0, fingerprint_dim=1)
     server_opt = torch.optim.AdamW(server.parameters(), lr=1e-3)
     before_server = [p.detach().clone() for p in server.parameters()]
     before_clients = {client.client_id: [p.detach().clone() for p in client.encoder.parameters()] for client in clients}
     weak = CommonLabelBinder(4, seed=1).bind(clients)
-    result = split_learning_step(server, server_opt, {c.client_id: c for c in clients}, weak, None, 5.0)
+    group_ids = torch.arange(len(clients), dtype=torch.long)
+    group_prototypes = torch.zeros(len(clients), 1)
+    result = split_learning_step(server, server_opt, {c.client_id: c for c in clients}, weak, None, 5.0, group_ids=group_ids, group_prototypes=group_prototypes)
     assert result is not None
     assert weak.labels.shape == (4,)
     assert torch.stack([client.encoder(weak.samples[index]) for index, client in enumerate(clients)], dim=1).shape == (4, 3, 128)
@@ -399,10 +413,10 @@ def test_split_learning_one_step_cut_boundary_and_updates():
 
 def test_split_learning_skips_no_common_labels_without_updates():
     clients = [make_client("c0", labels=[0]), make_client("c1", labels=[1])]
-    server = Stage3Server("mean", 2, 0.0)
+    server = Stage3Server("group_attention", 2, 0.0, fingerprint_dim=1)
     server_opt = torch.optim.AdamW(server.parameters(), lr=1e-3)
     weak = CommonLabelBinder(4, seed=1).bind(clients)
-    result = split_learning_step(server, server_opt, {c.client_id: c for c in clients}, weak, None, 5.0)
+    result = split_learning_step(server, server_opt, {c.client_id: c for c in clients}, weak, None, 5.0, group_ids=torch.arange(2), group_prototypes=torch.zeros(2, 1))
     assert result is None
 
 
@@ -414,22 +428,36 @@ def test_device_resolution_contract():
             resolve_device("cuda")
 
 
-def test_evaluation_encoder_bank_after_projection_no_param_or_rng_mutation(tmp_path):
-    clients = [make_client("a0"), make_client("a1"), make_client("b0")]
-    server = Stage3Server("mean", 2, 0.0)
-    test_payload = {"label": torch.tensor([0, 1]), "modality_names": ["m0", "m1"], "modalities": {"m0": torch.randn(2, 4), "m1": torch.randn(2, 4)}, "modality_input_shapes": {"m0": [4], "m1": [4]}}
-    banks = {"m0": ["a0", "a1"], "m1": ["b0"]}
+def test_client_token_evaluation_no_param_or_rng_mutation():
+    clients = [make_client("c0", group=0), make_client("c1", group=1)]
+    server = Stage3Server("group_attention", 2, 0.0, fingerprint_dim=1)
+    test_payload = {"label": torch.tensor([0, 1]), "modality_names": ["m0", "m1"], "modalities": {"m0": torch.randn(2, 4), "m1": torch.randn(2, 4)}}
+    fingerprints = {"c0": torch.zeros(1), "c1": torch.ones(1)}
+    true_modality = {"c0": (0, "m0"), "c1": (1, "m1")}
     before = [p.detach().clone() for p in server.parameters()]
     rng_before = torch.get_rng_state()
-    metrics = evaluate_paired(server, {c.client_id: c for c in clients}, banks, test_payload, 2, torch.device("cpu"))
-    assert set(metrics) >= {"accuracy", "macro_f1", "weighted_f1", "num_test_samples"}
+    _, summary = evaluate_client_token_panels(
+        server=server,
+        clients=clients,
+        standardized_fingerprints=fingerprints,
+        fingerprint_dim=1,
+        true_modality=true_modality,
+        scheduler_name="random",
+        clients_per_round=2,
+        seed=101,
+        num_panels=1,
+        test_payload=test_payload,
+        batch_size=2,
+        device=torch.device("cpu"),
+    )
+    assert set(summary) >= {"accuracy_mean", "macro_f1_mean", "weighted_f1_mean", "num_panels"}
     assert all(torch.equal(a, b) for a, b in zip(before, server.parameters()))
     assert torch.equal(rng_before, torch.get_rng_state())
 
 
 def test_checkpoint_roundtrip_contains_resume_state(tmp_path):
     clients = [make_client("c0"), make_client("c1")]
-    server = Stage3Server("mean", 2, 0.0)
+    server = Stage3Server("group_attention", 2, 0.0, fingerprint_dim=1)
     opt = torch.optim.AdamW(server.parameters(), lr=1e-3)
     sched = RandomScheduler(["c0", "c1"], 1, seed=1)
     path = tmp_path / "checkpoint_final.pt"
@@ -442,7 +470,7 @@ def test_checkpoint_roundtrip_contains_resume_state(tmp_path):
 
 
 def test_outputs_schema_constants(tmp_path):
-    run_dir = tmp_path / "random" / "mean" / "seed_101"
+    run_dir = tmp_path / "random" / "group_attention" / "seed_101"
     assert_run_dir_available(run_dir)
     run_dir.mkdir(parents=True)
     (run_dir / "config.json").write_text("{}", encoding="utf-8")
@@ -460,7 +488,7 @@ def _write_rows(path: Path, fields: list[str], rows: list[dict]) -> None:
 
 
 def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macro_f1: float, curve_values: list[float]) -> None:
-    run = root / "training" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "mean" / "seed_101"
+    run = root / "training" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "group_attention" / "seed_101"
     run.mkdir(parents=True, exist_ok=True)
     scheduler, discovery = ("ours", "isodata") if condition == "ours_isodata" else (condition, None)
     final = {
@@ -469,7 +497,7 @@ def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macr
         "unit": unit,
         "scheduler": scheduler,
         "discovery_method": discovery,
-        "fusion": "mean",
+        "fusion": "group_attention",
         "clients_per_round": 8,
         "seed": 101,
         "round": 200,
@@ -528,7 +556,7 @@ def test_training_output_schema_constants():
 
 def test_stable_seed_is_process_stable_and_distinguishes_roles():
     assert stable_seed(101, "client", "uci_har", "repeat_01", "client_000") == stable_seed(101, "client", "uci_har", "repeat_01", "client_000")
-    assert stable_seed(101, "server", "uci_har", "repeat_01", "mean") != stable_seed(101, "client", "uci_har", "repeat_01", "client_000")
+    assert stable_seed(101, "server", "uci_har", "repeat_01", "group_attention") != stable_seed(101, "client", "uci_har", "repeat_01", "client_000")
 
 
 def test_evaluation_banks_from_truth():

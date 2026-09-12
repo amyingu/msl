@@ -1,4 +1,4 @@
-"""Permutation-invariant variable-cardinality fusion modules."""
+"""Formal hierarchical group-aware fusion."""
 
 from __future__ import annotations
 
@@ -10,87 +10,17 @@ def _masked_fill_scores(scores: torch.Tensor, mask: torch.Tensor) -> torch.Tenso
     return scores.masked_fill(~mask, torch.finfo(scores.dtype).min)
 
 
-class MeanFusion(nn.Module):
-    def forward(self, x, mask, group_ids=None, group_prototypes=None):
-        del group_ids, group_prototypes
-        weights = mask.to(x.dtype).unsqueeze(-1)
-        return (x * weights).sum(dim=1) / weights.sum(dim=1).clamp_min(1.0)
-
-
-class AttentionFusion(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
-
-    def forward(self, x, mask, group_ids=None, group_prototypes=None):
-        del group_ids, group_prototypes
-        scores = _masked_fill_scores(self.score(x).squeeze(-1), mask)
-        weights = torch.softmax(scores, dim=1).unsqueeze(-1)
-        return (x * weights).sum(dim=1)
-
-
-class DeepSetsFusion(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.phi = nn.Sequential(nn.Linear(128, 128), nn.GELU(), nn.Linear(128, 128))
-        self.rho = nn.Sequential(nn.Linear(128, 128), nn.GELU(), nn.Linear(128, 128))
-        self.mean = MeanFusion()
-
-    def forward(self, x, mask, group_ids=None, group_prototypes=None):
-        del group_ids, group_prototypes
-        return self.rho(self.mean(self.phi(x), mask))
-
-
-class SetTransformerFusion(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.attn = nn.MultiheadAttention(128, 4, batch_first=True)
-        self.ffn = nn.Sequential(nn.Linear(128, 256), nn.GELU(), nn.Linear(256, 128))
-        self.norm1 = nn.LayerNorm(128)
-        self.norm2 = nn.LayerNorm(128)
-        self.seed = nn.Parameter(torch.zeros(1, 1, 128))
-        self.pma = nn.MultiheadAttention(128, 4, batch_first=True)
-
-    def forward(self, x, mask, group_ids=None, group_prototypes=None):
-        del group_ids, group_prototypes
-        key_padding_mask = ~mask
-        y, _ = self.attn(x, x, x, key_padding_mask=key_padding_mask, need_weights=False)
-        y = self.norm1(x + y)
-        y = self.norm2(y + self.ffn(y))
-        seed = self.seed.expand(x.shape[0], -1, -1)
-        pooled, _ = self.pma(seed, y, y, key_padding_mask=key_padding_mask, need_weights=False)
-        return pooled.squeeze(1)
-
-
 class GroupAwareAttentionFusion(nn.Module):
-    """Hierarchical group-aware attention conditioned on fixed Stage2 fingerprint prototypes.
+    """Prototype-conditioned within-group then across-group attention."""
 
-    The formal/default path first aggregates selected clients within each discovered
-    group and then attends across group representations.  The optional global
-    client-attention branch reproduces the previous Stage3 fusion structure.
-    """
-
-    def __init__(self, fingerprint_dim: int, global_client_attention: bool = False):
+    def __init__(self, fingerprint_dim: int):
         super().__init__()
         if int(fingerprint_dim) <= 0:
             raise ValueError("fingerprint_dim must be positive for group_attention")
         self.fingerprint_dim = int(fingerprint_dim)
-        self.global_client_attention = bool(global_client_attention)
         self.prototype_encoder = nn.Linear(self.fingerprint_dim, 128, bias=False)
-
-        # Keep the historical module creation order when the optional global
-        # branch is enabled so group_attention_global can reproduce the prior
-        # fusion architecture under the same initialization seed.
-        if self.global_client_attention:
-            self.global_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
-        else:
-            self.global_score = None
         self.within_group_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
         self.across_group_score = nn.Sequential(nn.Linear(128, 128), nn.Tanh(), nn.Linear(128, 1))
-        if self.global_client_attention:
-            self.combine = nn.Sequential(nn.Linear(256, 128), nn.GELU(), nn.Linear(128, 128))
-        else:
-            self.combine = None
 
     def forward(self, x, mask, group_ids=None, group_prototypes=None):
         if group_ids is None or group_prototypes is None:
@@ -132,22 +62,10 @@ class GroupAwareAttentionFusion(nn.Module):
         group_mask = torch.stack(group_masks, dim=0)
         group_scores = _masked_fill_scores(self.across_group_score(group_set).squeeze(-1), group_mask)
         group_weights = torch.softmax(group_scores, dim=1).unsqueeze(-1)
-        group_repr = (group_set * group_weights).sum(dim=1)
-
-        if not self.global_client_attention:
-            return group_repr
-
-        global_scores = _masked_fill_scores(self.global_score(conditioned).squeeze(-1), mask)
-        global_weights = torch.softmax(global_scores, dim=1).unsqueeze(-1)
-        global_repr = (conditioned * global_weights).sum(dim=1)
-        return self.combine(torch.cat([global_repr, group_repr], dim=-1))
+        return (group_set * group_weights).sum(dim=1)
 
 
 def create_fusion(name: str, fingerprint_dim: int | None = None) -> nn.Module:
-    if name == "mean": return MeanFusion()
-    if name == "attention": return AttentionFusion()
-    if name == "deepsets": return DeepSetsFusion()
-    if name == "set_transformer": return SetTransformerFusion()
-    if name == "group_attention": return GroupAwareAttentionFusion(int(fingerprint_dim or 0), global_client_attention=False)
-    if name == "group_attention_global": return GroupAwareAttentionFusion(int(fingerprint_dim or 0), global_client_attention=True)
-    raise ValueError(f"unsupported fusion={name!r}")
+    if name != "group_attention":
+        raise ValueError(f"unsupported fusion={name!r}")
+    return GroupAwareAttentionFusion(int(fingerprint_dim or 0))

@@ -22,7 +22,7 @@ primary metric         = macro_f1
 Stage3 loss            = unweighted CE
 ```
 
-历史 `global_repr + group_repr` 训练结果不属于当前 formal paper pipeline；`--global-client-attention` 生成的 `group_attention_global` 也不会被本目录默认读取。
+本目录只读取 `group_attention` formal 结果。
 
 ## 1. Formal budgets
 

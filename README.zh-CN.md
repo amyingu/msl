@@ -348,33 +348,6 @@ client tokens
 
 这与论文“先恢复 latent modality groups，再尽量覆盖 groups，再跨 groups 做多模态融合”的思想一致。
 
-### 7.4 Optional historical global branch
-
-CLI：
-
-```text
---global-client-attention
-```
-
-会启用 `group_attention_global`，恢复此前结构：
-
-```text
-all-client global attention branch
-+
-within-group -> across-group branch
--> concat(global_repr, group_repr)
--> combine MLP
-```
-
-目录：
-
-```text
-group_attention/seed_101/          # 当前默认，no global
-group_attention_global/seed_101/   # 恢复旧 global + group fusion
-```
-
-你已经单独保存/重命名的历史 global+group training 结果应视为历史结果，不与当前 formal `group_attention` 混用。
-
 ## 8. Training budget
 
 正式设置：
@@ -448,9 +421,6 @@ Ours 测试不重新 discovery，但必须复用训练时的 discovered group id
 ```text
 group_attention training
 -> group_attention evaluation
-
-group_attention_global training
--> group_attention_global evaluation
 ```
 
 测试与训练的 server fusion 必须完全一致。
@@ -484,7 +454,7 @@ Stage3：
 bash mytools/runs/3training.sh
 ```
 
-`3training.sh` 不传 `--global-client-attention`，因此默认运行 formal v3 `group_attention`。
+`3training.sh` 运行 formal v3 `group_attention`。
 
 `mytools/runs/nohup-datasets/*.sh` 也是 Stage3-only runner，直接复用已经存在的 Stage1/2 artifacts。
 

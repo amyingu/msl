@@ -11,7 +11,7 @@ from MSL.training.config import (
     DATASET_TRAINING_DEFAULTS,
     FORMAL_BUDGETS,
     FORMAL_FUSION,
-    GLOBAL_CLIENT_ATTENTION_FUSION,
+    FUSIONS,
     PROTOCOL_VERSION,
     build_stage3_config,
 )
@@ -32,7 +32,7 @@ def _training_cli_module():
 def test_formal_stage3_protocol_is_frozen():
     assert PROTOCOL_VERSION == "stage3_no_d2d_formal_v3"
     assert FORMAL_FUSION == "group_attention"
-    assert GLOBAL_CLIENT_ATTENTION_FUSION == "group_attention_global"
+    assert FUSIONS == ("group_attention",)
     assert CONVERGENCE_EVAL_PANELS == 1
     assert FORMAL_BUDGETS == {
         "uci_har": (2, 3, 4),
@@ -43,24 +43,15 @@ def test_formal_stage3_protocol_is_frozen():
     assert all(values["class_weighting"] == "none" for values in DATASET_TRAINING_DEFAULTS.values())
 
 
-def test_formal_group_attention_has_no_global_client_branch_by_default():
+def test_formal_group_attention_has_no_global_client_branch():
     fusion = create_fusion("group_attention", fingerprint_dim=15)
     assert isinstance(fusion, GroupAwareAttentionFusion)
-    assert fusion.global_client_attention is False
-    assert fusion.global_score is None
-    assert fusion.combine is None
+    assert not hasattr(fusion, "global_score")
+    assert not hasattr(fusion, "combine")
     assert fusion.within_group_score is not None
     assert fusion.across_group_score is not None
-
-
-def test_global_client_attention_variant_restores_previous_branch():
-    fusion = create_fusion("group_attention_global", fingerprint_dim=15)
-    assert isinstance(fusion, GroupAwareAttentionFusion)
-    assert fusion.global_client_attention is True
-    assert fusion.global_score is not None
-    assert fusion.combine is not None
-    assert fusion.within_group_score is not None
-    assert fusion.across_group_score is not None
+    with pytest.raises(ValueError, match="unsupported fusion"):
+        create_fusion("group_attention_global", fingerprint_dim=15)
 
 
 def test_steps_per_round_is_configurable_and_positive():
@@ -84,7 +75,7 @@ def test_steps_per_round_is_configurable_and_positive():
         )
 
 
-def test_training_cli_budget_path_and_global_attention_defaults():
+def test_training_cli_budget_path_defaults():
     cli = _training_cli_module()
     base = [
         "--dataset", "mhealth",
@@ -99,10 +90,10 @@ def test_training_cli_budget_path_and_global_attention_defaults():
     assert defaults.steps_per_round == 1
     assert defaults.results_root == "results"
     assert defaults.output_root is None
-    assert defaults.global_client_attention is False
+    assert not hasattr(defaults, "global_client_attention")
 
-    enabled = cli.parse_args(base + ["--global-client-attention"])
-    assert enabled.global_client_attention is True
+    with pytest.raises(SystemExit):
+        cli.parse_args(base + ["--global-client-attention"])
 
     overridden = cli.parse_args(base + [
         "--global-rounds", "50",
@@ -116,7 +107,7 @@ def test_training_cli_budget_path_and_global_attention_defaults():
     assert overridden.output_root == "local/development-step-search/step_5"
 
 
-def test_fusion_variant_changes_only_stage3_output_namespace():
+def test_only_group_attention_fusion_is_supported():
     base = dict(
         dataset="mhealth",
         clients_per_modality=10,
@@ -127,13 +118,11 @@ def test_fusion_variant_changes_only_stage3_output_namespace():
         results_root="results",
     )
     formal = build_stage3_config(**base, fusion="group_attention")
-    historical = build_stage3_config(**base, fusion="group_attention_global")
-
-    assert formal.stage1_dir == historical.stage1_dir
-    assert formal.pretrained_encoder_dir == historical.pretrained_encoder_dir
-    assert formal.assignment_path == historical.assignment_path
     assert "/group_attention/seed_101" in formal.output_dir
-    assert "/group_attention_global/seed_101" in historical.output_dir
+    with pytest.raises(ValueError, match="unsupported fusion"):
+        build_stage3_config(**base, fusion="group_attention_global")
+    with pytest.raises(ValueError, match="unsupported fusion"):
+        build_stage3_config(**base, fusion="mean")
 
 
 def test_output_root_changes_only_training_output_path():

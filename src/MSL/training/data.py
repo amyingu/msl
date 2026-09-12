@@ -165,11 +165,8 @@ def load_stage3_artifacts(cfg: Stage3Config, device: torch.device) -> Stage3Arti
     if len(client_ids) != len(raw_clients):
         raise ValueError(f"duplicate client_id in {stage1 / 'partition.json'}")
 
-    fingerprints: dict[str, torch.Tensor] = {}
-    fingerprint_dim = 0
-    if cfg.fusion in {"group_attention", "group_attention_global"}:
-        fingerprints_path = Path(cfg.pretrained_encoder_dir).parent / "standardized.csv"
-        fingerprints, fingerprint_dim = read_standardized_fingerprints(fingerprints_path, client_ids, device)
+    fingerprints_path = Path(cfg.pretrained_encoder_dir).parent / "standardized.csv"
+    fingerprints, fingerprint_dim = read_standardized_fingerprints(fingerprints_path, client_ids, device)
 
     assignments = None
     assignment_path = None

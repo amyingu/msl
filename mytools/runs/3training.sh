@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Stage3 formal No-D2D v2 training.
-# Default fusion is group_attention = prototype conditioning -> within-group
-# attention -> across-group attention. The formal runner intentionally does not
-# pass --global-client-attention.
+# Stage3 formal No-D2D v3 training.
+# Fusion is group_attention = prototype conditioning -> within-group
+# attention -> across-group attention.
 # Frozen formal budget: global_rounds=200, steps_per_round=1, eval_every=5, seed=101.
 # B sensitivity sets: uci_har={2,3,4}, mhealth={4,5,8}, pamap2/iemocap={3,4,6}.
 

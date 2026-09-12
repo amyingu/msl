@@ -87,38 +87,7 @@ Prototype semantics：
 - Ours：使用 frozen `pred_cluster` 与 predicted-group fingerprint centroid。
 - Oracle：使用 true-modality group 与对应 fingerprint centroid。
 
-### Optional historical fusion
-
-CLI flag：
-
-```text
---global-client-attention
-```
-
-用于恢复此前的 Stage3 fusion：
-
-```text
-global client-token attention branch
-+
-within-group -> across-group branch
--> concat
--> combine MLP
-```
-
-该配置名为：
-
-```text
-group_attention_global
-```
-
-输出目录因此自然区分：
-
-```text
-.../group_attention/seed_101/          # formal v3, no global client attention
-.../group_attention_global/seed_101/   # previous global + group structure
-```
-
-两种 fusion 的 evaluation 都复用训练时同一个 `Stage3Server`，因此 train/test fusion 严格一致。
+Evaluation 复用训练时同一个 `Stage3Server`，因此 train/test fusion 严格一致。
 
 ## 4. Scheduler
 
@@ -172,7 +141,6 @@ h_i.backward(cut_i.grad)
 
 ```text
 group_attention training        -> group_attention evaluation
-group_attention_global training -> group_attention_global evaluation
 ```
 
 每个 checkpoint 只评估一个固定 panel。该 panel 由固定 seed 与 dataset/unit/B 决定；checkpoint 之间保持一致，因此曲线变化反映模型随训练 round 的变化，而不是 panel 重采样。
@@ -218,7 +186,7 @@ run_summary.json
 
 ## 9. Entry points
 
-默认正式训练（无 global client attention）：
+默认正式训练：
 
 ```bash
 python experiments/training/train.py \
@@ -234,25 +202,10 @@ python experiments/training/train.py \
   --results-root results
 ```
 
-恢复此前 global + group fusion：
-
-```bash
-python experiments/training/train.py \
-  --dataset mhealth \
-  --clients-per-modality 10 \
-  --unit fold_01 \
-  --scheduler ours \
-  --discovery-method isodata \
-  --clients-per-round 4 \
-  --global-client-attention \
-  --device cuda \
-  --results-root results
-```
-
 完整正式 Stage3 v3 sweep：
 
 ```bash
 bash mytools/runs/3training.sh
 ```
 
-`mytools/runs/3training.sh` 和 `mytools/runs/nohup-datasets/*.sh` 不传 `--global-client-attention`，因此全部运行新的 formal hierarchical group-only fusion，并直接复用已有 Stage1/2 artifacts。
+`mytools/runs/3training.sh` 和 `mytools/runs/nohup-datasets/*.sh` 全部运行 formal hierarchical group-only `group_attention`，并直接复用已有 Stage1/2 artifacts。

@@ -190,48 +190,7 @@ python experiments/training/train.py \
   --results-root results
 ```
 
-`train.py` 不提供通用 `--fusion` 参数。正式默认固定为 `group_attention`。
-
-### 4.3 恢复此前 global + group fusion
-
-如果需要恢复修改前的 Stage3 fusion，加入：
-
-```text
---global-client-attention
-```
-
-例如：
-
-```bash
-python experiments/training/train.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --scheduler ours \
-  --discovery-method isodata \
-  --clients-per-round 2 \
-  --global-client-attention \
-  --device auto \
-  --results-root results
-```
-
-该配置名为 `group_attention_global`，结构为：
-
-```text
-global client attention branch
-+
-within-group -> across-group branch
--> concat -> combine MLP
-```
-
-输出目录自动区分：
-
-```text
-.../group_attention/seed_101/          # 默认，无 global client attention
-.../group_attention_global/seed_101/   # 恢复旧 fusion
-```
-
-训练与测试始终使用同一个 fusion variant。
+`train.py` 不提供通用 `--fusion` 参数。正式路径固定为 `group_attention`。训练与测试使用同一个 fusion 模块。
 
 ## 5. Formal Stage3 budgets
 
