@@ -165,21 +165,34 @@ def condition_for_method(method: str) -> str:
     raise ResultError(f"unknown method: {method}")
 
 
-def package_root(dataset: str, clients_per_modality: int, clients_per_round: int) -> Path:
+def package_root(dataset: str, clients_per_modality: int, clients_per_round: int, results_root: str | Path = "results") -> Path:
     return (
-        Path("mytools/paper-related/paper_results")
+        Path(results_root)
+        / "paper-results"
         / dataset
-        / f"clients-per-modality-{clients_per_modality}"
+        / f"clients_per_modality_{int(clients_per_modality)}"
         / f"B{int(clients_per_round)}"
     )
 
 
-def output_tables_dir(dataset: str, clients_per_modality: int, clients_per_round: int, output_root: Path | None) -> Path:
-    return output_root if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round) / "tables"
+def output_tables_dir(
+    dataset: str,
+    clients_per_modality: int,
+    clients_per_round: int,
+    output_root: Path | None,
+    results_root: str | Path = "results",
+) -> Path:
+    return Path(output_root) if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round, results_root) / "tables"
 
 
-def output_figures_dir(dataset: str, clients_per_modality: int, clients_per_round: int, output_root: Path | None) -> Path:
-    return output_root if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round) / "figures"
+def output_figures_dir(
+    dataset: str,
+    clients_per_modality: int,
+    clients_per_round: int,
+    output_root: Path | None,
+    results_root: str | Path = "results",
+) -> Path:
+    return Path(output_root) if output_root is not None else package_root(dataset, clients_per_modality, clients_per_round, results_root) / "figures"
 
 
 def training_run_dir(results_root: Path, dataset: str, clients_per_modality: int, clients_per_round: int, unit: str, method: str, fusion: str) -> Path:

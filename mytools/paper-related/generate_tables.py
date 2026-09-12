@@ -255,7 +255,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     require_formal_budget(args.dataset, args.clients_per_round)
-    output_dir = output_tables_dir(args.dataset, args.clients_per_modality, args.clients_per_round, args.output_root)
+    output_dir = output_tables_dir(
+        args.dataset,
+        args.clients_per_modality,
+        args.clients_per_round,
+        args.output_root,
+        args.results_root,
+    )
 
     method_values = {method: _method_values(args, method) for method in args.methods}
 

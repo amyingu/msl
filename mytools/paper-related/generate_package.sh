@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Generate all paper-ready packages from frozen Stage3 formal-v2 results.
-# This script only reads existing Stage2/Stage3 artifacts; it does not retrain.
-# Formal fusion: group_attention (hierarchical group-only, no global client attention).
+# Generate paper tables/figures from frozen Stage3 group_attention results.
+# Reads results/partition, results/discovery, results/training; writes results/paper-results.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
 CLIENTS_PER_MODALITY="${CLIENTS_PER_MODALITY:-10}"
@@ -64,4 +63,4 @@ done
 
 echo "ALL_PAPER_PACKAGES = READY"
 echo "results_root=$RESULTS_ROOT"
-echo "paper_root=mytools/paper-related/paper_results"
+echo "paper_root=$RESULTS_ROOT/paper-results"

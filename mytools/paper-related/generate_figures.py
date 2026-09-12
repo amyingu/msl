@@ -136,7 +136,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     require_formal_budget(args.dataset, args.clients_per_round)
-    output_dir = output_figures_dir(args.dataset, args.clients_per_modality, args.clients_per_round, args.output_root)
+    output_dir = output_figures_dir(
+        args.dataset,
+        args.clients_per_modality,
+        args.clients_per_round,
+        args.output_root,
+        args.results_root,
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
     base = f"convergence_{args.metric}"

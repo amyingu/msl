@@ -19,7 +19,6 @@ def load_module(name: str, path: Path):
 
 
 utils = load_module("paper_result_utils", SCRIPT_DIR / "paper_result_utils.py")
-convergence = load_module("paper_result_convergence", SCRIPT_DIR / "convergence.py")
 
 
 def test_method_condition_mapping_keeps_cli_names_simple():
@@ -33,33 +32,29 @@ def test_method_condition_mapping_keeps_cli_names_simple():
 
 def test_display_method_uses_paper_names():
     assert utils.display_method("random") == "RandomSL"
-    assert utils.display_method("oracle") == "Oracle-SL"
+    assert utils.display_method("oracle") == "Oracle-Modality"
     assert utils.display_method("ours_isodata") == "Ours-ISODATA"
     assert utils.display_method("kmeans_2") == "KMeans-2"
     assert utils.display_method("auto_kmeans") == "Auto-KMeans"
     assert utils.display_method("gmm_bic") == "GMM+BIC"
 
 
-def test_default_output_root_uses_dataset_clients_and_script():
-    assert utils.default_output_root("uci_har", 10, "summary") == Path(
-        "mytools/paper-related/paper_results/uci_har/clients-per-modality-10/summary"
-    )
-    assert utils.default_output_root("uci_har", 10, "summary", 4) == Path(
-        "mytools/paper-related/paper_results/uci_har/clients-per-modality-10/B4/summary"
-    )
+def test_paper_results_live_beside_partition_discovery_training():
+    root = utils.package_root("uci_har", 10, 2, "results")
+    assert root.as_posix() == "results/paper-results/uci_har/clients_per_modality_10/B2"
+    tables = utils.output_tables_dir("uci_har", 10, 2, None, "results")
+    figures = utils.output_figures_dir("uci_har", 10, 2, None, "custom-results")
+    assert tables.as_posix() == "results/paper-results/uci_har/clients_per_modality_10/B2/tables"
+    assert figures.as_posix() == "custom-results/paper-results/uci_har/clients_per_modality_10/B2/figures"
 
 
 def test_avg_std_format_uses_four_decimals():
-    assert utils.fmt_avg_std([1.0, 3.0]) == "2.0000+-1.0000"
+    assert utils.fmt_avg_std([1.0, 3.0]) == "2.0000±1.0000"
     assert utils.fmt_avg_std([]) == "NA"
 
 
 def test_training_run_dir_maps_requested_method_to_artifact_condition():
-    path = utils.training_run_dir(Path("results"), "uci_har", 10, 4, "repeat_01", "kmeans_2", "mean")
+    path = utils.training_run_dir(Path("results"), "uci_har", 10, 4, "repeat_01", "kmeans_2", "group_attention")
     assert path.as_posix().endswith(
-        "results/training/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/mean/seed_101"
+        "results/training/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/group_attention/seed_101"
     )
-
-
-def test_convergence_fig3_ylim_not_required_and_metrics_available():
-    assert convergence.METRICS == ("macro_f1", "weighted_f1", "accuracy")

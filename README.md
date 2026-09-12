@@ -1,18 +1,17 @@
-# MSL 代码库复现说明
+# 复现指南
 
-本仓库当前 active branch 为 `V3ex/formal-nod2d`。Stage1/Stage2 负责构建单模态客户端、预训练 encoder、提取 fingerprint 并完成 unknown-modality discovery；Stage3 负责 No-D2D Split Learning 训练与 naturally paired multimodal evaluation。
+当前分支为 `v4ex/nod2d-stage3`。论文思想见 `paper-core.md`，写作参考见 `README.zh-CN.md`。
 
-正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前协议版本为 `stage3_no_d2d_formal_v3`。
+本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/paper-results/`，与 `results/partition/`、`results/discovery/`、`results/training/` 同级。
 
-## 1. 环境
+实验环境使用 conda 虚拟环境 `msl`。
 
 ```bash
-cd /home/shuang/myWorkspace/msl
 conda activate msl
 python -m pip install -r requirements.txt
 ```
 
-默认数据目录：
+数据默认放在：
 
 ```text
 local/datasets/
@@ -22,144 +21,108 @@ local/datasets/
 └── IEMOCAP/
 ```
 
-PAMAP2 和 IEMOCAP 需要先运行对应 preprocessing；UCI-HAR 和 MHEALTH 可直接由 partition stage 读取。
+## 1. 预处理（preprocessing）
 
-## 2. Stage1：partition
-
-单次示例：
+UCI-HAR 与 MHEALTH 可直接划分。PAMAP2 与 IEMOCAP 先预处理：
 
 ```bash
-python experiments/partition/build.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --results-root results
+python tools/preprocessing/prepare_pamap2.py --dataset-root ./local/datasets/PAMAP2
+
+python tools/preprocessing/prepare_iemocap.py \
+  --raw-root ./local/datasets/IEMOCAP/IEMOCAP_full/IEMOCAP_full_release \
+  --processed-root ./local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1 \
+  --cache-dir ./local/datasets/IEMOCAP/model_cache \
+  --device auto
 ```
 
-输出：
-
-```text
-results/partition/<dataset>/clients_per_modality_<N>/<unit>/
-├── partition.json
-└── true-modality.csv
-```
-
-批量运行：
+也可直接运行阶段 1 脚本（其中已包含上述命令）：
 
 ```bash
 bash mytools/runs/1partition.sh
 ```
 
-## 3. Stage2：fingerprint 与 discovery
+## 2. 阶段 1：客户端划分（client partition）
 
-### 3.1 构建 fingerprint
-
-```bash
-python experiments/discovery/build_fingerprints.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --results-root results
-```
-
-该阶段会执行客户端本地 supervised pretraining，保存 Stage2 client encoder checkpoint，并输出 raw / standardized fingerprint。
-
-批量运行：
+每个物理模态（physical modality）划分 10 个单模态客户端（unimodal client）。
 
 ```bash
-bash mytools/runs/2-1discovery-build-fingerprints.sh
-```
-
-### 3.2 discovery
-
-```bash
-python experiments/discovery/discover.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --method isodata \
-  --results-root results
-```
-
-正式 methods：
-
-```text
-isodata
-kmeans_2
-kmeans_3
-kmeans_4
-kmeans_5
-auto_kmeans
-gmm_bic
+bash mytools/runs/1partition.sh
 ```
 
 输出：
 
 ```text
-results/discovery/<dataset>/clients_per_modality_<N>/<unit>/methods/<method>/
-├── assignments.csv
-├── discovery.json
-└── after_clustering.pdf
+results/partition/<dataset>/clients_per_modality_10/<unit>/
+├── partition.json
+└── true-modality.csv
 ```
 
-其中 `assignments.csv` 的 `pred_cluster` 同时用于 Stage3 Ours 的 group-aware scheduling 和 group-aware fusion identity。
+单位（unit）：UCI-HAR 为 `repeat_01`–`repeat_05`；MHEALTH / IEMOCAP 为 `fold_01`–`fold_05`；PAMAP2 为 `fold_01`–`fold_08`。
 
-批量运行：
+## 3. 阶段 2：指纹与模态发现（fingerprint and discovery）
+
+先构建指纹（fingerprint）并保存客户端编码器（encoder）：
+
+```bash
+bash mytools/runs/2-1discovery-build-fingerprints.sh
+```
+
+再对 7 种发现方法（discovery method）聚类：
 
 ```bash
 bash mytools/runs/2-2discovery-method.sh
 ```
 
-可选 development-only ISODATA threshold search：
+正式方法：`isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`。
+
+输出：
+
+```text
+results/discovery/<dataset>/clients_per_modality_10/<unit>/
+├── fingerprints/standardized.csv
+├── fingerprints/client_encoders/*.pt
+└── methods/<method>/assignments.csv
+```
+
+ISODATA 阈值搜索（threshold search）仅开发用，正式复现不需要：
 
 ```bash
 bash mytools/runs/2-0discovery-search-isodata.sh
 ```
 
-## 4. Stage3：No-D2D Split Learning
+## 4. 阶段 3：无端到端直连的分割学习（No-D2D Split Learning）
 
-### 4.1 默认正式 fusion
+融合（fusion）固定为组注意力（group attention）：指纹原型条件化（prototype conditioning）→ 组内注意力（within-group attention）→ 组间注意力（across-group attention）。
 
-当前正式 fusion 为：
+统一设置：轮数（rounds）200，每轮步数（steps per round）1，种子（seed）101，每 5 轮评估一次，评估使用 1 个固定客户端面板（client panel）。最终指标（final metric）复用第 200 轮评估，不再单独终评。
 
-```text
-group_attention
-```
-
-它在 `stage3_no_d2d_formal_v3` 中表示：
+每轮预算 B：
 
 ```text
-client encoder
--> shared projection
--> fingerprint prototype conditioning
--> within-group attention
--> across-group attention
--> shared backbone
--> classifier
+uci_har : 2, 3, 4（主实验 B=2）
+mhealth : 4, 5, 8（主实验 B=4）
+pamap2  : 3, 4, 6（主实验 B=3）
+iemocap : 3, 4, 6（主实验 B=3）
 ```
 
-默认不包含 global client-token attention branch。
+每个 B 比较 9 个条件（condition）：随机（random）、7 个发现变体的本文方法（ours）、预言机（oracle）。
 
-Stage3 client encoders 从 Stage2 pretrained checkpoints 初始化，并继续在 Split Learning 中 fine-tune；Stage1/Stage2 artifacts 不会因 Stage3 fusion 改动而重新生成。
-
-### 4.2 单次训练
-
-Random：
+完整训练：
 
 ```bash
-python experiments/training/train.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --scheduler random \
-  --clients-per-round 2 \
-  --seed 101 \
-  --eval-every 5 \
-  --device auto \
-  --results-root results
+bash mytools/runs/3training.sh
 ```
 
-Ours：
+按数据集后台训练：
+
+```bash
+bash mytools/runs/nohup-datasets/uci_har.sh
+bash mytools/runs/nohup-datasets/mhealth.sh
+bash mytools/runs/nohup-datasets/pamap2.sh
+bash mytools/runs/nohup-datasets/iemocap.sh
+```
+
+单次示例（本文方法 / ISODATA）：
 
 ```bash
 python experiments/training/train.py \
@@ -175,68 +138,10 @@ python experiments/training/train.py \
   --results-root results
 ```
 
-Oracle：
-
-```bash
-python experiments/training/train.py \
-  --dataset uci_har \
-  --clients-per-modality 10 \
-  --unit repeat_01 \
-  --scheduler oracle \
-  --clients-per-round 2 \
-  --seed 101 \
-  --eval-every 5 \
-  --device auto \
-  --results-root results
-```
-
-`train.py` 不提供通用 `--fusion` 参数。正式路径固定为 `group_attention`。训练与测试使用同一个 fusion 模块。
-
-## 5. Formal Stage3 budgets
+输出：
 
 ```text
-uci_har : B in {2,3,4}, main B=2
-mhealth : B in {4,5,8}, main B=4
-pamap2  : B in {3,4,6}, main B=3
-iemocap : B in {3,4,6}, main B=3
-```
-
-统一设置：
-
-```text
-global_rounds   = 200
-steps_per_round = 1
-seed            = 101
-eval_every      = 5
-optimizer       = AdamW
-weight_decay    = 1e-4
-max_grad_norm   = 5.0
-Stage3 loss     = unweighted CE
-```
-
-每个 B 比较 9 个 conditions：Random、7 个 Ours discovery variants、Oracle。
-
-完整 Stage3 sweep：
-
-```bash
-bash mytools/runs/3training.sh
-```
-
-按数据集后台执行：
-
-```bash
-bash mytools/runs/nohup-datasets/uci_har.sh
-bash mytools/runs/nohup-datasets/mhealth.sh
-bash mytools/runs/nohup-datasets/pamap2.sh
-bash mytools/runs/nohup-datasets/iemocap.sh
-```
-
-这些脚本都是 Stage3-only runner，要求 `results/partition` 与 `results/discovery` 已经存在；不会重新执行 Stage1/Stage2。
-
-## 6. Stage3 outputs
-
-```text
-results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/<fusion>/seed_101/
+results/training/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
 ├── config.json
 ├── training_log.csv
 ├── posthoc_coverage.csv
@@ -245,30 +150,35 @@ results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/<fus
 └── run_summary.json
 ```
 
-显式加入 `--save-checkpoint` 时还会写出 `checkpoint_final.pt`。
+阶段 3 脚本只读已有阶段 1 / 阶段 2 结果，不会重跑划分或发现。
 
-Formal evaluation 使用 naturally paired multimodal test samples，并选择固定的 B-client panels。每个 selected client 使用自己的训练后 encoder；Ours 测试时复用 Stage2 discovery 得到的 frozen predicted group identity 与 fingerprint centroid，不在测试集上重新 clustering。
+## 5. 论文结果（paper results）
 
-## 7. Paper result generation
-
-论文后处理只读取正式 Stage3 `group_attention` 结果，不修改 `results/`。
-
-统一生成全部 formal dataset/B package：
+只读已有结果，生成表格与收敛曲线（convergence curve）：
 
 ```bash
-bash mytools/paper-related/generate_package.sh
+bash mytools/runs/4paper.sh
 ```
 
-可通过环境变量设置：
+覆盖已有输出：
 
 ```bash
-RESULTS_ROOT=results OVERWRITE=1 bash mytools/paper-related/generate_package.sh
+OVERWRITE=1 bash mytools/runs/4paper.sh
 ```
 
-输出位于：
+输出：
 
 ```text
-mytools/paper-related/paper_results/<dataset>/clients-per-modality-10/B<B>/
+results/paper-results/<dataset>/clients_per_modality_10/B<B>/
+├── tables/
+└── figures/
 ```
 
-完整规则见 `mytools/paper-related/README.md`。
+## 6. 检查
+
+```bash
+conda activate msl
+pytest tests/training/test_stage3_formal.py tests/training/test_stage3_skeleton.py tests/discovery/test_stage2_protocol.py tests/partition/test_build_partition.py tests/test_paper_results.py -q
+```
+
+已有 `results/partition/` 与 `results/discovery/` 可直接复用，不必重跑阶段 1 / 阶段 2。

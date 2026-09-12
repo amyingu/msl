@@ -1,475 +1,107 @@
-# MSL 当前论文实现与论文写作参考
+# 论文写作参考
 
-本文档只描述当前 `V3ex/formal-nod2d` active implementation。代码是 source of truth；正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前版本为 `stage3_no_d2d_formal_v3`。
+创新点摘要见 `paper-core.md`。复现命令见 `README.md`。本文只写论文可用的设定与口径，不替代代码。
 
-## 1. 研究问题与系统目标
+当前分支已实现创新点 1（模态结构发现）与创新点 2（模态感知调度），以及层级组感知融合（hierarchical group-aware fusion）。创新点 3（端侧协同加速）尚未实现，写作时不要写成已完成实验。
 
-当前系统研究 Distributed Multimodal Split Learning：
+## 1. 问题设定
 
-- 每个 distributed client 物理上都是 unimodal；
-- client population 联合覆盖多个 physical modalities；
-- server 在 Ours 条件下初始不知道 client modality identity，也不假设真实模态数 Q 已知；
-- distributed clients 训练时不要求 naturally paired multimodal samples；
-- 所有客户端共享同一个 downstream classification task。
+场景是单模态客户端（unimodal client）参与多模态任务（multimodal task）的分割学习（Split Learning）：
 
-论文完整系统思想分成三步：
+- 每个客户端物理上只持有一种模态（modality）；
+- 客户端群体联合覆盖多种物理模态（physical modality）；
+- 本文方法（Ours）不向服务器提供真实模态标签（ground-truth modality label），也不假设模态数已知；
+- 训练不要求原生配对的多模态样本（naturally paired multimodal sample）；
+- 所有客户端共享同一下游分类任务（downstream classification）。
+
+对照条件：
 
 ```text
-C1: discover who they are
-    unknown modality -> fingerprint -> latent modality clusters
-
-C2: select complementary clients and learn multimodally
-    cluster-aware scheduling -> weak multimodal SL -> group-aware fusion
-
-C3: execute selected clients efficiently
-    D2D cooperative execution for straggler mitigation
+随机（Random）：身份无关调度
+本文方法（Ours）：使用发现得到的簇身份
+预言机（Oracle）：使用真实模态身份
 ```
 
-当前 branch 实现 C1 + C2，是 No-D2D baseline；C3 尚未实现。
+三者比较的是“身份信息如何进入调度与融合”，而不是只改调度器。
 
-## 2. 数据集与正式单位
+## 2. 三个创新点（写作口径）
 
-| Dataset | Physical modalities | Q | Classes | Formal units |
+### 2.1 无标签的潜在模态簇发现
+
+客户端先独立监督预训练（supervised pretraining），再用编码器（encoder）隐空间构造指纹（fingerprint）。指纹是类别中心两两距离（class-centroid pairwise distance）拼接后的向量，并在同一正式单位（unit）内做按维标准化（z-score）。
+
+在未知模态数时，用 ISODATA 对标准化指纹聚类，得到簇隶属（cluster membership）。固定 K 的 K-Means、自动 K-Means、高斯混合模型加贝叶斯信息准则（GMM+BIC）作为发现对照。
+
+真实模态表（`true-modality.csv`）不进入本文方法的发现与训练身份；它只用于预言机、事后分析（post-hoc analysis）和测试时的物理输入路由（input routing）。
+
+### 2.2 模态感知调度与组感知融合
+
+调度：在发现簇上做固定预算的组轮转（fixed-budget group round-robin），每轮选 B 个不同客户端，尽量覆盖不同簇。预言机在真实模态组上使用同一调度算法。
+
+训练：一轮只做一次调度，再对已选客户端做共同标签弱绑定（common-label weak binding）。各客户端样本标签对齐，但不是同一事件的原生配对。损失为不加权交叉熵（unweighted cross entropy）。客户端编码器与服务器联合训练，但不做联邦平均（FedAvg）。
+
+融合（fusion）名称仍为组注意力（group attention），语义是层级仅组路径：
+
+```text
+客户端令牌（client token）
+-> 指纹原型条件化（prototype conditioning）
+-> 组内注意力（within-group attention）
+-> 组间注意力（across-group attention）
+-> 共享骨干与分类器（shared backbone and classifier）
+```
+
+随机条件把每个被选客户端视为单例组（singleton group），原型为零向量。本文方法使用预测簇与预测组指纹质心。预言机使用真实模态组与对应质心。测试复用训练时冻结的身份与原型，不在测试集上重新聚类。
+
+### 2.3 异构端侧协同加速（规划）
+
+不同客户端编码器计算速度不一致会造成掉队者（straggler），拉长同步分割学习的服务器等待。规划引入端侧协同计算（on-device cooperative computation），在保持客户端模型更新关系正确的前提下缩短等待。当前仓库没有这条系统路径，也没有对应实验结果。
+
+## 3. 数据与正式预算
+
+| 数据集 | 物理模态 | 模态数 Q | 类别数 | 正式单位 |
 | --- | --- | ---: | ---: | --- |
-| UCI-HAR | acc, gyro | 2 | 6 | 5 repeats |
-| MHEALTH | acc, gyro, mag, ecg | 4 | 12 | 5 subject folds |
-| PAMAP2 | acc, gyro, mag | 3 | 12 | 8 LOSO folds |
-| IEMOCAP | audio, video, text | 3 | 4 | 5 session-LOSO folds |
+| UCI-HAR | 加速度计（accelerometer）、陀螺仪（gyroscope） | 2 | 6 | 5 次重复（repeat） |
+| MHEALTH | 加速度计、陀螺仪、磁力计（magnetometer）、心电（ECG） | 4 | 12 | 5 折（fold） |
+| PAMAP2 | 加速度计、陀螺仪、磁力计 | 3 | 12 | 8 折留一主体（LOSO） |
+| IEMOCAP | 音频（audio）、视频（video）、文本（text） | 3 | 4 | 5 折留一会话（session LOSO） |
 
-每个 physical modality 正式构造 10 个 clients。
+每个物理模态正式构造 10 个客户端。阶段 3 训练种子固定为 101。论文均值±标准差（mean±std）只在独立折 / 重复之间统计。
 
-Formal statistics 的独立单位是 folds/repeats，不是 training seeds。Stage3 每个 unit/condition 使用同一个 matched seed `101`。
-
-## 3. Stage1：unimodal client partition
-
-Stage1 把每个 physical modality 的 canonical training samples 划分给多个 unimodal clients。client ID 不编码 modality name。
-
-核心 artifacts：
+每轮客户端预算 B：
 
 ```text
-results/partition/<dataset>/clients_per_modality_10/<unit>/
-├── partition.json
-└── true-modality.csv
+uci_har : {2, 3, 4}，主实验 B=2
+mhealth : {4, 5, 8}，主实验 B=4
+pamap2  : {3, 4, 6}，主实验 B=3
+iemocap : {3, 4, 6}，主实验 B=3
 ```
 
-`true-modality.csv` 不作为 Ours 的 discovery/training identity 输入；它用于 Oracle、post-hoc metrics，以及 paired-test simulator 的 physical-input routing。
+每个 B 共 9 个条件：随机、7 个发现变体的本文方法、预言机。
 
-## 4. Stage2：client pretraining、fingerprint、discovery
+## 4. 评估与记录
 
-### 4.1 Client encoder pretraining
+测试样本是数据集原生的配对多模态样本。每个检查点（checkpoint）用同一个由种子决定的 B 客户端面板（client panel），因此收敛曲线（convergence curve）反映模型随轮次变化，而不是面板重采样。
 
-每个 client 独立执行 supervised local pretraining：
+- 每 5 轮评估一次；
+- 正式训练 200 轮；
+- `metrics_final.json` 直接复用最后一次收敛评估（即第 200 轮）；
+- 主指标为宏平均 F1（macro-F1），同时报告准确率（accuracy）与加权 F1（weighted-F1）。
 
-\[
-z=E_i(x),\qquad \hat y=W_i z+b_i,
-\]
-
-\[
-\mathcal L_i=CE(\hat y,y).
-\]
-
-所有 client encoder 最终输出 128-d latent。
-
-重要：当前代码会保存 Stage2 client encoder checkpoint，并在 Stage3 加载这些 checkpoint 作为 client encoder initialization。Stage3 会继续通过 Split Learning fine-tune client encoders。
-
-因此当前链路是：
+完整扫掠期望 621 次阶段 3 运行。论文后处理只读 `results/`，写入：
 
 ```text
-Stage2 pretrained client encoder
--> Stage3 initialization
--> Split Learning fine-tuning
+results/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ```
 
-不是 fresh Stage3 client initialization。
+表格包括性能、调度机制（训练期真实模态全覆盖率）、相对预言机的达标轮次 / 相对随机的加速，以及发现质量（估计簇数、ARI、NMI、匈牙利准确率）。
 
-### 4.2 Fingerprint
-
-对 client i 和 class c：
-
-\[
-\mu_{i,c}=\frac{1}{|D_{i,c}|}\sum_{(x,y)\in D_i,y=c}E_i(x).
-\]
-
-对每对 classes：
-
-\[
-d_{i,c,c'}=\|\mu_{i,c}-\mu_{i,c'}\|_2.
-\]
-
-fingerprint 是所有 class-pair distances 按固定顺序拼接：
-
-\[
-f_i=[d_{i,1,2},d_{i,1,3},...,d_{i,C-1,C}].
-\]
-
-之后在 formal unit 内做 dimension-wise z-score，得到 standardized fingerprint。
-
-### 4.3 Discovery
-
-正式 methods：
+## 5. 结果目录
 
 ```text
-isodata
-kmeans_2
-kmeans_3
-kmeans_4
-kmeans_5
-auto_kmeans
-gmm_bic
+results/partition/      阶段 1 划分
+results/discovery/      阶段 2 指纹与聚类
+results/training/       阶段 3 组注意力训练
+results/paper-results/  论文表图
 ```
 
-Ours primary unknown-Q method 是 ISODATA；fixed-K KMeans 是 references。
-
-输出：
-
-```text
-results/discovery/<dataset>/clients_per_modality_10/<unit>/
-├── fingerprints/
-│   ├── standardized.csv
-│   └── client_encoders/client_XXX.pt
-└── methods/<method>/assignments.csv
-```
-
-`assignments.csv` schema：
-
-```text
-client_id,pred_cluster
-```
-
-### 4.4 Stage2 -> Stage3 interface
-
-当前接口不止 `pred_cluster`：
-
-```text
-Stage2 client encoder checkpoints
--> Stage3 client initialization
-
-standardized fingerprints
--> fixed group fingerprint centroid/prototype
-
-assignments.csv pred_cluster
--> Ours group-aware scheduler
--> Ours group-aware fusion identity
-```
-
-Ours 不使用 hidden true modality 来形成这些 predicted groups。
-
-## 5. Stage3：cluster-aware No-D2D Split Learning
-
-### 5.1 Conditions
-
-```text
-Random
-Ours x 7 discovery methods
-Oracle
-```
-
-可以把三者理解为不同 identity-information conditions：
-
-```text
-Random: identity-unaware
-Ours: discovered-identity-aware
-Oracle: true-identity-aware
-```
-
-比较目标是 discovered identity 对完整 collaboration mechanism 的价值，而不是把提升归因于 scheduler alone。
-
-### 5.2 Formal client budget B
-
-```text
-uci_har : B in {2,3,4}, main B=2
-mhealth : B in {4,5,8}, main B=4
-pamap2  : B in {3,4,6}, main B=3
-iemocap : B in {3,4,6}, main B=3
-```
-
-shell 中枚举顺序不代表 main B。
-
-### 5.3 Scheduler
-
-Random：
-
-```text
-random.sample(B distinct clients)
-```
-
-Ours：
-
-```text
-predicted cluster membership
--> fixed-budget group round-robin
--> 尽量覆盖不同 discovered groups
-```
-
-Oracle 使用 true modality groups，但调度算法与 Ours 同类。
-
-Cluster numeric labels 无语义；scheduler 会按 membership canonicalize，保证同一 partition membership 在相同 seed 下不受 cluster ID permutation 影响。
-
-### 5.4 Common-label weak binding
-
-对本轮 selected clients：
-
-\[
-S_t=\{i_1,...,i_B\}.
-\]
-
-计算共同 label intersection：
-
-\[
-\mathcal C_t=\bigcap_{i\in S_t}\mathcal Y_i.
-\]
-
-每个 selected client 都使用相同 common labels 和 per-label counts，但具体 sample independently drawn。因此同一 batch position 的各 client samples 有相同 class label，却不是 naturally paired samples。
-
-这就是 weak multimodal binding。
-
-Formal Stage3 minibatch 已在当前共同标签集合上平衡，因此 loss 使用 unweighted CE。
-
-### 5.5 Split Learning
-
-每个 selected client：
-
-\[
-h_i=E_i(x_i).
-\]
-
-cut：
-
-\[
-\tilde h_i=detach(h_i),\quad \tilde h_i.requires\_grad=True.
-\]
-
-server：
-
-```text
-cut tokens
--> projection
--> fusion
--> backbone
--> classifier
--> cross entropy
-```
-
-server backward 得到：
-
-\[
-g_i=\partial L/\partial \tilde h_i.
-\]
-
-客户端再执行：
-
-\[
-h_i.backward(g_i).
-\]
-
-不存在 FedAvg。
-
-## 6. Server backend
-
-`Stage3Server` 是一套共享后端：
-
-```text
-Shared projection:
-Linear(128,128) -> LayerNorm -> GELU
-
-Fusion:
-group_attention
-
-Shared backbone:
-Linear(128,128) -> GELU -> Dropout
-
-Classifier:
-Linear(128,num_classes)
-```
-
-多种 modality-specific client encoders 先把异构原始输入映射成统一 128-d latent；服务器只处理统一 token representations。
-
-## 7. Formal fusion：hierarchical group attention
-
-当前 formal `group_attention` 已更新为 **没有 global client-attention branch** 的层级 fusion。
-
-### 7.1 Prototype conditioning
-
-对 client token：
-
-\[
-z_i=P(E_i(x_i)).
-\]
-
-根据 client group g_i 使用固定 Stage2 group fingerprint centroid p_gi：
-
-\[
-\tilde z_i=z_i+\tanh(W_p p_{g_i}).
-\]
-
-Prototype semantics：
-
-```text
-Random -> singleton groups + zero prototypes
-Ours   -> predicted groups + predicted-group fingerprint centroids
-Oracle -> true groups + true-group fingerprint centroids
-```
-
-### 7.2 Within-group attention
-
-同一 group 中可能有多个 selected clients：
-
-\[
-r_g=\sum_{i:g_i=g}\alpha_i\tilde z_i.
-\]
-
-其语义是先把同一个 modality-like cluster 的多个 client tokens 聚合成一个 group representation。
-
-### 7.3 Across-group attention
-
-得到：
-
-\[
-r_1,r_2,...,r_G
-\]
-
-之后执行：
-
-\[
-r_{multi}=AcrossGroupAttention(\{r_g\}).
-\]
-
-`r_multi` 直接作为 128-d fused multimodal representation 进入 server backbone/classifier。
-
-因此 formal C2 数据流是：
-
-```text
-client tokens
--> discovered/known group identity
--> within-group aggregation
--> across-group multimodal attention
--> classification
-```
-
-这与论文“先恢复 latent modality groups，再尽量覆盖 groups，再跨 groups 做多模态融合”的思想一致。
-
-## 8. Training budget
-
-正式设置：
-
-```text
-global_rounds   = 200
-steps_per_round = 1
-seed            = 101
-eval_every      = 5
-optimizer       = AdamW
-weight_decay    = 1e-4
-max_grad_norm   = 5.0
-Stage3 loss     = unweighted CE
-```
-
-200 rounds 表示统一固定 scheduling/optimization budget，不要求各方法训练到 asymptotic convergence。研究重点是相同预算下的 accuracy 与 learning-speed comparison。
-
-## 9. Formal evaluation
-
-### 9.1 Client-panel evaluation
-
-测试不是 modality-wise averaging 所有 encoders。
-
-每个 final panel 选择 B 个具体 trained clients。对 naturally paired test sample j，例如：
-
-```text
-acc_j
-gyro_j
-mag_j
-ecg_j
-```
-
-如果 panel 为：
-
-```text
-client_03 -> acc
-client_11 -> gyro
-client_27 -> mag
-client_35 -> ecg
-```
-
-则：
-
-```text
-acc_j  -> client_03.encoder -> token_03
-gyro_j -> client_11.encoder -> token_11
-mag_j  -> client_27.encoder -> token_27
-ecg_j  -> client_35.encoder -> token_35
-```
-
-server 收到 B 个 client tokens，再走与训练相同的 fusion/backend。
-
-如果 panel 里两个 clients 属于同一 physical modality，同一个 paired-test modality slice 会分别通过两个不同 trained client encoders，产生两个 client tokens；token count 始终是 B。
-
-### 9.2 true modality routing vs server identity
-
-`true-modality.csv` 在 test simulator 中用于决定一个物理 client 应读取 paired sample 的哪一模态输入。
-
-这与服务器使用的 identity context 是两件事：
-
-```text
-Random server identity -> none / singleton / zero prototype
-Ours server identity   -> frozen pred_cluster + predicted centroid
-Oracle server identity -> true group + true-group centroid
-```
-
-Ours 测试不重新 discovery，但必须复用训练时的 discovered group identity/prototype。
-
-### 9.3 Train/test fusion consistency
-
-```text
-group_attention training
--> group_attention evaluation
-```
-
-测试与训练的 server fusion 必须完全一致。
-
-### 9.4 Final statistics
-
-- convergence evaluation：每 5 rounds，1 fixed panel；
-- final metric：不再执行独立 final evaluation，直接复用最后一次 convergence evaluation（formal run 即 round 200）；
-- 因此每个 fold/repeat 的 run-level final metric 与 convergence curve 的最终点完全一致；
-- panel std 只描述 client-panel composition sensitivity；
-- 论文 mean±std 在独立 folds/repeats 之间统计。
-
-## 10. Formal run scripts
-
-Stage1：
-
-```bash
-bash mytools/runs/1partition.sh
-```
-
-Stage2：
-
-```bash
-bash mytools/runs/2-1discovery-build-fingerprints.sh
-bash mytools/runs/2-2discovery-method.sh
-```
-
-Stage3：
-
-```bash
-bash mytools/runs/3training.sh
-```
-
-`3training.sh` 运行 formal v3 `group_attention`。
-
-`mytools/runs/nohup-datasets/*.sh` 也是 Stage3-only runner，直接复用已经存在的 Stage1/2 artifacts。
-
-## 11. Paper result pipeline
-
-正式论文结果工具默认只读取：
-
-```text
-.../<condition>/group_attention/seed_101/
-```
-
-统一入口：
-
-```bash
-bash mytools/paper-related/generate_package.sh
-```
-
-该脚本按 `mytools/runs/3training.sh` 相同风格，通过环境变量和 dataset/B loops 处理全部 formal packages。详细说明见 `mytools/paper-related/README.md`。
+阶段 1 / 阶段 2 产物可跨阶段 3 融合定义复用。协议版本字段仍为 `stage3_no_d2d_formal_v3`。

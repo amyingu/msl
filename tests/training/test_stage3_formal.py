@@ -222,6 +222,8 @@ def test_paper_package_script_matches_runs_style_and_formal_budgets():
     assert "for b in 4 5 8; do" in text
     assert text.count("for b in 3 4 6; do") == 2
     assert "group_attention_global" not in text
+    assert 'echo "paper_root=$RESULTS_ROOT/paper-results"' in text
+    assert Path("mytools/runs/4paper.sh").exists()
 
 
 def test_group_canonicalization_ignores_numeric_cluster_labels():
