@@ -201,6 +201,7 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "test_semantics": "naturally_paired_multimodal_samples_with_one_token_per_selected_client; evaluation uses the same fusion module as training",
         "fingerprint_dim": int(fingerprint_dim),
         "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS,
+        "groupaware_initial_eval_round": 0,
         "final_metric_source": "last_convergence_evaluation",
         "execution_mode": "no_d2d",
         "system_accounting": "logical_synchronous_split_learning",
@@ -348,6 +349,21 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     successful_steps = 0
     skipped_steps = 0
 
+    def record_curve(round_index: int) -> None:
+        metrics = _evaluate_for_curve(cfg, server, artifacts, true_modality, test_payload, device, max_eval_batches)
+        convergence_rows.append(
+            {
+                "round": round_index,
+                "successful_steps": successful_steps,
+                "cumulative_training_seconds": train_seconds,
+                "elapsed_wall_seconds": time.perf_counter() - start_wall,
+                **metrics,
+            }
+        )
+
+    if cfg.eval_every > 0:
+        record_curve(0)
+
     for round_index in range(1, total_rounds + 1):
         # One round means exactly one scheduling decision. The selected client
         # panel remains fixed while fresh weakly-bound minibatches are sampled
@@ -439,29 +455,11 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
             )
         )
 
-        if cfg.eval_every > 0 and (round_index == 1 or round_index % cfg.eval_every == 0):
-            metrics = _evaluate_for_curve(cfg, server, artifacts, true_modality, test_payload, device, max_eval_batches)
-            convergence_rows.append(
-                {
-                    "round": round_index,
-                    "successful_steps": successful_steps,
-                    "cumulative_training_seconds": train_seconds,
-                    "elapsed_wall_seconds": time.perf_counter() - start_wall,
-                    **metrics,
-                }
-            )
+        if cfg.eval_every > 0 and round_index % cfg.eval_every == 0:
+            record_curve(round_index)
 
     if not convergence_rows or convergence_rows[-1]["round"] != total_rounds:
-        metrics = _evaluate_for_curve(cfg, server, artifacts, true_modality, test_payload, device, max_eval_batches)
-        convergence_rows.append(
-            {
-                "round": total_rounds,
-                "successful_steps": successful_steps,
-                "cumulative_training_seconds": train_seconds,
-                "elapsed_wall_seconds": time.perf_counter() - start_wall,
-                **metrics,
-            }
-        )
+        record_curve(total_rounds)
 
     last_eval = convergence_rows[-1]
     final_metric_keys = (

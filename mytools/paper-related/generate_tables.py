@@ -153,7 +153,7 @@ def build_target(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
       P = max Oracle convergence metric on that unit
       T = ratio * P
       r = first recorded round where the method reaches T, or None
-      s = 0 if r is None else (200 - r) / (200 - 1)
+      s = 0 if r is None else (200 - r) / (200 - 0)
 
     Random is not a baseline. Scores are always in [0, 1]; larger is faster.
     """

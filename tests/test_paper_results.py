@@ -53,21 +53,21 @@ def test_avg_std_format_uses_four_decimals():
     assert utils.fmt_avg_std([]) == "NA"
 
 
-def test_convergence_rounds_start_at_one():
-    assert utils.convergence_rounds()[0] == 1
-    assert utils.convergence_rounds()[:3] == (1, 5, 10)
+def test_convergence_rounds_start_at_pretrain():
+    assert utils.convergence_rounds()[0] == 0
+    assert utils.convergence_rounds()[:3] == (0, 5, 10)
     assert utils.convergence_rounds()[-1] == 200
 
 
 def test_budget_earliness_is_one_at_first_eval_and_zero_if_missed():
-    assert utils.budget_earliness(1) == 1.0
+    assert utils.budget_earliness(0) == 1.0
     assert utils.budget_earliness(200) == 0.0
     assert utils.budget_earliness(None) == 0.0
-    assert abs(utils.budget_earliness(100) - (200 - 100) / (200 - 1)) < 1e-12
+    assert abs(utils.budget_earliness(100) - (200 - 100) / (200 - 0)) < 1e-12
 
 
 def test_training_run_dir_maps_requested_method_to_artifact_condition():
     path = utils.training_run_dir(Path("results"), "uci_har", 10, 4, "repeat_01", "kmeans_2", "group_attention")
     assert path.as_posix().endswith(
-        "results/training-server-fusion/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/group_attention/seed_101"
+        "results/training/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/group_attention/seed_101"
     )
