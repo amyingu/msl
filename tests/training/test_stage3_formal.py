@@ -9,7 +9,6 @@ import pytest
 from MSL.training.config import (
     CONVERGENCE_EVAL_PANELS,
     DATASET_TRAINING_DEFAULTS,
-    FINAL_EVAL_PANELS,
     FORMAL_BUDGETS,
     FORMAL_FUSION,
     GLOBAL_CLIENT_ATTENTION_FUSION,
@@ -31,11 +30,10 @@ def _training_cli_module():
 
 
 def test_formal_stage3_protocol_is_frozen():
-    assert PROTOCOL_VERSION == "stage3_no_d2d_formal_v2"
+    assert PROTOCOL_VERSION == "stage3_no_d2d_formal_v3"
     assert FORMAL_FUSION == "group_attention"
     assert GLOBAL_CLIENT_ATTENTION_FUSION == "group_attention_global"
     assert CONVERGENCE_EVAL_PANELS == 1
-    assert FINAL_EVAL_PANELS == 5
     assert FORMAL_BUDGETS == {
         "uci_har": (2, 3, 4),
         "mhealth": (4, 5, 8),
@@ -180,7 +178,15 @@ def test_round_semantics_schedule_once_then_multiple_fresh_bindings():
     assert source.count("selected_ids = scheduler.sample_round()") == 1
 
 
-def test_training_run_scripts_use_formal_v2_default_without_global_flag():
+def test_final_metrics_reuse_last_convergence_evaluation():
+    source = inspect.getsource(run_stage3_training)
+    assert "_evaluate_final(" not in source
+    assert "last_eval = convergence_rows[-1]" in source
+    assert '"final_metric_source": "last_convergence_evaluation"' in source
+    assert "final_metrics = {key: last_eval[key] for key in final_metric_keys if key in last_eval}" in source
+
+
+def test_training_run_scripts_use_formal_v3_default_without_global_flag():
     scripts = [
         Path("mytools/runs/3training.sh"),
         Path("mytools/runs/nohup-datasets/uci_har.sh"),
