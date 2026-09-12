@@ -5,7 +5,7 @@
 正式协议：
 
 ```text
-protocol_version      = stage3_no_d2d_formal_v2
+protocol_version      = stage3_no_d2d_formal_v3
 fusion                = group_attention
 fusion architecture   = prototype conditioning
                         -> within-group attention
@@ -17,7 +17,7 @@ steps per round       = 1
 seed                   = 101
 eval every             = 5
 convergence panels     = 1
-final panels           = 5
+final metric source    = last convergence evaluation
 primary metric         = macro_f1
 Stage3 loss            = unweighted CE
 ```
@@ -59,7 +59,7 @@ accuracy
 weighted_f1
 ```
 
-已经是该 fold/repeat 内 5 个 fixed final panels 的 mean。
+直接复用该 fold/repeat 的最后一次 convergence evaluation；formal run 中即 round 200 的 fixed single-panel metric。
 
 论文 mean±std 在独立 folds/repeats 的 run-level metrics 上统计：
 
@@ -70,11 +70,11 @@ PAMAP2  : 8 folds
 IEMOCAP : 5 folds
 ```
 
-panel-level std 只描述同一个 trained model 对 client-panel composition 的敏感性，不作为论文独立重复实验 std。
+论文 mean±std 仅在独立 folds/repeats 的 run-level final metrics 上统计；不再进行额外 panel-level final averaging。
 
 ## 3. Input paths
 
-Stage3 formal-v2：
+Stage3 formal-v3：
 
 ```text
 results/training/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
@@ -260,7 +260,7 @@ python mytools/paper-related/generate_figures.py \
 
 ## 9. Expected run counts
 
-完整 Stage3 formal-v2 sweep：
+完整 Stage3 formal-v3 sweep：
 
 ```text
 uci_har  = 5 units × 3 B × 9 conditions = 135
