@@ -1,6 +1,6 @@
 # Stage3 Formal No-D2D Protocol
 
-本文件冻结 `V3ex/formal-nod2d` 当前 Stage3 正式实验协议。正式结果以本协议与代码中的 `stage3_no_d2d_formal_v2` 为准。
+本文件冻结 `V3ex/formal-nod2d` 当前 Stage3 正式实验协议。正式结果以本协议与代码中的 `stage3_no_d2d_formal_v3` 为准。
 
 ## 1. Research chain
 
@@ -33,9 +33,10 @@ Stage1 与 Stage2 artifacts 独立于本次 Stage3 fusion 定义，因此已有 
 - max grad norm：5.0。
 - formal rounds：200。
 - training seed：101。
-- convergence evaluation：每 5 rounds，1 个固定 client panel。
-- final evaluation：5 个固定 client panels；每个 fold/repeat 的 5-panel mean 是 run-level final metric。
-- 论文 mean±std 在独立 folds/repeats 之间统计；panel std 只表示 client-composition sensitivity。
+- convergence evaluation：每 5 rounds，使用 1 个由固定 seed 确定的 client panel；同一 run 的所有 checkpoint 使用同一个 panel。
+- final metric：不再执行独立 final evaluation；`metrics_final.json` 直接复用最后一次 convergence evaluation（formal run 即 round 200）的指标。
+- 因此 convergence curve 的 round-200 endpoint 与该 run 的 `metrics_final.json` 完全同口径、同数值。
+- 论文 mean±std 仅在独立 folds/repeats 的 run-level final metrics 之间统计。
 
 固定训练预算的目的不是要求各方法收敛，而是在相同的 200 次 scheduling / optimization opportunity 下比较训练速度与最终精度。
 
@@ -47,7 +48,7 @@ Stage1 与 Stage2 artifacts 独立于本次 Stage3 fusion 定义，因此已有 
 group_attention
 ```
 
-但 `stage3_no_d2d_formal_v2` 中它的定义是 **hierarchical group-only fusion**，不包含 all-client global attention branch。
+但 `stage3_no_d2d_formal_v3` 中它的定义是 **hierarchical group-only fusion**，不包含 all-client global attention branch。
 
 对 selected client `i`：
 
@@ -113,7 +114,7 @@ group_attention_global
 输出目录因此自然区分：
 
 ```text
-.../group_attention/seed_101/          # formal v2, no global client attention
+.../group_attention/seed_101/          # formal v3, no global client attention
 .../group_attention_global/seed_101/   # previous global + group structure
 ```
 
@@ -174,7 +175,7 @@ group_attention training        -> group_attention evaluation
 group_attention_global training -> group_attention_global evaluation
 ```
 
-同一个 checkpoint 内可缓存 unique selected clients 的 encoder + projection token，并在多个 panels 之间复用；缓存不跨 checkpoint，不改变 logits 或 metrics。
+每个 checkpoint 只评估一个固定 panel。该 panel 由固定 seed 与 dataset/unit/B 决定；checkpoint 之间保持一致，因此曲线变化反映模型随训练 round 的变化，而不是 panel 重采样。
 
 ## 7. Formal budgets
 
@@ -196,7 +197,7 @@ results/partition/<dataset>/clients_per_modality_<N>/<unit>/
 results/discovery/<dataset>/clients_per_modality_<N>/<unit>/
 ```
 
-正式 Stage3 v2 输出：
+正式 Stage3 v3 输出：
 
 ```text
 results/training/<dataset>/clients_per_modality_<N>/B<B>/<unit>/<condition>/group_attention/seed_101/
@@ -213,7 +214,7 @@ metrics_final.json
 run_summary.json
 ```
 
-`config.json` 记录 `protocol_version=stage3_no_d2d_formal_v2`、fusion architecture、Stage1/2 artifact provenance 和测试语义。
+`config.json` 记录 `protocol_version=stage3_no_d2d_formal_v3`、fusion architecture、Stage1/2 artifact provenance、`groupaware_curve_panels=1` 与 `final_metric_source=last_convergence_evaluation`。
 
 ## 9. Entry points
 
@@ -248,7 +249,7 @@ python experiments/training/train.py \
   --results-root results
 ```
 
-完整正式 Stage3 v2 sweep：
+完整正式 Stage3 v3 sweep：
 
 ```bash
 bash mytools/runs/3training.sh
