@@ -2,7 +2,7 @@
 
 本仓库当前 active branch 为 `V3ex/formal-nod2d`。Stage1/Stage2 负责构建单模态客户端、预训练 encoder、提取 fingerprint 并完成 unknown-modality discovery；Stage3 负责 No-D2D Split Learning 训练与 naturally paired multimodal evaluation。
 
-正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前协议版本为 `stage3_no_d2d_formal_v2`。
+正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前协议版本为 `stage3_no_d2d_formal_v3`。
 
 ## 1. 环境
 
@@ -126,7 +126,7 @@ bash mytools/runs/2-0discovery-search-isodata.sh
 group_attention
 ```
 
-它在 `stage3_no_d2d_formal_v2` 中表示：
+它在 `stage3_no_d2d_formal_v3` 中表示：
 
 ```text
 client encoder
