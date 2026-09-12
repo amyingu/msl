@@ -18,7 +18,6 @@ from MSL.training.config import (
     BATCH_SEMANTICS,
     BINDING_PROTOCOL,
     CONVERGENCE_EVAL_PANELS,
-    FINAL_EVAL_PANELS,
     LABEL_ALLOCATION,
     LATENT_DIMENSION,
     PROJECTION_DIMENSION,
@@ -183,21 +182,6 @@ def _evaluate_for_curve(cfg, server, artifacts, clients_by_id, encoder_banks, tr
     return evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
 
 
-def _evaluate_final(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches):
-    if _is_groupaware_fusion(cfg.fusion):
-        return _evaluate_groupaware(
-            cfg,
-            server=server,
-            artifacts=artifacts,
-            true_modality=true_modality,
-            test_payload=test_payload,
-            device=device,
-            num_panels=FINAL_EVAL_PANELS,
-            max_eval_batches=max_eval_batches,
-        )
-    return evaluate_paired(server, clients_by_id, encoder_banks, test_payload, cfg.batch_size, device, max_batches=max_eval_batches)
-
-
 def _resolved_config(cfg, device, fingerprint_dim):
     return {
         **cfg.to_dict(),
@@ -226,7 +210,7 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "test_semantics": "naturally_paired_multimodal_samples_with_one_token_per_selected_client; evaluation uses the same fusion module as training",
         "fingerprint_dim": int(fingerprint_dim),
         "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS if _is_groupaware_fusion(cfg.fusion) else None,
-        "groupaware_final_panels": FINAL_EVAL_PANELS if _is_groupaware_fusion(cfg.fusion) else None,
+        "final_metric_source": "last_convergence_evaluation",
     }
 
 
@@ -427,7 +411,22 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
             }
         )
 
-    final_metrics = _evaluate_final(cfg, server, artifacts, clients_by_id, encoder_banks, true_modality, test_payload, device, max_eval_batches)
+    last_eval = convergence_rows[-1]
+    final_metric_keys = (
+        "accuracy",
+        "accuracy_std",
+        "macro_f1",
+        "macro_f1_std",
+        "weighted_f1",
+        "weighted_f1_std",
+        "num_panels",
+        "full_coverage_panel_fraction",
+        "mean_num_true_modalities",
+        "full_coverage_macro_f1_mean",
+        "incomplete_coverage_macro_f1_mean",
+        "full_minus_incomplete_macro_f1",
+    )
+    final_metrics = {key: last_eval[key] for key in final_metric_keys if key in last_eval}
     posthoc_rows, posthoc_summary = _posthoc_rows(train_rows, true_modality)
     write_csv(out / "training_log.csv", train_rows, TRAINING_FIELDS)
     write_csv(out / "posthoc_coverage.csv", posthoc_rows, POSTHOC_FIELDS)
@@ -445,6 +444,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         "seed": cfg.seed,
         "round": total_rounds,
         "training_completed": bool(total_rounds == cfg.global_rounds),
+        "final_metric_source": "last_convergence_evaluation",
         **final_metrics,
     }
     write_json(out / "metrics_final.json", final)
