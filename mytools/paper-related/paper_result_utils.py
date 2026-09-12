@@ -16,6 +16,7 @@ FUSIONS = ("group_attention",)
 DISCOVERY_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic")
 TRAINING_METHODS = ("random", "ours_isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic", "oracle")
 TARGET_RATIOS = (0.60, 0.75, 0.90)
+FIRST_EVAL_ROUND = 1
 FINAL_ROUND = 200
 EVAL_EVERY = 5
 TRAINING_SEED = 101
@@ -198,7 +199,7 @@ def output_figures_dir(
 def training_run_dir(results_root: Path, dataset: str, clients_per_modality: int, clients_per_round: int, unit: str, method: str, fusion: str) -> Path:
     return (
         results_root
-        / "training"
+        / "training-server-fusion"
         / dataset
         / f"clients_per_modality_{clients_per_modality}"
         / f"B{clients_per_round}"
@@ -226,6 +227,22 @@ def add_training_args(parser: argparse.ArgumentParser) -> None:
     add_common_dataset_args(parser)
     parser.add_argument("--fusion", default="group_attention", choices=FUSIONS)
     parser.add_argument("--methods", nargs="+", choices=TRAINING_METHODS, default=list(TRAINING_METHODS))
+
+
+def convergence_rounds() -> tuple[int, ...]:
+    """Formal curve points: round 1, then every EVAL_EVERY rounds through FINAL_ROUND."""
+    periodic = tuple(range(EVAL_EVERY, FINAL_ROUND + 1, EVAL_EVERY))
+    return (FIRST_EVAL_ROUND,) + periodic if FIRST_EVAL_ROUND not in periodic else periodic
+
+
+def budget_earliness(first_round: int | None, *, final_round: int = FINAL_ROUND, first_eval_round: int = FIRST_EVAL_ROUND) -> float:
+    """Scheme A: 0 if the target is never hit, else (R - r) / (R - t0) in [0, 1]."""
+    if first_round is None:
+        return 0.0
+    span = int(final_round) - int(first_eval_round)
+    if span <= 0:
+        raise ResultError("final_round must be greater than first_eval_round")
+    return (int(final_round) - int(first_round)) / span
 
 
 def require_formal_budget(dataset: str, clients_per_round: int) -> None:

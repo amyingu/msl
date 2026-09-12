@@ -10,6 +10,53 @@ def _masked_fill_scores(scores: torch.Tensor, mask: torch.Tensor) -> torch.Tenso
     return scores.masked_fill(~mask, torch.finfo(scores.dtype).min)
 
 
+def _within_group_reps(conditioned: torch.Tensor, mask: torch.Tensor, group_ids: torch.Tensor, score_fn: nn.Module) -> tuple[torch.Tensor, torch.Tensor]:
+    """Batched within-group softmax pool. Same math as per-sample unique-and-softmax."""
+    batch_size, num_tokens, dim = conditioned.shape
+    scores = score_fn(conditioned).squeeze(-1)
+    if batch_size == 0:
+        return conditioned.new_zeros((0, 0, dim)), mask.new_zeros((0, 0))
+
+    gmin = group_ids.min()
+    gid = group_ids - gmin
+    num_gid = int(gid.max().item()) + 1
+    batch_ix = torch.arange(batch_size, device=conditioned.device).unsqueeze(1).expand_as(gid)
+    keys = (batch_ix * num_gid + gid).reshape(-1)
+    num_keys = batch_size * num_gid
+
+    neg_inf = torch.finfo(scores.dtype).min
+    scores_masked = scores.masked_fill(~mask, neg_inf)
+    max_per_key = scores.new_full((num_keys,), neg_inf)
+    max_per_key.scatter_reduce_(0, keys, scores_masked.reshape(-1), reduce="amax", include_self=True)
+    shifted = (scores_masked - max_per_key.view(batch_size, num_gid).gather(1, gid)).exp()
+    shifted = torch.where(mask, shifted, torch.zeros_like(shifted))
+    shifted = torch.nan_to_num(shifted, nan=0.0, posinf=0.0, neginf=0.0)
+
+    sum_per_key = shifted.new_zeros((num_keys,))
+    sum_per_key.scatter_add_(0, keys, shifted.reshape(-1))
+    denom = sum_per_key.view(batch_size, num_gid).gather(1, gid)
+    weights = torch.where(mask, shifted / denom.clamp_min(torch.finfo(scores.dtype).tiny), torch.zeros_like(shifted))
+
+    pooled = conditioned.new_zeros((num_keys, dim))
+    pooled.scatter_add_(0, keys.unsqueeze(1).expand(-1, dim), (weights.unsqueeze(-1) * conditioned).reshape(batch_size * num_tokens, dim))
+    pooled = pooled.view(batch_size, num_gid, dim)
+
+    occupancy = conditioned.new_zeros((batch_size, num_gid))
+    occupancy.scatter_add_(1, gid, mask.to(conditioned.dtype))
+    present = occupancy > 0
+    max_groups = int(present.sum(dim=1).max().item())
+    if max_groups == 0:
+        return conditioned.new_zeros((batch_size, 0, dim)), present.new_zeros((batch_size, 0))
+
+    dest = present.cumsum(dim=1) - 1
+    group_set = conditioned.new_zeros((batch_size, max_groups, dim))
+    group_mask = present.new_zeros((batch_size, max_groups))
+    batch_hit, group_hit = present.nonzero(as_tuple=True)
+    group_set[batch_hit, dest[batch_hit, group_hit]] = pooled[batch_hit, group_hit]
+    group_mask[batch_hit, dest[batch_hit, group_hit]] = True
+    return group_set, group_mask
+
+
 class GroupAwareAttentionFusion(nn.Module):
     """Prototype-conditioned within-group then across-group attention."""
 
@@ -35,31 +82,9 @@ class GroupAwareAttentionFusion(nn.Module):
             raise ValueError("group_prototypes must have shape [batch, tokens, fingerprint_dim]")
 
         conditioned = x + torch.tanh(self.prototype_encoder(group_prototypes.to(x.dtype)))
-
-        per_batch_groups = []
-        max_groups = 0
-        for batch_index in range(x.shape[0]):
-            valid_groups = torch.unique(group_ids[batch_index][mask[batch_index]], sorted=True)
-            reps = []
-            for group in valid_groups:
-                members = mask[batch_index] & (group_ids[batch_index] == group)
-                member_x = conditioned[batch_index][members]
-                scores = self.within_group_score(member_x).squeeze(-1)
-                weights = torch.softmax(scores, dim=0).unsqueeze(-1)
-                reps.append((member_x * weights).sum(dim=0))
-            per_batch_groups.append(reps)
-            max_groups = max(max_groups, len(reps))
-
-        group_outputs, group_masks = [], []
-        for reps in per_batch_groups:
-            stacked = torch.stack(reps, dim=0) if reps else x.new_zeros((0, x.shape[-1]))
-            pad = max_groups - stacked.shape[0]
-            if pad:
-                stacked = torch.cat([stacked, x.new_zeros((pad, x.shape[-1]))], dim=0)
-            group_outputs.append(stacked)
-            group_masks.append(torch.tensor([True] * len(reps) + [False] * pad, dtype=torch.bool, device=x.device))
-        group_set = torch.stack(group_outputs, dim=0)
-        group_mask = torch.stack(group_masks, dim=0)
+        group_set, group_mask = _within_group_reps(conditioned, mask, group_ids, self.within_group_score)
+        if group_set.shape[1] == 0:
+            return x.new_zeros((x.shape[0], x.shape[-1]))
         group_scores = _masked_fill_scores(self.across_group_score(group_set).squeeze(-1), group_mask)
         group_weights = torch.softmax(group_scores, dim=1).unsqueeze(-1)
         return (group_set * group_weights).sum(dim=1)

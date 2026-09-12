@@ -11,9 +11,9 @@ from pathlib import Path
 import numpy as np
 
 from paper_result_utils import (
-    EVAL_EVERY,
     FINAL_ROUND,
     FORMAL_UNITS,
+    convergence_rounds,
     METHOD_STYLE,
     add_training_args,
     display_method,
@@ -48,7 +48,7 @@ def build_series(args: argparse.Namespace) -> dict[str, dict[str, list[float]]]:
     for method in args.methods:
         label = display_method(method)
         series[label] = {"round": [], "mean": [], "std": []}
-        for round_index in range(EVAL_EVERY, FINAL_ROUND + 1, EVAL_EVERY):
+        for round_index in convergence_rounds():
             values = []
             for unit in FORMAL_UNITS[args.dataset]:
                 run_dir = training_run_dir(

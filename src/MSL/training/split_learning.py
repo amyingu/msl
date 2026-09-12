@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 import torch
 from torch import nn
@@ -16,6 +17,9 @@ class SplitStepResult:
     logits: torch.Tensor
     cut_grad_norms: list[float]
     updated_client_ids: list[str]
+    client_forward_seconds: dict[str, float] = field(default_factory=dict)
+    client_backward_seconds: dict[str, float] = field(default_factory=dict)
+    server_compute_seconds: float = 0.0
 
 
 def _state_signature(module: nn.Module) -> list[torch.Tensor]:
@@ -24,6 +28,11 @@ def _state_signature(module: nn.Module) -> list[torch.Tensor]:
 
 def _param_changed(before: list[torch.Tensor], module: nn.Module) -> bool:
     return any(not torch.equal(old, parameter.detach().cpu()) for old, parameter in zip(before, module.parameters()))
+
+
+def _sync_for_timing(device: torch.device | None) -> None:
+    if device is not None and device.type == "cuda":
+        torch.cuda.synchronize(device)
 
 
 def split_learning_step(
@@ -48,13 +57,22 @@ def split_learning_step(
         return None
     originals = []
     cuts = []
+    forward_seconds: dict[str, float] = {}
+    device = None
     for client_id, x, lengths in zip(weak_batch.client_ids, weak_batch.samples, weak_batch.sequence_lengths):
         client = clients_by_id[client_id]
         client.encoder.train()
+        device = x.device
+        _sync_for_timing(device)
+        started = time.perf_counter()
         h = client.encoder(x, lengths)
+        _sync_for_timing(device)
+        forward_seconds[str(client_id)] = time.perf_counter() - started
         cut = h.detach().requires_grad_(True)
         originals.append((client, h, cut))
         cuts.append(cut)
+    _sync_for_timing(device)
+    server_started = time.perf_counter()
     h_set = torch.stack(cuts, dim=1)
     if group_ids is not None:
         group_ids = group_ids.to(h_set.device)
@@ -69,18 +87,33 @@ def split_learning_step(
     loss.backward()
     nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
     server_optimizer.step()
+    _sync_for_timing(device)
+    server_seconds = time.perf_counter() - server_started
     grad_norms = []
     updated = []
+    backward_seconds: dict[str, float] = {}
     for client, h, cut in originals:
         if cut.grad is None:
             raise RuntimeError(f"missing cut gradient for client {client.client_id}")
         grad = cut.grad.detach()
         grad_norms.append(float(grad.norm().item()))
         before = _state_signature(client.encoder) if verify_client_updates else None
+        _sync_for_timing(device)
+        started = time.perf_counter()
         h.backward(grad)
         nn.utils.clip_grad_norm_(client.encoder.parameters(), float(max_grad_norm))
         client.optimizer.step()
+        _sync_for_timing(device)
+        backward_seconds[str(client.client_id)] = time.perf_counter() - started
         if before is not None and not _param_changed(before, client.encoder):
             raise RuntimeError(f"client encoder did not update for {client.client_id}")
         updated.append(client.client_id)
-    return SplitStepResult(float(loss.item()), logits.detach(), grad_norms, updated)
+    return SplitStepResult(
+        float(loss.item()),
+        logits.detach(),
+        grad_norms,
+        updated,
+        client_forward_seconds=forward_seconds,
+        client_backward_seconds=backward_seconds,
+        server_compute_seconds=server_seconds,
+    )

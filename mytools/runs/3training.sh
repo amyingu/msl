@@ -2,9 +2,10 @@
 set -euo pipefail
 
 # Stage3 formal No-D2D v3 training.
+# Writes results/training-server-fusion/ (vectorized server fusion, same formula).
 # Fusion is group_attention = prototype conditioning -> within-group
 # attention -> across-group attention.
-# Frozen formal budget: global_rounds=200, steps_per_round=1, eval_every=5, seed=101.
+# Frozen formal budget: global_rounds=200, steps_per_round=1, eval at round 1 and every 5, seed=101.
 # B sensitivity sets: uci_har={2,3,4}, mhealth={4,5,8}, pamap2/iemocap={3,4,6}.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"

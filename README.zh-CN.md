@@ -82,10 +82,22 @@ iemocap : {3, 4, 6}，主实验 B=3
 
 测试样本是数据集原生的配对多模态样本。每个检查点（checkpoint）用同一个由种子决定的 B 客户端面板（client panel），因此收敛曲线（convergence curve）反映模型随轮次变化，而不是面板重采样。
 
-- 每 5 轮评估一次；
+- 第 1 轮记录一次评估，之后每 5 轮再记（5, 10, …, 200），收敛曲线（convergence curve）从第 1 轮画起；
 - 正式训练 200 轮；
 - `metrics_final.json` 直接复用最后一次收敛评估（即第 200 轮）；
-- 主指标为宏平均 F1（macro-F1），同时报告准确率（accuracy）与加权 F1（weighted-F1）。
+- 主指标为宏平均 F1（macro-F1），同时报告准确率（accuracy）与加权 F1（weighted-F1）；
+- `system.csv` 记录 No-D2D 基线的逻辑同步代价：各客户端前向/反向时间、屏障等待 `max(·)`、服务器计算、`logical_round_seconds = max(fwd)+server+max(bwd)`。`execution_mode=no_d2d`，`d2d_transfer_count=0`，`update_owner` 均为客户端本人。后续 D2D 用同一文件对比等待缩短与更新归属。
+
+### 4.1 Target / Earliness 指标（方案 A）
+
+不和随机调度（random）比时间。每个正式单位（unit）：
+
+- Oracle 峰值 \(P\)：该单位上 Oracle 收敛曲线的最高主指标；
+- 阈值 \(T=\rho P\)，\(\rho\in\{0.60,0.75,0.90\}\)；
+- \(r\)：该方法首次达到 \(T\) 的记录轮次；从未达到则未达标；
+- 预算提前度（budget earliness）：未达标为 \(0\)，达标为 \((200-r)/(200-1)\)。
+
+因此分数在 \([0,1]\)：第 1 轮达标为 \(1\)，第 200 轮才达标为 \(0\)，越大表示越早达到 Oracle 峰值的给定比例。表中同时给出达标率（hit rate）和达标 fold 上的首次轮次。
 
 完整扫掠期望 621 次阶段 3 运行。论文后处理只读 `results/`，写入：
 
@@ -93,14 +105,14 @@ iemocap : {3, 4, 6}，主实验 B=3
 results/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ```
 
-表格包括性能、调度机制（训练期真实模态全覆盖率）、相对预言机的达标轮次 / 相对随机的加速，以及发现质量（估计簇数、ARI、NMI、匈牙利准确率）。
+表格包括性能、调度机制（训练期真实模态全覆盖率）、上述提前度，以及发现质量（估计簇数、ARI、NMI、匈牙利准确率）。
 
 ## 5. 结果目录
 
 ```text
 results/partition/      阶段 1 划分
 results/discovery/      阶段 2 指纹与聚类
-results/training/       阶段 3 组注意力训练
+results/training-server-fusion/  阶段 3 组注意力训练（融合实现向量化，公式不变）
 results/paper-results/  论文表图
 ```
 

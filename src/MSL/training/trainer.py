@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import statistics
 import subprocess
 import time
 from pathlib import Path
@@ -33,7 +34,7 @@ from MSL.training.data import (
     seed_all,
     stable_seed,
 )
-from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_csv, write_json
+from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, SYSTEM_FIELDS, TRAINING_FIELDS, assert_run_dir_available, write_csv, write_json
 from MSL.training.models import Stage3Server
 from MSL.training.scheduling import build_scheduler, canonicalize_groups
 from MSL.training.split_learning import split_learning_step
@@ -201,6 +202,58 @@ def _resolved_config(cfg, device, fingerprint_dim):
         "fingerprint_dim": int(fingerprint_dim),
         "groupaware_curve_panels": CONVERGENCE_EVAL_PANELS,
         "final_metric_source": "last_convergence_evaluation",
+        "execution_mode": "no_d2d",
+        "system_accounting": "logical_synchronous_split_learning",
+    }
+
+
+def _add_time_maps(total: dict[str, float], incoming: dict[str, float]) -> None:
+    for key, value in incoming.items():
+        total[key] = total.get(key, 0.0) + float(value)
+
+
+def _straggler_ratio(forward_seconds: dict[str, float]) -> float | None:
+    values = [float(value) for value in forward_seconds.values()]
+    if not values:
+        return None
+    median = float(statistics.median(values))
+    if median <= 0:
+        return None
+    return max(values) / median
+
+
+def _system_row(*, round_index: int, selected_ids: list, participating_ids: list, step_results: list) -> dict:
+    forward: dict[str, float] = {}
+    backward: dict[str, float] = {}
+    barrier_forward = 0.0
+    barrier_backward = 0.0
+    server = 0.0
+    for result in step_results:
+        _add_time_maps(forward, result.client_forward_seconds)
+        _add_time_maps(backward, result.client_backward_seconds)
+        if result.client_forward_seconds:
+            barrier_forward += max(result.client_forward_seconds.values())
+        if result.client_backward_seconds:
+            barrier_backward += max(result.client_backward_seconds.values())
+        server += float(result.server_compute_seconds)
+    owners = {str(client_id): str(client_id) for client_id in participating_ids}
+    sequential = sum(forward.values()) + sum(backward.values()) + server
+    logical = barrier_forward + server + barrier_backward
+    return {
+        "round": round_index,
+        "execution_mode": "no_d2d",
+        "selected_client_ids_json": json.dumps(selected_ids),
+        "participating_client_ids_json": json.dumps(participating_ids),
+        "client_forward_seconds_json": json.dumps(forward),
+        "client_backward_seconds_json": json.dumps(backward),
+        "barrier_forward_seconds": barrier_forward,
+        "barrier_backward_seconds": barrier_backward,
+        "server_compute_seconds": server,
+        "logical_round_seconds": logical,
+        "sequential_round_seconds": sequential,
+        "straggler_ratio": _straggler_ratio(forward),
+        "update_owner_json": json.dumps(owners),
+        "d2d_transfer_count": 0,
     }
 
 
@@ -287,7 +340,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     write_json(out / "config.json", resolved_config)
 
     total_rounds = int(max_rounds or cfg.global_rounds)
-    train_rows, convergence_rows = [], []
+    train_rows, convergence_rows, system_rows = [], [], []
     all_step_losses: list[float] = []
     last_step_loss: float | None = None
     start_wall = time.perf_counter()
@@ -308,6 +361,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         round_successful_steps = 0
         round_skipped_steps = 0
         last_weak = None
+        step_results = []
 
         for _step_index in range(1, cfg.steps_per_round + 1):
             # bind() advances its sampler state, so each step draws a fresh
@@ -334,6 +388,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
                 last_step_loss = float(result.loss)
                 round_losses.append(last_step_loss)
                 all_step_losses.append(last_step_loss)
+                step_results.append(result)
 
         _sync(device)
         round_end = time.perf_counter()
@@ -375,8 +430,16 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
                 "round_training_time_seconds": round_end - round_start,
             }
         )
+        system_rows.append(
+            _system_row(
+                round_index=round_index,
+                selected_ids=selected_ids,
+                participating_ids=last_weak.client_ids,
+                step_results=step_results,
+            )
+        )
 
-        if cfg.eval_every > 0 and round_index % cfg.eval_every == 0:
+        if cfg.eval_every > 0 and (round_index == 1 or round_index % cfg.eval_every == 0):
             metrics = _evaluate_for_curve(cfg, server, artifacts, true_modality, test_payload, device, max_eval_batches)
             convergence_rows.append(
                 {
@@ -420,6 +483,7 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
     write_csv(out / "training_log.csv", train_rows, TRAINING_FIELDS)
     write_csv(out / "posthoc_coverage.csv", posthoc_rows, POSTHOC_FIELDS)
     write_csv(out / "convergence.csv", convergence_rows, CONVERGENCE_FIELDS)
+    write_csv(out / "system.csv", system_rows, SYSTEM_FIELDS)
     final = {
         "dataset": cfg.dataset,
         "clients_per_modality": cfg.clients_per_modality,
@@ -451,6 +515,14 @@ def run_stage3_training(cfg: Stage3Config, *, max_rounds: int | None = None, max
         "mean_weak_set_cardinality": sum(int(row["weak_set_cardinality"]) for row in train_rows) / max(1, len(train_rows)),
         "total_training_seconds": train_seconds,
         "total_wall_seconds": time.perf_counter() - start_wall,
+        "execution_mode": "no_d2d",
+        "mean_logical_round_seconds": sum(float(row["logical_round_seconds"]) for row in system_rows) / max(1, len(system_rows)),
+        "mean_straggler_ratio": (
+            None
+            if not any(row["straggler_ratio"] is not None for row in system_rows)
+            else sum(float(row["straggler_ratio"]) for row in system_rows if row["straggler_ratio"] is not None)
+            / sum(1 for row in system_rows if row["straggler_ratio"] is not None)
+        ),
     }
     write_json(out / "run_summary.json", summary)
     if cfg.save_checkpoint:

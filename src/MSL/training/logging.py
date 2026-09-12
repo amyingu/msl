@@ -18,6 +18,22 @@ TRAINING_FIELDS = [
     "local_batch_size_per_client", "num_weak_sets", "weak_set_cardinality",
     "round_training_time_seconds",
 ]
+SYSTEM_FIELDS = [
+    "round",
+    "execution_mode",
+    "selected_client_ids_json",
+    "participating_client_ids_json",
+    "client_forward_seconds_json",
+    "client_backward_seconds_json",
+    "barrier_forward_seconds",
+    "barrier_backward_seconds",
+    "server_compute_seconds",
+    "logical_round_seconds",
+    "sequential_round_seconds",
+    "straggler_ratio",
+    "update_owner_json",
+    "d2d_transfer_count",
+]
 
 POSTHOC_FIELDS = [
     "round", "selected_client_ids_json", "true_modality_ids_json",

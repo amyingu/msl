@@ -16,7 +16,7 @@ from MSL.training.checkpoint import save_checkpoint
 from MSL.training.data import ClientState, class_weights_from_training_labels, evaluation_banks_from_truth, load_stage3_artifacts, read_assignments, seed_all, stable_seed
 from MSL.training.client_token_evaluation import evaluate_client_token_panels
 from MSL.training.fusion import create_fusion
-from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, TRAINING_FIELDS, assert_run_dir_available
+from MSL.training.logging import CONVERGENCE_FIELDS, POSTHOC_FIELDS, SYSTEM_FIELDS, TRAINING_FIELDS, assert_run_dir_available
 from MSL.training.models import Stage3Server
 from MSL.training.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, build_scheduler
 from MSL.training.split_learning import split_learning_step
@@ -121,7 +121,7 @@ def test_clients_per_round_is_user_configurable_and_only_changes_training_path(t
         clients_per_round=6,
         results_root=tmp_path,
     )
-    assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/group_attention/seed_101" in cfg.output_dir
+    assert "/training-server-fusion/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/group_attention/seed_101" in cfg.output_dir
     assert cfg.stage1_dir.endswith("/partition/uci_har/clients_per_modality_10/repeat_01")
     assert cfg.pretrained_encoder_dir.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/fingerprints/client_encoders")
     assert cfg.assignment_path.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/methods/isodata/assignments.csv")
@@ -275,7 +275,7 @@ def test_stage3_default_outputs_and_optional_checkpoint(tmp_path, monkeypatch):
     _patch_tiny_stage3(monkeypatch)
     monkeypatch.setattr("MSL.training.trainer.reconstruct_test_payload", lambda *_: {"unused": True})
     monkeypatch.setattr("MSL.training.trainer._evaluate_for_curve", lambda *_, **__: FAKE_EVAL)
-    expected = {"config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "metrics_final.json", "run_summary.json"}
+    expected = {"config.json", "training_log.csv", "posthoc_coverage.csv", "convergence.csv", "system.csv", "metrics_final.json", "run_summary.json"}
 
     cfg = build_stage3_config(
         dataset="uci_har",
@@ -375,6 +375,84 @@ def test_binding_cluster_isolation_static():
     assert "q_hat" not in source
 
 
+def _loop_group_attention(fusion, x, mask, group_ids, prototypes):
+    if group_ids.ndim == 1:
+        group_ids = group_ids.unsqueeze(0).expand(x.shape[0], -1)
+    if prototypes.ndim == 2:
+        prototypes = prototypes.unsqueeze(0).expand(x.shape[0], -1, -1)
+    conditioned = x + torch.tanh(fusion.prototype_encoder(prototypes.to(x.dtype)))
+    per_batch_groups = []
+    max_groups = 0
+    for batch_index in range(x.shape[0]):
+        valid_groups = torch.unique(group_ids[batch_index][mask[batch_index]], sorted=True)
+        reps = []
+        for group in valid_groups:
+            members = mask[batch_index] & (group_ids[batch_index] == group)
+            member_x = conditioned[batch_index][members]
+            scores = fusion.within_group_score(member_x).squeeze(-1)
+            weights = torch.softmax(scores, dim=0).unsqueeze(-1)
+            reps.append((member_x * weights).sum(dim=0))
+        per_batch_groups.append(reps)
+        max_groups = max(max_groups, len(reps))
+    group_outputs, group_masks = [], []
+    for reps in per_batch_groups:
+        stacked = torch.stack(reps, dim=0) if reps else x.new_zeros((0, x.shape[-1]))
+        pad = max_groups - stacked.shape[0]
+        if pad:
+            stacked = torch.cat([stacked, x.new_zeros((pad, x.shape[-1]))], dim=0)
+        group_outputs.append(stacked)
+        group_masks.append(torch.tensor([True] * len(reps) + [False] * pad, dtype=torch.bool, device=x.device))
+    if max_groups == 0:
+        return x.new_zeros((x.shape[0], x.shape[-1]))
+    group_set = torch.stack(group_outputs, dim=0)
+    group_mask = torch.stack(group_masks, dim=0)
+    group_scores = group_set.new_zeros(group_set.shape[:2])
+    raw = fusion.across_group_score(group_set).squeeze(-1)
+    group_scores = raw.masked_fill(~group_mask, torch.finfo(raw.dtype).min)
+    group_weights = torch.softmax(group_scores, dim=1).unsqueeze(-1)
+    return (group_set * group_weights).sum(dim=1)
+
+
+def test_vectorized_fusion_matches_loop_implementation():
+    torch.manual_seed(0)
+    fusion = create_fusion("group_attention", fingerprint_dim=8)
+    cases = [
+        (
+            torch.randn(3, 4, 128),
+            torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0], [1, 1, 1, 1]], dtype=torch.bool),
+            torch.tensor([[0, 0, 1, 1], [0, 1, 1, 0], [0, 0, 0, 1]]),
+            torch.randn(3, 4, 8),
+        ),
+        (
+            torch.randn(5, 6, 128),
+            torch.tensor(
+                [
+                    [1, 1, 1, 1, 0, 0],
+                    [1, 0, 1, 0, 1, 0],
+                    [1, 1, 1, 1, 1, 1],
+                    [0, 0, 0, 0, 0, 0],
+                    [1, 1, 0, 0, 0, 0],
+                ],
+                dtype=torch.bool,
+            ),
+            torch.tensor(
+                [
+                    [2, 4, 2, 7, 0, 1],
+                    [3, 3, 3, 1, 1, 1],
+                    [0, 1, 2, 3, 4, 5],
+                    [9, 8, 7, 6, 5, 4],
+                    [5, 5, 5, 5, 5, 5],
+                ]
+            ),
+            torch.randn(5, 6, 8),
+        ),
+    ]
+    for x, mask, group_ids, prototypes in cases:
+        got = fusion(x, mask, group_ids, prototypes)
+        expected = _loop_group_attention(fusion, x, mask, group_ids, prototypes)
+        assert torch.allclose(got, expected, atol=1e-5, rtol=1e-5)
+
+
 def test_fusion_shapes_mask_permutation_and_backward():
     torch.manual_seed(0)
     fusion = create_fusion("group_attention", fingerprint_dim=8)
@@ -406,6 +484,9 @@ def test_split_learning_one_step_cut_boundary_and_updates():
     assert torch.stack([client.encoder(weak.samples[index]) for index, client in enumerate(clients)], dim=1).shape == (4, 3, 128)
     assert all(v > 0 for v in result.cut_grad_norms)
     assert set(result.updated_client_ids) == {"c0", "c1", "c2"}
+    assert result.client_forward_seconds.keys() == {"c0", "c1", "c2"}
+    assert result.client_backward_seconds.keys() == {"c0", "c1", "c2"}
+    assert result.server_compute_seconds > 0
     assert any(not torch.equal(a, b) for a, b in zip(before_server, server.parameters()))
     for client in clients:
         assert any(not torch.equal(a, b) for a, b in zip(before_clients[client.client_id], client.encoder.parameters()))
@@ -488,7 +569,7 @@ def _write_rows(path: Path, fields: list[str], rows: list[dict]) -> None:
 
 
 def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macro_f1: float, curve_values: list[float]) -> None:
-    run = root / "training" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "group_attention" / "seed_101"
+    run = root / "training-server-fusion" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "group_attention" / "seed_101"
     run.mkdir(parents=True, exist_ok=True)
     scheduler, discovery = ("ours", "isodata") if condition == "ours_isodata" else (condition, None)
     final = {
@@ -548,6 +629,10 @@ def test_training_output_schema_constants():
     assert "num_weak_sets" in TRAINING_FIELDS
     assert "weak_set_cardinality" in TRAINING_FIELDS
     assert "round_training_time_seconds" in TRAINING_FIELDS
+    assert SYSTEM_FIELDS[0] == "round"
+    assert "logical_round_seconds" in SYSTEM_FIELDS
+    assert "update_owner_json" in SYSTEM_FIELDS
+    assert "d2d_transfer_count" in SYSTEM_FIELDS
     assert "binding_label" not in TRAINING_FIELDS
     assert "binding_success" not in TRAINING_FIELDS
     assert "skipped_insufficient_clients" not in TRAINING_FIELDS

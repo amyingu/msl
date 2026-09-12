@@ -2,7 +2,7 @@
 
 当前分支为 `v4ex/nod2d-stage3`。论文思想见 `paper-core.md`，写作参考见 `README.zh-CN.md`。
 
-本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/paper-results/`，与 `results/partition/`、`results/discovery/`、`results/training/` 同级。
+本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training-server-fusion）。论文图表从上述结果生成，写入 `results/paper-results/`，与 `results/partition/`、`results/discovery/`、`results/training-server-fusion/` 同级。
 
 实验环境使用 conda 虚拟环境 `msl`。
 
@@ -94,7 +94,7 @@ bash mytools/runs/2-0discovery-search-isodata.sh
 
 融合（fusion）固定为组注意力（group attention）：指纹原型条件化（prototype conditioning）→ 组内注意力（within-group attention）→ 组间注意力（across-group attention）。
 
-统一设置：轮数（rounds）200，每轮步数（steps per round）1，种子（seed）101，每 5 轮评估一次，评估使用 1 个固定客户端面板（client panel）。最终指标（final metric）复用第 200 轮评估，不再单独终评。
+统一设置：轮数（rounds）200，每轮步数（steps per round）1，种子（seed）101。评估在第 1 轮以及之后每 5 轮（5, 10, …, 200），使用 1 个固定客户端面板（client panel）。最终指标（final metric）复用第 200 轮评估，不再单独终评。收敛图从第 1 轮画起。
 
 每轮预算 B：
 
@@ -107,20 +107,13 @@ iemocap : 3, 4, 6（主实验 B=3）
 
 每个 B 比较 9 个条件（condition）：随机（random）、7 个发现变体的本文方法（ours）、预言机（oracle）。
 
-完整训练：
+完整训练（正式、串行，一卡一作业，保证 `system.csv` 计时不被并行抢占）：
 
 ```bash
-bash mytools/runs/3training.sh
+DEVICE=cuda bash mytools/runs/3training.sh
 ```
 
-按数据集后台训练：
-
-```bash
-bash mytools/runs/nohup-datasets/uci_har.sh
-bash mytools/runs/nohup-datasets/mhealth.sh
-bash mytools/runs/nohup-datasets/pamap2.sh
-bash mytools/runs/nohup-datasets/iemocap.sh
-```
+不要用 `run-two-at-a-time.sh` 做这次基线。有多块 GPU 时再按卡拆开，每卡仍只跑一个 `train.py`。
 
 单次示例（本文方法 / ISODATA）：
 
@@ -141,11 +134,12 @@ python experiments/training/train.py \
 输出：
 
 ```text
-results/training/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
+results/training-server-fusion/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
 ├── config.json
 ├── training_log.csv
 ├── posthoc_coverage.csv
 ├── convergence.csv
+├── system.csv
 ├── metrics_final.json
 └── run_summary.json
 ```
@@ -182,3 +176,5 @@ pytest tests/training/test_stage3_formal.py tests/training/test_stage3_skeleton.
 ```
 
 已有 `results/partition/` 与 `results/discovery/` 可直接复用，不必重跑阶段 1 / 阶段 2。
+
+历史 v3 结果已整体归档为 `results-v3ex/`（含当时的 `training-fusion/`）。当前正式训练写入 `results/training-server-fusion/`。组注意力公式不变，仅服务器融合实现向量化。

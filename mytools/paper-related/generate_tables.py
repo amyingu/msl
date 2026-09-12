@@ -11,6 +11,7 @@ from paper_result_utils import (
     FORMAL_UNITS,
     TARGET_RATIOS,
     add_training_args,
+    budget_earliness,
     discovery_method_dir,
     display_method,
     fmt_avg_std,
@@ -141,61 +142,68 @@ def _first_round_at_target(curve: list[dict[str, str]], target: float, metric: s
     return None if hit is None else int(hit["round"])
 
 
+def _curve_peak(curve: list[dict[str, str]], metric: str) -> float:
+    return max(safe_float(row[metric]) for row in curve)
+
+
 def build_target(args: argparse.Namespace) -> tuple[list[dict[str, Any]], str]:
+    """Budget earliness (scheme A).
+
+    For each formal unit:
+      P = max Oracle convergence metric on that unit
+      T = ratio * P
+      r = first recorded round where the method reaches T, or None
+      s = 0 if r is None else (200 - r) / (200 - 1)
+
+    Random is not a baseline. Scores are always in [0, 1]; larger is faster.
+    """
     rows: list[dict[str, Any]] = []
     tex_rows: list[str] = []
     units = FORMAL_UNITS[args.dataset]
 
     for method in args.methods:
         for ratio in args.target_ratios:
-            rounds: list[float] = []
-            speedups: list[float] = []
-            all_rounds_defined = True
-            all_speedups_defined = True
+            hit_flags: list[float] = []
+            hit_rounds: list[float] = []
+            scores: list[float] = []
 
             for unit in units:
                 oracle_dir = training_run_dir(args.results_root, args.dataset, args.clients_per_modality, args.clients_per_round, unit, "oracle", args.fusion)
-                oracle_final = safe_float(read_json(oracle_dir / "metrics_final.json")[args.target_metric])
-                target = float(ratio) * oracle_final
-
-                random_dir = training_run_dir(args.results_root, args.dataset, args.clients_per_modality, args.clients_per_round, unit, "random", args.fusion)
-                random_round = _first_round_at_target(read_csv(random_dir / "convergence.csv"), target, args.target_metric)
+                oracle_peak = _curve_peak(read_csv(oracle_dir / "convergence.csv"), args.target_metric)
+                target = float(ratio) * oracle_peak
 
                 method_dir = training_run_dir(args.results_root, args.dataset, args.clients_per_modality, args.clients_per_round, unit, method, args.fusion)
                 method_round = _first_round_at_target(read_csv(method_dir / "convergence.csv"), target, args.target_metric)
-
+                score = budget_earliness(method_round)
+                scores.append(score)
                 if method_round is None:
-                    all_rounds_defined = False
+                    hit_flags.append(0.0)
                 else:
-                    rounds.append(float(method_round))
+                    hit_flags.append(1.0)
+                    hit_rounds.append(float(method_round))
 
-                if method_round is None or random_round is None:
-                    all_speedups_defined = False
-                else:
-                    speedups.append(float(random_round) / float(method_round))
-
-            rounds_display = fmt_avg_std(rounds, digits=2) if all_rounds_defined else "NA"
-            speedup_display = fmt_avg_std(speedups, digits=3) if all_speedups_defined else "NA"
             rows.append(
                 {
                     "method": display_method(method),
                     "target": f"{float(ratio):.2f}",
-                    "rounds": rounds_display,
-                    "speedup_vs_random": speedup_display,
+                    "hit_rate": fmt_avg_std(hit_flags, digits=3),
+                    "earliness": fmt_avg_std(scores, digits=3),
+                    "rounds": fmt_avg_std(hit_rounds, digits=2) if hit_rounds else "NA",
                 }
             )
             tex_rows.append(
-                "{} & {:.2f} & {} & {} \\\\".format(
+                "{} & {:.2f} & {} & {} & {} \\\\".format(
                     latex_escape(display_method(method)),
                     float(ratio),
-                    fmt_tex_avg_std(rounds, digits=2) if all_rounds_defined else "--",
-                    fmt_tex_avg_std(speedups, digits=3) if all_speedups_defined else "--",
+                    fmt_tex_avg_std(hit_flags, digits=3),
+                    fmt_tex_avg_std(scores, digits=3),
+                    fmt_tex_avg_std(hit_rounds, digits=2) if hit_rounds else "--",
                 )
             )
 
     tex = _tex_table(
-        "lccc",
-        "Method & Target & Rounds $\\downarrow$ & Speedup vs. Random $\\uparrow$",
+        "lcccc",
+        "Method & Target & Hit Rate $\\uparrow$ & Earliness $\\uparrow$ & Rounds $\\downarrow$",
         tex_rows,
     )
     return rows, tex
@@ -274,7 +282,7 @@ def main() -> int:
     write_text(output_dir / "scheduling_mechanism.tex", mechanism_tex, args.overwrite)
 
     target_rows, target_tex = build_target(args)
-    write_csv(output_dir / "target.csv", target_rows, ["method", "target", "rounds", "speedup_vs_random"], args.overwrite)
+    write_csv(output_dir / "target.csv", target_rows, ["method", "target", "hit_rate", "earliness", "rounds"], args.overwrite)
     write_text(output_dir / "target.tex", target_tex, args.overwrite)
 
     discovery_rows, discovery_tex = build_discovery(args)

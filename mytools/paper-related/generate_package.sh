@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Generate paper tables/figures from frozen Stage3 group_attention results.
-# Reads results/partition, results/discovery, results/training; writes results/paper-results.
+# Reads results/partition, results/discovery, results/training-server-fusion; writes results/paper-results.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
 CLIENTS_PER_MODALITY="${CLIENTS_PER_MODALITY:-10}"
@@ -10,6 +10,7 @@ METRIC="${METRIC:-macro_f1}"
 STD_BAND="${STD_BAND:-0}"
 OVERWRITE="${OVERWRITE:-0}"
 TARGET_RATIOS="${TARGET_RATIOS:-0.60 0.75 0.90}"
+# Target table uses budget earliness vs Oracle peak, not speedup vs Random.
 METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle}"
 
 run_one() {
