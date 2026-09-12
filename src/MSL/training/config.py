@@ -16,14 +16,13 @@ SCHEDULERS = ("random", "ours", "oracle")
 FUSIONS = ("mean", "attention", "deepsets", "set_transformer", "group_attention", "group_attention_global")
 FORMAL_FUSION = "group_attention"
 GLOBAL_CLIENT_ATTENTION_FUSION = "group_attention_global"
-PROTOCOL_VERSION = "stage3_no_d2d_formal_v2"
+PROTOCOL_VERSION = "stage3_no_d2d_formal_v3"
 BINDING_PROTOCOL = "all_scheduled_clients_common_label_multi_label"
 BATCH_SEMANTICS = "total_local_samples_per_selected_client_per_optimization_step"
 LABEL_ALLOCATION = "balanced_all_common_labels_rotating_remainder"
 LATENT_DIMENSION = 128
 PROJECTION_DIMENSION = 128
 CONVERGENCE_EVAL_PANELS = 1
-FINAL_EVAL_PANELS = 5
 FORMAL_BUDGETS = {
     "uci_har": (2, 3, 4),
     "mhealth": (4, 5, 8),
