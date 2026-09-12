@@ -1,6 +1,6 @@
 # MSL 当前论文实现与论文写作参考
 
-本文档只描述当前 `V3ex/formal-nod2d` active implementation。代码是 source of truth；正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前版本为 `stage3_no_d2d_formal_v2`。
+本文档只描述当前 `V3ex/formal-nod2d` active implementation。代码是 source of truth；正式 Stage3 协议见 `FORMAL_STAGE3_PROTOCOL.md`，当前版本为 `stage3_no_d2d_formal_v3`。
 
 ## 1. 研究问题与系统目标
 
@@ -458,8 +458,8 @@ group_attention_global training
 ### 9.4 Final statistics
 
 - convergence evaluation：每 5 rounds，1 fixed panel；
-- final evaluation：5 fixed panels；
-- 每个 fold/repeat 使用 5-panel mean 作为 run-level final metric；
+- final metric：不再执行独立 final evaluation，直接复用最后一次 convergence evaluation（formal run 即 round 200）；
+- 因此每个 fold/repeat 的 run-level final metric 与 convergence curve 的最终点完全一致；
 - panel std 只描述 client-panel composition sensitivity；
 - 论文 mean±std 在独立 folds/repeats 之间统计。
 
@@ -484,7 +484,7 @@ Stage3：
 bash mytools/runs/3training.sh
 ```
 
-`3training.sh` 不传 `--global-client-attention`，因此默认运行 formal v2 `group_attention`。
+`3training.sh` 不传 `--global-client-attention`，因此默认运行 formal v3 `group_attention`。
 
 `mytools/runs/nohup-datasets/*.sh` 也是 Stage3-only runner，直接复用已经存在的 Stage1/2 artifacts。
 
