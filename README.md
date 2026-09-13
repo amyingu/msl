@@ -2,7 +2,7 @@
 
 当前分支为 `v4ex/nod2d-stage3`。论文思想见 `paper-core.md`，写作参考见 `README.zh-CN.md`。
 
-本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/training/paper-results/`。新开一批正式训练前，先把旧的 `results/training/` 整树改名归档，新结果仍写入代码规定的 `results/training/`。
+本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/training/paper-results/`。新开一批正式训练前，先把旧的 `results/training/original-results/` 整树改名归档，新结果仍写入代码规定的 `results/training/original-results/`。
 
 实验环境使用 conda 虚拟环境 `msl`。
 
@@ -134,7 +134,7 @@ python experiments/training/train.py \
 输出：
 
 ```text
-results/training/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
+results/training/original-results/<dataset>/clients_per_modality_10/B<B>/<unit>/<condition>/group_attention/seed_101/
 ├── config.json
 ├── training_log.csv
 ├── posthoc_coverage.csv
@@ -177,4 +177,4 @@ pytest tests/training/test_stage3_formal.py tests/training/test_stage3_skeleton.
 
 已有 `results/partition/` 与 `results/discovery/` 可直接复用，不必重跑阶段 1 / 阶段 2。
 
-历史 v3 结果已整体归档为 `results-v3ex/`（含当时的 `training-fusion/`）。当前正式训练写入 `results/training/`。
+历史 v3 结果已整体归档为 `results-v3ex/`（含当时的 `training-fusion/`）。当前正式训练写入 `results/training/original-results/`。

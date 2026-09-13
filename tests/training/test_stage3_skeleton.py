@@ -121,7 +121,7 @@ def test_clients_per_round_is_user_configurable_and_only_changes_training_path(t
         clients_per_round=6,
         results_root=tmp_path,
     )
-    assert "/training/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/group_attention/seed_101" in cfg.output_dir
+    assert "/training/original-results/uci_har/clients_per_modality_10/B6/repeat_01/ours_isodata/group_attention/seed_101" in cfg.output_dir
     assert cfg.stage1_dir.endswith("/partition/uci_har/clients_per_modality_10/repeat_01")
     assert cfg.pretrained_encoder_dir.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/fingerprints/client_encoders")
     assert cfg.assignment_path.endswith("/discovery/uci_har/clients_per_modality_10/repeat_01/methods/isodata/assignments.csv")
@@ -569,7 +569,7 @@ def _write_rows(path: Path, fields: list[str], rows: list[dict]) -> None:
 
 
 def _write_run_fixture(root: Path, dataset: str, unit: str, condition: str, macro_f1: float, curve_values: list[float]) -> None:
-    run = root / "training" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "group_attention" / "seed_101"
+    run = root / "training" / "original-results" / dataset / "clients_per_modality_10" / "B8" / unit / condition / "group_attention" / "seed_101"
     run.mkdir(parents=True, exist_ok=True)
     scheduler, discovery = ("ours", "isodata") if condition == "ours_isodata" else (condition, None)
     final = {

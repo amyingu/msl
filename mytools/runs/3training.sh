@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Stage3 formal No-D2D v3 training.
-# Writes results/training/. Rename any previous Stage3 tree before a new formal batch.
+# Writes results/training/original-results/. Rename that tree before a new formal batch.
 # Fusion is group_attention = prototype conditioning -> within-group
 # attention -> across-group attention.
 # Frozen formal budget: global_rounds=200, steps_per_round=1, eval at pre-train round 0 and every 5, seed=101.

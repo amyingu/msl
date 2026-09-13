@@ -141,7 +141,7 @@ def test_output_root_changes_only_training_output_path():
     assert cfg.stage1_dir == "results/partition/mhealth/clients_per_modality_10/fold_01"
     assert cfg.pretrained_encoder_dir == "results/discovery/mhealth/clients_per_modality_10/fold_01/fingerprints/client_encoders"
     assert cfg.assignment_path == "results/discovery/mhealth/clients_per_modality_10/fold_01/methods/isodata/assignments.csv"
-    assert cfg.output_dir.startswith("local/development-step-search/step_5/training/mhealth/")
+    assert cfg.output_dir.startswith("local/development-step-search/step_5/training/original-results/mhealth/")
 
 
 def test_output_root_defaults_to_results_root():
@@ -155,7 +155,7 @@ def test_output_root_defaults_to_results_root():
         results_root="custom-results",
     )
     assert cfg.output_root == "custom-results"
-    assert cfg.output_dir.startswith("custom-results/training/mhealth/")
+    assert cfg.output_dir.startswith("custom-results/training/original-results/mhealth/")
 
 
 def test_round_semantics_schedule_once_then_multiple_fresh_bindings():

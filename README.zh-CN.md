@@ -112,9 +112,9 @@ results/training/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ```text
 results/partition/      阶段 1 划分
 results/discovery/      阶段 2 指纹与聚类
-results/training/                 阶段 3 组注意力训练（代码规定目录）
-results/training/paper-results/  论文表图
-results/training/实验结果.md     论文表图对照整理
+results/training/original-results/  阶段 3 组注意力训练（代码规定目录）
+results/training/paper-results/     论文表图
+results/training/实验结果.md        论文表图对照整理
 ```
 
 阶段 1 / 阶段 2 产物可跨阶段 3 融合定义复用。协议版本字段仍为 `stage3_no_d2d_formal_v3`。

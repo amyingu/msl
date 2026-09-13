@@ -69,5 +69,5 @@ def test_budget_earliness_is_one_at_first_eval_and_zero_if_missed():
 def test_training_run_dir_maps_requested_method_to_artifact_condition():
     path = utils.training_run_dir(Path("results"), "uci_har", 10, 4, "repeat_01", "kmeans_2", "group_attention")
     assert path.as_posix().endswith(
-        "results/training/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/group_attention/seed_101"
+        "results/training/original-results/uci_har/clients_per_modality_10/B4/repeat_01/ours_kmeans_2/group_attention/seed_101"
     )

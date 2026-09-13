@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Generate paper tables/figures from frozen Stage3 group_attention results.
-# Reads results/partition, results/discovery, results/training;
+# Reads results/partition, results/discovery, results/training/original-results;
 # writes results/training/paper-results and results/training/实验结果.md.
 
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
