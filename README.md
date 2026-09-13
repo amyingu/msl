@@ -2,7 +2,7 @@
 
 当前分支为 `v4ex/nod2d-stage3`。论文思想见 `paper-core.md`，写作参考见 `README.zh-CN.md`。
 
-本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/paper-results/`，与 `results/partition/`、`results/discovery/`、`results/training/` 同级。新开一批正式训练前，先把旧的 `results/training/` 整树改名归档，新结果仍写入代码规定的 `results/training/`。
+本仓库按三阶段复现：阶段 1 划分（partition）→ 阶段 2 发现（discovery）→ 阶段 3 训练（training）。论文图表从上述结果生成，写入 `results/training/paper-results/`。新开一批正式训练前，先把旧的 `results/training/` 整树改名归档，新结果仍写入代码规定的 `results/training/`。
 
 实验环境使用 conda 虚拟环境 `msl`。
 
@@ -163,7 +163,7 @@ OVERWRITE=1 bash mytools/runs/4paper.sh
 输出：
 
 ```text
-results/paper-results/<dataset>/clients_per_modality_10/B<B>/
+results/training/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ├── tables/
 └── figures/
 ```

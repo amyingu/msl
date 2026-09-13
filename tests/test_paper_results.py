@@ -41,11 +41,11 @@ def test_display_method_uses_paper_names():
 
 def test_paper_results_live_beside_partition_discovery_training():
     root = utils.package_root("uci_har", 10, 2, "results")
-    assert root.as_posix() == "results/paper-results/uci_har/clients_per_modality_10/B2"
+    assert root.as_posix() == "results/training/paper-results/uci_har/clients_per_modality_10/B2"
     tables = utils.output_tables_dir("uci_har", 10, 2, None, "results")
     figures = utils.output_figures_dir("uci_har", 10, 2, None, "custom-results")
-    assert tables.as_posix() == "results/paper-results/uci_har/clients_per_modality_10/B2/tables"
-    assert figures.as_posix() == "custom-results/paper-results/uci_har/clients_per_modality_10/B2/figures"
+    assert tables.as_posix() == "results/training/paper-results/uci_har/clients_per_modality_10/B2/tables"
+    assert figures.as_posix() == "custom-results/training/paper-results/uci_har/clients_per_modality_10/B2/figures"
 
 
 def test_avg_std_format_uses_four_decimals():

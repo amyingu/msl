@@ -102,7 +102,7 @@ iemocap : {3, 4, 6}，主实验 B=3
 完整扫掠期望 621 次阶段 3 运行。论文后处理只读 `results/`，写入：
 
 ```text
-results/paper-results/<dataset>/clients_per_modality_10/B<B>/
+results/training/paper-results/<dataset>/clients_per_modality_10/B<B>/
 ```
 
 表格包括性能、调度机制（训练期真实模态全覆盖率）、上述提前度，以及发现质量（估计簇数、ARI、NMI、匈牙利准确率）。
@@ -113,7 +113,8 @@ results/paper-results/<dataset>/clients_per_modality_10/B<B>/
 results/partition/      阶段 1 划分
 results/discovery/      阶段 2 指纹与聚类
 results/training/                 阶段 3 组注意力训练（代码规定目录）
-results/paper-results/  论文表图
+results/training/paper-results/  论文表图
+results/training/实验结果.md     论文表图对照整理
 ```
 
 阶段 1 / 阶段 2 产物可跨阶段 3 融合定义复用。协议版本字段仍为 `stage3_no_d2d_formal_v3`。

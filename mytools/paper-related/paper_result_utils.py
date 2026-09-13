@@ -169,6 +169,7 @@ def condition_for_method(method: str) -> str:
 def package_root(dataset: str, clients_per_modality: int, clients_per_round: int, results_root: str | Path = "results") -> Path:
     return (
         Path(results_root)
+        / "training"
         / "paper-results"
         / dataset
         / f"clients_per_modality_{int(clients_per_modality)}"

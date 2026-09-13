@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# 从已有 Stage2/Stage3 结果生成论文表格与曲线，输出到 results/paper-results。
+# 从已有 Stage2/Stage3 结果生成论文表格与曲线，输出到 results/training/paper-results。
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
 export RESULTS_ROOT
 export CLIENTS_PER_MODALITY="${CLIENTS_PER_MODALITY:-10}"
