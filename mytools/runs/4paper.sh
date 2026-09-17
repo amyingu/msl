@@ -9,6 +9,6 @@ export METRIC="${METRIC:-macro_f1}"
 export STD_BAND="${STD_BAND:-0}"
 export OVERWRITE="${OVERWRITE:-0}"
 export TARGET_RATIOS="${TARGET_RATIOS:-0.60 0.75 0.90}"
-export METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle}"
+export METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 gmm_bic oracle}"
 
 bash mytools/paper-related/generate_package.sh

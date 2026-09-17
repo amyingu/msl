@@ -12,7 +12,6 @@ import torch
 from MSL.config.device import resolve_device
 from MSL.config.paths import discovery_unit_root, partition_unit_root
 from MSL.discovery import FORMAL_METHODS
-from MSL.discovery.clustering.auto_kmeans import run_auto_kmeans
 from MSL.discovery.clustering.gmm_bic import run_gmm_bic
 from MSL.discovery.clustering.isodata import frozen_params_for_dataset, run_isodata
 from MSL.discovery.clustering.kmeans import run_fixed_kmeans
@@ -89,8 +88,6 @@ def _run_method(dataset: str, method: str, x: np.ndarray) -> tuple[np.ndarray, d
         return run_isodata(x, frozen_params_for_dataset(dataset))
     if method.startswith("kmeans_"):
         return run_fixed_kmeans(x, int(method.split("_", 1)[1]))
-    if method == "auto_kmeans":
-        return run_auto_kmeans(x)
     if method == "gmm_bic":
         return run_gmm_bic(x)
     raise ValueError(f"unknown formal discovery method: {method}")

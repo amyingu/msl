@@ -11,7 +11,7 @@ set -euo pipefail
 RESULTS_ROOT="${RESULTS_ROOT:-results}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-$RESULTS_ROOT}"
 DEVICE="${DEVICE:-auto}"
-METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic"
+METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 gmm_bic"
 
 run_one() {
   local dataset="$1" unit="$2" scheduler="$3" m="$4" method="${5:-}"

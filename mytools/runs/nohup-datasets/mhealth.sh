@@ -12,7 +12,7 @@ export RESULTS_ROOT OUTPUT_ROOT DEVICE
 
 nohup bash -lc '
 set -euo pipefail
-METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic"
+METHODS="isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 gmm_bic"
 for i in {01..05}; do
   for m in 8 4 5; do
     python experiments/training/train.py --dataset mhealth --clients-per-modality 10 --unit fold_$i --scheduler random --clients-per-round $m --seed 101 --eval-every 5 --device "$DEVICE" --results-root "$RESULTS_ROOT" --output-root "$OUTPUT_ROOT"

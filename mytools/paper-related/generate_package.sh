@@ -12,7 +12,7 @@ STD_BAND="${STD_BAND:-0}"
 OVERWRITE="${OVERWRITE:-0}"
 TARGET_RATIOS="${TARGET_RATIOS:-0.60 0.75 0.90}"
 # Target table uses budget earliness vs Oracle peak, not speedup vs Random.
-METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 auto_kmeans gmm_bic oracle}"
+METHODS="${METHODS:-random ours_isodata kmeans_2 kmeans_3 kmeans_4 kmeans_5 gmm_bic oracle}"
 
 true_k_for() {
   case "$1" in

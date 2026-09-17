@@ -13,8 +13,8 @@ from typing import Any, Iterable
 
 DATASETS = ("uci_har", "mhealth", "pamap2", "iemocap")
 FUSIONS = ("group_attention",)
-DISCOVERY_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic")
-TRAINING_METHODS = ("random", "ours_isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic", "oracle")
+DISCOVERY_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic")
+TRAINING_METHODS = ("random", "ours_isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic", "oracle")
 TARGET_RATIOS = (0.60, 0.75, 0.90)
 FIRST_EVAL_ROUND = 0
 FINAL_ROUND = 200
@@ -42,7 +42,6 @@ DISPLAY_NAMES = {
     "oracle": "Oracle-Modality",
     "ours_isodata": "Ours-ISODATA",
     "isodata": "ISODATA",
-    "auto_kmeans": "Auto-KMeans",
     "gmm_bic": "GMM+BIC",
     "kmeans_2": "KMeans-2",
     "kmeans_3": "KMeans-3",

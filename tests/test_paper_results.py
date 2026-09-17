@@ -26,7 +26,6 @@ def test_method_condition_mapping_keeps_cli_names_simple():
     assert utils.condition_for_method("oracle") == "oracle"
     assert utils.condition_for_method("ours_isodata") == "ours_isodata"
     assert utils.condition_for_method("kmeans_2") == "ours_kmeans_2"
-    assert utils.condition_for_method("auto_kmeans") == "ours_auto_kmeans"
     assert utils.condition_for_method("gmm_bic") == "ours_gmm_bic"
 
 
@@ -35,7 +34,6 @@ def test_display_method_uses_paper_names():
     assert utils.display_method("oracle") == "Oracle-Modality"
     assert utils.display_method("ours_isodata") == "Ours-ISODATA"
     assert utils.display_method("kmeans_2") == "KMeans-2"
-    assert utils.display_method("auto_kmeans") == "Auto-KMeans"
     assert utils.display_method("gmm_bic") == "GMM+BIC"
 
 

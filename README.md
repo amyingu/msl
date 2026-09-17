@@ -73,7 +73,7 @@ bash mytools/runs/2-1discovery-build-fingerprints.sh
 bash mytools/runs/2-2discovery-method.sh
 ```
 
-正式方法：`isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`auto_kmeans`、`gmm_bic`。
+正式方法：`isodata`、`kmeans_2`、`kmeans_3`、`kmeans_4`、`kmeans_5`、`gmm_bic`。
 
 输出：
 

@@ -14,7 +14,6 @@ import torch
 from MSL.config.paths import development_search_root, discovery_unit_root, partition_unit_root
 from MSL.config.device import resolve_device
 from MSL.discovery import FORMAL_METHODS
-from MSL.discovery.clustering.auto_kmeans import run_auto_kmeans
 from MSL.discovery.clustering.gmm_bic import run_gmm_bic
 from MSL.discovery.clustering import isodata as isodata_module
 from MSL.discovery.clustering.isodata import FROZEN_ISODATA_THRESHOLDS, ISODATAParams, apply_best_split, apply_merge, cluster_stats, frozen_params_for_dataset, initial_labels, run_isodata
@@ -219,23 +218,6 @@ def test_fixed_kmeans_returns_requested_k():
     labels, meta = run_fixed_kmeans(x, 3)
     assert len(np.unique(labels)) == 3
     assert meta["selected_k"] == 3
-
-
-def test_auto_kmeans_tie_selects_smaller_k(monkeypatch):
-    import MSL.discovery.clustering.auto_kmeans as module
-
-    class FakeKMeans:
-        def __init__(self, n_clusters, random_state, n_init):
-            self.n_clusters = n_clusters
-
-        def fit_predict(self, x):
-            return np.arange(len(x)) % self.n_clusters
-
-    monkeypatch.setattr(module, "KMeans", FakeKMeans)
-    monkeypatch.setattr(module, "silhouette_score", lambda x, labels: 0.5)
-    labels, meta = run_auto_kmeans(np.ones((9, 2), dtype=np.float32), candidate_k=(2, 3, 4))
-    assert meta["selected_k"] == 2
-    assert len(labels) == 9
 
 
 def test_gmm_bic_selects_lower_q_on_bic_tie(monkeypatch):
@@ -512,13 +494,13 @@ def test_visualization_uses_discrete_legends_and_keeps_titles(monkeypatch, tmp_p
     monkeypatch.setattr(visualization, "_save_discrete", fake_save)
     coords = np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.5]], dtype=np.float32)
     visualization.save_before_clustering(tmp_path, coords, np.array([0, 1, 1]), {0: "acc", 1: "gyro"})
-    visualization.save_after_clustering(tmp_path, coords, np.array([2, 2, 5]), "auto_kmeans")
+    visualization.save_after_clustering(tmp_path, coords, np.array([2, 2, 5]), "kmeans_3")
 
     assert calls[0]["path"] == "before_clustering.pdf"
     assert calls[0]["title"] == "Before clustering"
     assert calls[0]["legend_names"] == {0: "acc", 1: "gyro"}
     assert calls[1]["path"] == "after_clustering.pdf"
-    assert calls[1]["title"] == "auto_kmeans clusters"
+    assert calls[1]["title"] == "kmeans_3 clusters"
     assert calls[1]["legend_names"] == {2: "Cluster 2", 5: "Cluster 5"}
 
 
@@ -716,7 +698,7 @@ def test_formal_runtime_does_not_import_development_search():
 
     source = inspect.getsource(stage2)
     assert "MSL.discovery.search" not in source
-    assert set(FORMAL_METHODS) == {"isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "auto_kmeans", "gmm_bic"}
+    assert set(FORMAL_METHODS) == {"isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic"}
 
 
 def test_isodata_search_runner_formal_unit_resolution():
