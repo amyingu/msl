@@ -101,3 +101,11 @@ conda run --no-capture-output -n msl python experiments/validation/run_pamap2_st
 ```
 
 结果在 `results-validation/pamap2-standard-windows-v1/`。非空目录拒绝覆盖。编码器仍为现有 `temporal_conv_gru`，输入时间维改为 512。
+
+## 主表 hold-out（新分支实验）
+
+```bash
+conda run --no-capture-output -n msl python experiments/validation/run_main_table.py
+```
+
+协议见 `NEXT_PROTOCOL.md`。结果在 `results-validation/main-table-v1/`，快照 `reports/main-table-v1-REPORT.md`。

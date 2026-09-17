@@ -1,0 +1,40 @@
+# 主表 hold-out × 3 种子
+
+| 数据集 | 划分 | seed | 条件 | Acc | macro-F1 | 覆盖率 |
+|---|---|---:|---|---:|---:|---:|
+| uci_har | repeat_01 | 101 | random | 0.8728 | 0.8717 | 0.615 |
+| uci_har | repeat_01 | 101 | isodata | 0.8734 | 0.8725 | 1.000 |
+| uci_har | repeat_01 | 101 | correct | 0.8734 | 0.8725 | 1.000 |
+| uci_har | repeat_01 | 202 | random | 0.8455 | 0.8353 | 0.545 |
+| uci_har | repeat_01 | 202 | isodata | 0.8632 | 0.8612 | 1.000 |
+| uci_har | repeat_01 | 202 | correct | 0.8632 | 0.8612 | 1.000 |
+| uci_har | repeat_01 | 303 | random | 0.8702 | 0.8668 | 0.520 |
+| uci_har | repeat_01 | 303 | isodata | 0.8610 | 0.8594 | 1.000 |
+| uci_har | repeat_01 | 303 | correct | 0.8610 | 0.8594 | 1.000 |
+| mhealth | holdout_8_10 | 101 | random | 0.6943 | 0.6361 | 0.120 |
+| mhealth | holdout_8_10 | 101 | isodata | 0.8310 | 0.8093 | 1.000 |
+| mhealth | holdout_8_10 | 101 | correct | 0.8310 | 0.8093 | 1.000 |
+| mhealth | holdout_8_10 | 202 | random | 0.7549 | 0.7071 | 0.120 |
+| mhealth | holdout_8_10 | 202 | isodata | 0.8676 | 0.8393 | 1.000 |
+| mhealth | holdout_8_10 | 202 | correct | 0.8676 | 0.8393 | 1.000 |
+| mhealth | holdout_8_10 | 303 | random | 0.7319 | 0.6948 | 0.120 |
+| mhealth | holdout_8_10 | 303 | isodata | 0.8079 | 0.7686 | 1.000 |
+| mhealth | holdout_8_10 | 303 | correct | 0.8079 | 0.7686 | 1.000 |
+| pamap2 | holdout_107_108 | 101 | random | 0.5046 | 0.4290 | 0.300 |
+| pamap2 | holdout_107_108 | 101 | isodata | 0.5553 | 0.4704 | 0.200 |
+| pamap2 | holdout_107_108 | 101 | correct | 0.4996 | 0.4136 | 1.000 |
+| pamap2 | holdout_107_108 | 202 | random | 0.5252 | 0.4597 | 0.205 |
+| pamap2 | holdout_107_108 | 202 | isodata | 0.5138 | 0.4283 | 0.200 |
+| pamap2 | holdout_107_108 | 202 | correct | 0.3752 | 0.2978 | 1.000 |
+| pamap2 | holdout_107_108 | 303 | random | 0.4648 | 0.3937 | 0.225 |
+| pamap2 | holdout_107_108 | 303 | isodata | 0.4701 | 0.4292 | 0.200 |
+| pamap2 | holdout_107_108 | 303 | correct | 0.4124 | 0.3490 | 1.000 |
+| iemocap | fold_05 | 101 | random | 0.5456 | 0.5396 | 0.300 |
+| iemocap | fold_05 | 101 | isodata | 0.5510 | 0.5432 | 1.000 |
+| iemocap | fold_05 | 101 | correct | 0.5510 | 0.5432 | 1.000 |
+| iemocap | fold_05 | 202 | random | 0.5309 | 0.5221 | 0.205 |
+| iemocap | fold_05 | 202 | isodata | 0.5664 | 0.5636 | 1.000 |
+| iemocap | fold_05 | 202 | correct | 0.5664 | 0.5636 | 1.000 |
+| iemocap | fold_05 | 303 | random | 0.5444 | 0.5389 | 0.225 |
+| iemocap | fold_05 | 303 | isodata | 0.5480 | 0.5370 | 1.000 |
+| iemocap | fold_05 | 303 | correct | 0.5480 | 0.5370 | 1.000 |
