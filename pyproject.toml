@@ -3,10 +3,19 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "semantic-split-multimodal"
-version = "0.3.0"
-description = "Preprocessing and partitioning for distributed multimodal datasets"
+name = "msl"
+version = "1.0.0"
+description = "Unimodal-client multimodal split learning with unknown-Q cluster discovery"
 requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.0.0",
+    "numpy>=1.23.0",
+    "scikit-learn>=1.2.0",
+    "scipy>=1.9.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -2,11 +2,10 @@
 /results/
 /results-*/
 /results_*/
+/outputs/
 /logs/
 .agents/
 .codex/
-/mytools/paper-related/diagnostics/
-/mytools/runs/logs/
 
 __pycache__/
 *.pyc
@@ -30,4 +29,3 @@ Thumbs.db
 *.pth
 *.ckpt
 *.npy
-tools/logs/

@@ -1,0 +1,222 @@
+"""Static-HDC client baseline on the hold-out slot-concat protocol.
+
+Idea from MultimodalHD: frozen client encoding, trainable server.
+Scheduling, weak binding, and 8-slot concat are the same as the neural run.
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+from torch import nn
+
+from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
+from msl.device import resolve_device
+from msl.hdc.config import HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
+from msl.hdc.modality import ModalityHDCEncoder, extract_features
+from msl.hdc.models import ModalityHDCServer
+from msl.hdc.select import encoder_seed, select_encodings, selection_path
+from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
+from msl.train.binding import CommonLabelBinder
+from msl.train.evaluation import evaluate_panel
+from msl.train.models import Stage3Server
+from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
+from msl.train.split_learning import SplitStepResult
+from msl.train.trainer import seed_all, stable_seed, _common_panels, _load_assignments
+
+
+@dataclass
+class HDCClient:
+    client_id: str
+    samples: torch.Tensor
+    labels: torch.Tensor
+    encoder: nn.Module
+    optimizer: None = None
+    sequence_lengths: torch.Tensor | None = None
+    pred_cluster: int | None = None
+
+    def to_device(self, device: torch.device) -> None:
+        self.samples = self.samples.to(device)
+        self.labels = self.labels.to(device)
+        if self.sequence_lengths is not None:
+            self.sequence_lengths = self.sequence_lengths.to(device)
+        self.encoder.to(device)
+
+
+def _sync(device: torch.device) -> None:
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def hdc_server_step(server, optimizer, clients, weak, max_grad_norm, group_ids) -> SplitStepResult | None:
+    if weak.skipped_no_common_labels or weak.labels is None:
+        return None
+    device = next(server.parameters()).device
+    tokens, forward_times = [], {}
+    for cid, x, lengths in zip(weak.client_ids, weak.samples, weak.sequence_lengths):
+        x = x.to(device)
+        lengths = None if lengths is None else lengths.to(device)
+        _sync(device)
+        start = time.perf_counter()
+        with torch.no_grad():
+            tokens.append(clients[cid].encoder(x, lengths))
+        _sync(device)
+        forward_times[cid] = time.perf_counter() - start
+    _sync(device)
+    start = time.perf_counter()
+    mask = weak.mask.to(device)
+    logits = server(tokens, mask, group_ids.to(device) if group_ids is not None else None)
+    loss = nn.functional.cross_entropy(logits, weak.labels.to(device))
+    if not torch.isfinite(loss):
+        raise FloatingPointError("nonfinite server loss")
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    nn.utils.clip_grad_norm_(server.parameters(), max_grad_norm)
+    optimizer.step()
+    _sync(device)
+    return SplitStepResult(
+        float(loss.detach()),
+        logits.detach(),
+        [],
+        [],
+        client_forward_seconds=forward_times,
+        client_backward_seconds={cid: 0.0 for cid in weak.client_ids},
+        server_compute_seconds=time.perf_counter() - start,
+    )
+
+
+def _load_hdc_clients(dataset: str, dest: Path, method: str, selection: dict, device: torch.device) -> list[HDCClient]:
+    partition = json.loads((dest / "partition" / "partition.json").read_text())
+    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    raw = reconstruct_clients(partition, payload)
+    assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
+    clients = []
+    for item in raw:
+        name = item["true_modality_name"]
+        chosen = selection["selected"][name]
+        layout = sequence_layout(dataset, item["encoder_type"])
+        lengths = item.get("sequence_lengths")
+        features = extract_features(item["samples"], lengths, layout, chosen["kind"], torch.device("cpu"))
+        encoder = ModalityHDCEncoder(
+            int(chosen["feature_dim"]),
+            kind=chosen["kind"],
+            layout=layout,
+            mode=chosen["mode"],
+            seed=encoder_seed(dataset, name),
+        )
+        encoder.calibrate(features)
+        client = HDCClient(
+            client_id=item["client_id"],
+            samples=item["samples"],
+            labels=item["labels"].long(),
+            encoder=encoder,
+            sequence_lengths=item.get("sequence_lengths"),
+            pred_cluster=None if assignments is None else assignments[item["client_id"]],
+        )
+        client.to_device(device)
+        clients.append(client)
+    return clients
+
+
+def train_hdc(dataset: str, condition: str, seed: int, output_root: Path, device: str = "auto", budget: int | None = None) -> dict:
+    spec = DATASETS[dataset]
+    dest = Path(output_root) / dataset / spec["unit"]
+    method = "isodata" if condition == "random" else condition
+    budget = int(spec["budget"] if budget is None else budget)
+    if budget not in budgets_for(dataset):
+        raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
+    out = dest / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / condition
+    if out.exists() and any(out.iterdir()):
+        raise FileExistsError(out)
+    device_t = resolve_device(device)
+    path = selection_path(output_root, dataset)
+    selection = json.loads(path.read_text()) if path.exists() else select_encodings(dataset, output_root, device_t)
+    clients_list = _load_hdc_clients(dataset, dest, method, selection, device_t)
+    if any(list(c.encoder.parameters()) for c in clients_list):
+        raise RuntimeError("static HDC encoder must have zero parameters")
+    clients = {c.client_id: c for c in clients_list}
+    truth = read_true_modality(dest / "partition" / "true-modality.csv")
+    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    if condition != "random":
+        groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+        scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
+        fusion_name, fusion_groups = "ours", groups
+    else:
+        scheduler = RandomScheduler(sorted(clients), budget, seed)
+        fusion_name, fusion_groups = "random", {}
+    panels = _common_panels(truth, budget)
+    binder = CommonLabelBinder(spec["batch_size"], seed)
+    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "hdc_slot_concat", budget))
+    core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
+    server = ModalityHDCServer(core, hd_dim=HD_DIM).to(device_t)
+    optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
+    test = test_payload(payload)
+    out.mkdir(parents=True)
+    steps, curves = [], []
+    training_seconds, updates = 0.0, 0
+
+    def evaluate(round_index: int) -> None:
+        metrics = [
+            evaluate_panel(
+                server=server,
+                clients_by_id=clients,
+                panel_client_ids=panel,
+                true_modality=truth,
+                fusion_name=fusion_name,
+                fusion_groups=fusion_groups,
+                test_payload=test,
+                batch_size=spec["batch_size"],
+                device=device_t,
+            )
+            for panel in panels
+        ]
+        row = {
+            "round": round_index,
+            "updates": updates,
+            "training_seconds": training_seconds,
+            "accuracy": statistics.mean(m["accuracy"] for m in metrics),
+            "macro_f1": statistics.mean(m["macro_f1"] for m in metrics),
+            "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
+        }
+        curves.append(row)
+        print(f"hdc {dataset} B{budget} {condition} seed={seed} round={round_index}: acc={row['accuracy']:.4f}", flush=True)
+
+    evaluate(0)
+    true_q = len({v[0] for v in truth.values()})
+    for round_index in range(1, ROUNDS + 1):
+        _sync(device_t)
+        started = time.perf_counter()
+        ids = scheduler.sample_round()
+        weak = binder.bind([clients[c] for c in ids])
+        gids = torch.arange(len(ids), device=device_t) if fusion_name == "random" else torch.tensor([fusion_groups[c] for c in ids], device=device_t)
+        step = hdc_server_step(server, optimizer, clients, weak, TRAIN_DEFAULTS["max_grad_norm"], gids)
+        _sync(device_t)
+        training_seconds += time.perf_counter() - started
+        updates += int(step is not None)
+        covered = len({truth[c][0] for c in ids})
+        steps.append({"round": round_index, "full_modality_coverage": int(covered == true_q), "updates": int(step is not None)})
+        if round_index % EVAL_EVERY == 0 or round_index == ROUNDS:
+            evaluate(round_index)
+    final = {
+        **curves[-1],
+        "condition": condition,
+        "dataset": dataset,
+        "seed": seed,
+        "budget": budget,
+        "protocol": PROTOCOL_NAME,
+        "client": "static_hdc",
+        "fusion": "group_slot_concat",
+        "payload_bytes_per_sample": HD_DIM // 8,
+        "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
+        "completed": True,
+    }
+    (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
+    (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
+    (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
+    torch.save({"server": server.state_dict(), "protocol": PROTOCOL_NAME, "budget": budget}, out / "checkpoint_final.pt")
+    return final

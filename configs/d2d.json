@@ -1,0 +1,17 @@
+{
+  "config_version": "d2d-frozen-1.0",
+  "discovery": "isodata",
+  "main_budget": "Q",
+  "seeds": [101, 202, 303],
+  "rounds": 200,
+  "max_d2d_pairs_per_round": 1,
+  "n_min": "num_classes",
+  "energy": "excluded",
+  "round_time": "2 * T_fwd_sync for neural and load_balance; 1 * T_fwd_sync for hdc; T_srv = 0",
+  "helper": "scheduled client that finished own forward+upload first",
+  "f_hz": {"low": 3.0e8, "high": 2.0e9, "citation": "Cui TCAD 2022 [0.3, 2.0] GHz"},
+  "r_cs_bps": {"low": 1.0e7, "high": 2.0e7, "citation": "Shi DATE 2025 Wi-Fi [10, 20] Mbps"},
+  "r_d2d_bps": {"low": 2.0e7, "high": 4.0e7, "citation": "Shi DATE 2025 5G [20, 40] Mbps"},
+  "base_rtt_s": 0.002,
+  "payload_efficiency": 1.0
+}

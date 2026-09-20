@@ -1,0 +1,36 @@
+# Frozen D2D experiment config. Source of truth with paper.md §VIII-F and D2D-2.md.
+# Do not change after a reported run without bumping config_version.
+
+config_version: d2d-2.0
+discovery: isodata
+main_budget: Q
+seeds: [101, 202, 303]
+rounds: 200
+max_d2d_pairs_per_round: 1
+n_min: num_classes
+energy: excluded
+
+# Nominal CPU Hz. Assigned round-robin within each discovered cluster so every
+# cluster has a slower scheduled candidate and a faster unselected helper.
+scenarios:
+  homogeneous:
+    hz: {slow: 1.0e9, mid: 1.0e9, fast: 1.0e9}
+  moderate:
+    hz: {slow: 4.0e8, mid: 1.0e9, fast: 2.0e9}
+  severe:
+    hz: {slow: 2.0e8, mid: 1.0e9, fast: 2.5e9}
+main_scenario: moderate
+
+# Placeholder until testbed measurement (D2D-2 §10). Included in modeled T
+# but not optimized. provenance must stay in every summary.json.
+link:
+  provenance: placeholder_until_testbed
+  client_server_uplink_bps: 1.0e7
+  client_server_downlink_bps: 1.0e7
+  d2d_bps: 5.0e7
+  base_rtt_s: 0.002
+  payload_efficiency: 1.0
+
+adamw_state_multiplier: 2.0
+equiv_atol: 1.0e-4
+equiv_rtol: 1.0e-4

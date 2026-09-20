@@ -7,17 +7,17 @@ import pytest
 import torch
 from torch import nn
 
-from MSL.d2d.profiling.benchmark import choose_repeats, cycles_per_sample
-from MSL.d2d.profiling.capture import (
+from msl.d2d.profiling.benchmark import choose_repeats, cycles_per_sample
+from msl.d2d.profiling.capture import (
     capture_encoder_forward,
     output_bytes_per_sample,
     primary_dataflow_tensor,
 )
-from MSL.d2d.profiling.frequency import mean_frequency_hz, mhz_to_hz, parse_cpuinfo_mhz
-from MSL.d2d.profiling.layer_spec import discover_profiling_layers
-from MSL.d2d.profiling.output import CSV_FIELDS, write_csv
-from MSL.d2d.profiling.profiler import audit_profile_bundle
-from MSL.models.encoders import create_encoder
+from msl.d2d.profiling.frequency import mean_frequency_hz, mhz_to_hz, parse_cpuinfo_mhz
+from msl.d2d.profiling.layer_spec import discover_profiling_layers
+from msl.d2d.profiling.output import CSV_FIELDS, write_csv
+from msl.d2d.profiling.profiler import audit_profile_bundle
+from msl.encoders import create_encoder
 
 
 CPUINFO = """
