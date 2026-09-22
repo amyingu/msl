@@ -1,0 +1,135 @@
+"""Profile server forward/loss/backward for the formal D2D clock."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+import torch
+from torch import nn
+
+from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
+from msl.hdc.config import HD_DIM, sequence_layout
+from msl.hdc.models import ModalityHDCServer
+from msl.protocol import DATASETS, NUM_CLASSES, budgets_for
+from msl.train.models import Stage3Server
+
+OUTPUT = Path("local/runs/d2d/profiles/server_profiles_formal.json")
+SOURCE_ROOT = Path("local/runs/scheduling")
+
+
+def _one_neural(dataset: str, budget: int) -> float:
+    spec = DATASETS[dataset]
+    batch = int(spec["batch_size"])
+    server = Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]))
+    tokens = torch.randn(batch, budget, 128, requires_grad=True)
+    mask = torch.ones(batch, budget, dtype=torch.bool)
+    groups = torch.arange(budget)
+    labels = torch.arange(batch) % NUM_CLASSES[dataset]
+    logits = server(tokens, mask, groups)
+    nn.functional.cross_entropy(logits, labels).backward()
+    server.zero_grad(set_to_none=True)
+    tokens.grad = None
+    started = time.perf_counter_ns()
+    logits = server(tokens, mask, groups)
+    nn.functional.cross_entropy(logits, labels).backward()
+    elapsed = time.perf_counter_ns() - started
+    return elapsed / 1e9
+
+
+def _hdc_channels(dataset: str, source_root: Path) -> list[int]:
+    spec = DATASETS[dataset]
+    payload = torch.load(source_root / dataset / spec["unit"] / "dataset.pt", map_location="cpu", weights_only=False)
+    types = payload.get("modality_encoder_types") or ["time_series"] * len(payload["modality_names"])
+    channels = []
+    for values, encoder_type in zip(payload["train"]["modalities"], types):
+        layout = sequence_layout(dataset, str(encoder_type))
+        channels.append(int(values.shape[1] if layout == "channels_first" else values.shape[2]))
+    return channels
+
+
+def _one_hdc(dataset: str, channel_counts: list[int]) -> float:
+    spec = DATASETS[dataset]
+    batch, budget = int(spec["batch_size"]), len(channel_counts)
+    server = ModalityHDCServer(Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"])), hd_dim=HD_DIM)
+    payloads = [torch.randint(0, 256, (batch, channels, HD_DIM // 8), dtype=torch.uint8) for channels in channel_counts]
+    mask = torch.ones(batch, budget, dtype=torch.bool)
+    groups = torch.arange(budget)
+    labels = torch.arange(batch) % NUM_CLASSES[dataset]
+    nn.functional.cross_entropy(server(payloads, mask, groups), labels).backward()
+    server.zero_grad(set_to_none=True)
+    started = time.perf_counter_ns()
+    nn.functional.cross_entropy(server(payloads, mask, groups), labels).backward()
+    elapsed = time.perf_counter_ns() - started
+    return elapsed / 1e9
+
+
+def _budget_channel_configs(modality_channels: list[int], budget: int) -> list[list[int]]:
+    q = len(modality_channels)
+    base, remainder = divmod(int(budget), q)
+    configs = set()
+    for shift in range(q):
+        counts = [base] * q
+        for offset in range(remainder):
+            counts[(shift + offset) % q] += 1
+        config = tuple(sorted(channel for index, channel in enumerate(modality_channels) for _ in range(counts[index])))
+        configs.add(config)
+    return [list(config) for config in sorted(configs)]
+
+
+def _measure(fn, warmup: int, repeats: int) -> dict[str, float | int]:
+    for _ in range(int(warmup)):
+        fn()
+    values = [float(fn()) for _ in range(int(repeats))]
+    mean = sum(values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    return {"mean_seconds": mean, "std_seconds": variance**0.5, "repeats": len(values)}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cpu-id", type=int, default=0)
+    parser.add_argument("--warmup", type=int, default=3)
+    parser.add_argument("--repeats", type=int, default=20)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
+    args = parser.parse_args()
+    configure_single_thread()
+    pin_current_process(args.cpu_id)
+    rows = {}
+    for dataset in DATASETS:
+        print(f"server-profile {dataset}", flush=True)
+        rows[dataset] = {}
+        modality_channels = _hdc_channels(dataset, args.source_root)
+        for budget in budgets_for(dataset):
+            hdc = {}
+            for channel_counts in _budget_channel_configs(modality_channels, budget):
+                key = f"B{budget}_C{sum(channel_counts)}"
+                hdc[key] = _measure(
+                    lambda name=dataset, counts=channel_counts: _one_hdc(name, counts),
+                    args.warmup,
+                    args.repeats,
+                )
+            rows[dataset][f"B{budget}"] = {
+                "neural": _measure(
+                    lambda name=dataset, current_budget=budget: _one_neural(name, current_budget),
+                    args.warmup,
+                    args.repeats,
+                ),
+                "hdc": hdc,
+            }
+    payload = {
+        "protocol": "server-forward-loss-backward-budgeted-no-optimizer-v2",
+        "benchmark_cpu_id": args.cpu_id,
+        "rows": rows,
+    }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {args.output}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,10 +1,9 @@
-"""CSV, metadata, and audit writers for encoder profiles."""
+"""CSV writer for the formal HDC profile."""
 
 from __future__ import annotations
 
 import csv
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -27,12 +26,6 @@ CSV_FIELDS = [
     "output_bytes_per_sample",
     "output_size_unit",
 ]
-
-DEFAULT_OUTPUT_ROOT = Path("outputs/d2d/encoder-profile")
-CYCLES_DEFINITION = (
-    "equivalent cycles/sample estimated from measured forward time and mean observed CPU frequency"
-)
-
 
 def shape_cell(shape: list[int]) -> str:
     return json.dumps([int(v) for v in shape], separators=(",", ":"))
@@ -67,30 +60,3 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow(layer_row(row))
-
-
-def dataset_csv_name(dataset: str, modality: str, encoder: str) -> str:
-    return f"{dataset}_{modality}_{encoder}.csv"
-
-
-def write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-def build_metadata(base: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "generated_at": utc_now(),
-        "frequency_source": "/proc/cpuinfo",
-        "frequency_statistic": "mean",
-        "cycles_definition": CYCLES_DEFINITION,
-        "cycle_unit": "cycles/sample",
-        "activation_unit": "bytes/sample",
-        "model_mode": "train",
-        "forward_only": True,
-        **base,
-    }

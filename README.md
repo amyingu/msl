@@ -1,89 +1,186 @@
 # MSL
 
-单模态客户端、多模态分割学习。未知 \(Q\) 的 ISODATA 发现模态簇，再按簇调度并用固定 8 槽拼接融合。
+本仓库实现单模态客户端—多模态服务器场景下的模态发现、聚类调度和 D2D 慢客户端加速实验。客户端只执行本模态编码器，服务器执行固定 8 槽 concat 融合与分类；不同客户端的数据只做标签级弱对齐，不要求事件级对齐。
 
-数据只从 `local/datasets/` 读取。新实验写入 `outputs/`。历史结果在 `local/old-results/`，不参与复现。目录是否可引用见仓库根 `STATUS.md`。
+## 冻结实验协议
+
+- 数据集：UCI-HAR、MHEALTH、PAMAP2、IEMOCAP。
+- 每个真实模态 10 个客户端；客户端先本地预训练 5 轮，再由类中心两两距离构造模态指纹。
+- 模态发现/调度方法：Random、KMeans-2、KMeans-3、KMeans-4、GMM+BIC、Ours-ISODATA。
+- D2D 对比方法：Ours-no-D2D、LB、HDC、Ours-D2D。
+- 每个数据集使用三个调度预算 `B ∈ {Q, Q+1, 2Q}`，随机种子为 `101/202/303`，每组训练 200 个通信轮次。
+- 调度训练从 5 轮预训练得到的客户端 encoder 权重开始；客户端 encoder 和新初始化的服务器模型随后共同训练。
+- HDC 只替换客户端 encoder，其数据划分、ISODATA 分组、调度、弱对齐、固定槽融合和服务器分类流程不变。
+
+所有冻结常量以 [`src/msl/protocol.py`](src/msl/protocol.py) 和 [`configs/d2d.json`](configs/d2d.json) 为准。
 
 ## 环境
 
+建议使用项目约定的 Conda 环境：
+
 ```bash
+conda create -n msl python=3.11 -y
 conda activate msl
 python -m pip install -r requirements.txt
-export PYTHONPATH=src
+export PYTHONPATH="$PWD/src"
 ```
 
-## 协议（创新点 1 与 2）
+GPU 训练需要与本机 CUDA 匹配的 PyTorch。若 `pip` 默认安装的 PyTorch 不匹配，应先按 PyTorch 官方方式安装对应构建，再执行 requirements 安装。
 
-| 数据集 | 模态 | Q | 划分 | 主表 B | 补充 B |
-|---|---|---:|---|---:|---|
-| UCI-HAR | acc, gyro | 2 | 官方 train/test subjects | 2 | 3, 4 |
-| MHEALTH | acc, gyro, mag, ecg | 4 | train 1–7 / test 8–10 | 4 | 5, 8 |
-| PAMAP2 | hand, chest, ankle | 3 | 丢 109；train 101–106 / test 107+108；512 窗 | 3 | 4, 6 |
-| IEMOCAP | audio, video, text | 3 | Session 1–4 / Session 5 | 3 | 4, 6 |
+## 数据目录
 
-方法：`random`、`kmeans_2`–`kmeans_5`、`gmm_bic`、`isodata`。种子 101/202/303。200 轮，每轮 1 step。融合 `group_slot_concat`，`num_slots=8`。训练跑 \(B\in\{Q,Q+1,2Q\}\)，**论文主表只用 \(B=Q\)**。
+将原始数据放在以下位置：
 
-ISODATA 选参用轮廓系数，不用 ARI。UCI 使用已冻结的五 repeat 搜索阈值；MHEALTH/IEMOCAP 在当前 hold-out 上抽 50% 客户端；PAMAP2 用全部 30 个训练客户端。
+```text
+local/datasets/
+├── UCI-HAR/
+│   ├── train/Inertial Signals/
+│   └── test/Inertial Signals/
+├── MHEALTH/
+│   └── mHealth_subject1.log ... mHealth_subject10.log
+├── PAMAP2/
+│   └── PAMAP2_Dataset/PAMAP2_Dataset/Protocol/subject101.dat ... subject109.dat
+└── IEMOCAP/
+    └── IEMOCAP_full/IEMOCAP_full_release/Session1 ... Session5
+```
+
+IEMOCAP 必须先生成冻结的 MFCC、MobileViT-XS 和 DistilBERT 特征：
 
 ```bash
-python scripts/run_experiment.py --dataset uci_har --phase all
-python scripts/run_experiment.py --dataset all --phase all
-python scripts/run_experiment.py --dataset uci_har --phase train --budget 2
-python scripts/run_experiment.py --phase summarize
+python scripts/prepare_iemocap.py --device cuda
 ```
 
-指纹 PCA 图（聚类前真模态着色 / 聚类后簇着色）不参与训练。在已有 `outputs/` 上离线生成：
+完成后应存在：
+
+```text
+local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1/
+├── manifest.json
+├── audio.pt
+├── video.pt
+└── text.pt
+```
+
+## 完整复现顺序
+
+以下命令均在仓库根目录执行。训练队列最多使用 4 个并行进程；发生显存不足等工作进程错误时，会按 `4→3→2→1` 自动降低并发。
+
+### 1. 模态发现
 
 ```bash
-python scripts/plot_discovery_pca.py --dataset all
+python scripts/run_discovery_parallel.py --workers 4
 ```
 
-已完成训练的 Macro-F1 收敛曲线（旧论文风格，不启动训练）：
+该阶段重新生成数据划分、5 轮预训练权重、指纹和五种聚类结果。UCI-HAR 直接使用冻结的 ISODATA 参数；MHEALTH、PAMAP2 和 IEMOCAP 在各自确定性开发子集上执行 silhouette 参数搜索。成功标志为：
+
+```text
+local/runs/scheduling/DISCOVERY_ALL_DONE.json
+```
+
+其中必须有 `"status": "complete"`、`"completed_datasets": 4` 和 `"expected_datasets": 4`。
+
+### 2. 聚类调度训练与结果导出
 
 ```bash
-python scripts/plot_convergence.py --dataset all
+python scripts/run_scheduling_parallel.py --workers 4 --device cuda
+python scripts/run_scheduling.py
 ```
 
-写出 `outputs/<dataset>/<unit>/summary/B<b>/figures/convergence_macro_f1.png`（及 pdf/csv），并刷新 `REPORT.md` 中的图片链接。HDC 跑着时也可以画神经结果。
+训练矩阵为 `4 数据集 × 3 个 B × 3 个种子 × 6 种方法 = 216` 组。成功标志为：
 
-写出 `outputs/<dataset>/<unit>/fingerprints/before_clustering.pdf` 与 `discovery/<method>/after_clustering.pdf`。同一套 PCA 坐标，不重跑预训练。
+```text
+local/runs/scheduling/TRAINING_ALL_DONE.json
+```
 
-训练结束后直接读：
+其中必须有 `"status": "complete"`，且 `completed_runs` 与 `expected_runs` 都为 `216`。
 
-- 主表：`outputs/REPORT.md`（各数据集 B=Q 的 Discovery / Performance / Scheduling）
-- 分预算五类结果：`outputs/<dataset>/<unit>/summary/B<b>/REPORT.md`（含 Target 与收敛表）
-- 原始 run：`outputs/<dataset>/<unit>/training/B<b>/seed_<s>/<method>/{metrics_final,convergence,rounds}.json`
-
-IEMOCAP 冻结特征：`local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1/`。重新抽特征：
+### 3. D2D 的 HDC 与 LB 学习曲线
 
 ```bash
-python scripts/prepare_iemocap.py
+python scripts/run_hdc_parallel.py --workers 4 --device cuda
+python scripts/run_lb_parallel.py --workers 4 --device cuda
 ```
 
-## Static-HDC 与 Load-Balancing
+两个阶段各包含 `4 数据集 × 3 个 B × 3 个种子 = 36` 组，成功标志分别为：
 
-同一 hold-out 划分、聚类、调度、8 槽融合。HDC 说明见 `src/msl/hdc/README.md`。LB 为能力比例 \(n_k\) + 交织标签（仅 LB）。
+```text
+local/runs/d2d/HDC_ALL_DONE.json
+local/runs/d2d/LB_ALL_DONE.json
+```
+
+每个标志的 `status` 必须为 `complete`，且 `completed_runs` 与 `expected_runs` 都为 `36`。
+
+### 4. 本机计算 profile
+
+profile 在 CPU 上测量等效 cycles/sample；`--cpu-id` 是执行计算的核心，`--monitor-cpu-id` 是采集频率的另一核心。两者必须不同且在本机可用。
 
 ```bash
-python scripts/run_hdc.py --dataset uci_har --condition isodata --budget 2 --device cuda
-python scripts/run_lb.py --device cuda
+python -m msl.d2d.stage_profile --cpu-id 0 --monitor-cpu-id 1
+python -m msl.d2d.hdc_profile --cpu-id 0 --monitor-cpu-id 1
+python -m msl.d2d.server_profile --cpu-id 0
 ```
 
-正式数字：`outputs/HDC_REPORT.md`、`outputs/LB_REPORT.md`。D2D 时钟只用 `d2d-frozen-1.0` 与 `outputs/d2d/time_plots/frozen/`。
+应生成：
 
-旧树 `oldCode/` 不要跑。
+```text
+local/runs/d2d/profiles/stage_profiles_formal.json
+local/runs/d2d/profiles/hdc_encoder_profiles.csv
+local/runs/d2d/profiles/server_profiles_formal.json
+```
 
-## D2D encoder profiling
+`stage_profile` 对每个安全切分 stage 同时测量真实 forward 和 backward；`server_profile` 测量 server forward/loss/backward，不包含 optimizer。
 
-对当前协议的神经编码器逐层测 \(\varphi\)（cycles/sample）与 \(s\)（output bytes/sample）。细节见 `src/msl/d2d/profiling/README.md`。
+### 5. 四方法时延模拟与结果导出
 
 ```bash
-python -m msl.d2d.profiling.profile_encoders --all --cpu-id 0 --monitor-cpu-id 1
+python scripts/run_d2d_experiment.py --dataset all --phase all
 ```
 
-## 测试
+冻结的设备频率为 `0.3–2.0 GHz`，client-server 速率为 `10–20 Mbps`，D2D 速率为 `20–40 Mbps`。通信时间统一为：
+
+```text
+8 × bytes / rate_bps
+```
+
+单轮时间为：
+
+```text
+T_round = T_fwd_sync + T_server_forward_loss_backward + T_bwd_sync
+```
+
+不增加 RTT，也不计 optimizer 时间。Ours-D2D 的 helper 必须来自当前轮已调度客户端，可跨模态，在完成自身 forward/upload 后帮助慢客户端；只有严格降低全局 forward barrier 的方案才会被采用。四种方法使用相同的调度客户端与冻结异质性世界。
+
+time-to-target 的阈值与调度实验一致：使用同一数据集、B 和 seed 下 `KMeans-Q` 收敛曲线峰值的 `60%/75%/90%`。Macro-F1 收敛图横轴仍是通信轮次，时间只进入 time-to-target 和时延表。
+
+## 结果目录
+
+原始、可重新生成的中间结果位于：
+
+```text
+local/runs/scheduling/
+local/runs/d2d/
+```
+
+正式结果位于：
+
+```text
+output/scheduling/<dataset>/
+output/scheduling/<dataset>/B<budget>/
+output/d2d/<dataset>/B<budget>/
+```
+
+每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。D2D 目录包含三个 B 的 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。
+
+## HDC 基线实现边界
+
+HDC 参考 [QuanlingZhao/DATE-24-MultimodalHD](https://github.com/QuanlingZhao/DATE-24-MultimodalHD) 的 commit `229aaa0c8ed4c3c6259b02317dbaebc4caed9064`，核心参考文件为 `MultimodalHD/src/encoder.py`。本项目独立实现其数值量化、level HV 与 channel-ID HV 异或、按时间步循环移位和时间维异或，并以 little-endian bit packing 上传每个原始 channel 的 1000 维 HV。
+
+冻结参数为：UCI-HAR `D=1000,Q=10,P=0.01`；MHEALTH、PAMAP2 和 IEMOCAP 为 `D=1000,Q=100,P=0.02`。IEMOCAP 参数是针对连续高维预提取特征的冻结工程适配，原仓库没有 IEMOCAP 官方设置，不通过标签或分类性能选择。每个模态只用自身训练 split 计算 min/max；其他适配仅包括 batch/GPU、变长 mask、跨模态不冲突的全局 channel ID 和 bit packing。客户端 HDC 无可训练参数；服务器以共享 `Linear(1000,128)` 逐 channel 投影，在客户端内均值池化后进入原 `Stage3Server`。未使用 descriptor、ridge 选择、客户端校准或额外 trainable adapter。
+
+## 验证
 
 ```bash
-PYTHONPATH=src python -c "import msl; print(msl.__version__)"
-conda run --no-capture-output -n msl python -m pytest tests -q
+python -m compileall -q src scripts
+pytest -q
 ```
+
+测试包含协议约束、D2D 数值等价、LB ragged backward、HDC 向量化与逐样本 oracle 等价，以及结果导出检查。

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-FORMAL_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic")
-TRAIN_CONDITIONS = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic", "isodata")
+FORMAL_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic")
+TRAIN_CONDITIONS = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic", "isodata")
+NO_D2D_BASELINES = TRAIN_CONDITIONS
+D2D_POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 CONDITION_LABELS = {
     "random": "Random",
     "isodata": "ISODATA",
     "kmeans_2": "KMeans-2",
     "kmeans_3": "KMeans-3",
     "kmeans_4": "KMeans-4",
-    "kmeans_5": "KMeans-5",
     "gmm_bic": "GMM+BIC",
 }
 SEEDS = (101, 202, 303)

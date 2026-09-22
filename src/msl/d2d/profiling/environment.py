@@ -1,27 +1,14 @@
-"""Runtime environment: CPU identity, affinity, and single-thread torch settings."""
+"""CPU affinity and single-thread settings for formal profiling."""
 
 from __future__ import annotations
 
 import os
-import platform
-import subprocess
-import sys
-from pathlib import Path
 
 import torch
 
 
 class AffinityError(RuntimeError):
     """Raised when the benchmark process cannot be pinned to the requested CPU."""
-
-
-def read_cpu_model() -> str:
-    path = Path("/proc/cpuinfo")
-    if path.exists():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.lower().startswith("model name"):
-                return line.split(":", 1)[1].strip()
-    return platform.processor() or "unknown"
 
 
 def current_affinity() -> set[int]:
@@ -62,33 +49,4 @@ def configure_single_thread() -> dict[str, str | int]:
         "torch_num_threads": int(torch.get_num_threads()),
         "torch_num_interop_threads": int(torch.get_num_interop_threads()),
         "interop_threads_error": interop_error,
-    }
-
-
-def git_commit() -> str | None:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    except Exception:
-        return None
-
-
-def git_branch() -> str | None:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "--abbrev-ref", "HEAD"], text=True).strip()
-    except Exception:
-        return None
-
-
-def environment_record(*, benchmark_cpu_id: int, frequency_monitor_cpu_id: int, thread_info: dict) -> dict:
-    return {
-        "python_version": sys.version.split()[0],
-        "torch_version": torch.__version__,
-        "kernel": platform.release(),
-        "platform": platform.platform(),
-        "cpu_model": read_cpu_model(),
-        "profiling_device": "cpu",
-        "benchmark_cpu_id": int(benchmark_cpu_id),
-        "frequency_monitor_cpu_id": int(frequency_monitor_cpu_id),
-        "process_affinity": sorted(current_affinity()),
-        **thread_info,
     }

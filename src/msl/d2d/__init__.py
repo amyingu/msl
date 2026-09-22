@@ -1,1 +1,1 @@
-"""D2D latency simulation: profiles, greedy fast-helps-slow, capability-proportional n_k."""
+"""Formal D2D profiling, scheduled-client assistance, execution, and reporting."""

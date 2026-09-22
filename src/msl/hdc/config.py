@@ -1,14 +1,13 @@
-"""Static-HDC protocol constants; no hyperparameter selection on test data."""
+"""MultimodalHD-encoder baseline constants."""
 
 from msl.encoders import LATENT_DIM, encoder_spec
 
 HD_DIM = 1000
 OUTPUT_DIM = LATENT_DIM
-QUANTIZATION_NUM = 64
-PROTOCOL_NAME = "static_hdc_holdout_v1"
-RUN_DIRNAME = "hdc"
-SELECTION_PROTOCOL = "modality_hdc_holdout_train_group_v1"
+PROTOCOL_NAME = "msl_multimodalhd_encoder_v2"
+RUN_DIRNAME = "hdc_multimodalhd"
 REFERENCE_URL = "https://github.com/QuanlingZhao/DATE-24-MultimodalHD/blob/main/MultimodalHD/src/encoder.py"
+REFERENCE_COMMIT = "229aaa0c8ed4c3c6259b02317dbaebc4caed9064"
 
 
 def sequence_layout(dataset: str, encoder_type: str) -> str:

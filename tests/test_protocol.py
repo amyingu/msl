@@ -2,7 +2,7 @@
 
 from msl.data.pipeline import PLACEMENT_COLUMNS
 from msl.discovery.isodata import ISODATAParams
-from msl.protocol import DATASETS, NUM_SLOTS, Q_MAX, TRAIN_CONDITIONS, budgets_for, main_budget
+from msl.protocol import DATASETS, NO_D2D_BASELINES, NUM_SLOTS, Q_MAX, TRAIN_CONDITIONS, budgets_for, main_budget
 from msl.train.fusion import GroupSlotConcatFusion, slot_mean_pool
 import torch
 
@@ -19,7 +19,9 @@ def test_holdout_ids():
 
 
 def test_methods_and_slots_match_q_max():
-    assert TRAIN_CONDITIONS == ("random", "kmeans_2", "kmeans_3", "kmeans_4", "kmeans_5", "gmm_bic", "isodata")
+    expected = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic", "isodata")
+    assert TRAIN_CONDITIONS == expected
+    assert NO_D2D_BASELINES == expected
     assert NUM_SLOTS == Q_MAX == 8
     assert ISODATAParams(1.0, 1.0).q_max == 8
     fusion = GroupSlotConcatFusion(num_slots=8)

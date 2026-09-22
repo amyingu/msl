@@ -1,6 +1,6 @@
 # Modality-Aware Split Learning for Unimodal Clients With Unknown Modalities: Discovery, Scheduling, and D2D Straggler Mitigation
 
-**Abstract**—Multimodal sensing applications increasingly distribute heterogeneous modalities across resource-constrained edge devices. In this setting, each client may possess only one modality, while the server knows neither the modality identity of each client nor the number of modalities. This makes conventional random participation unsuitable for multimodal fusion: under a tight per-round communication budget, a randomly selected client set often misses one or more modalities. This paper presents modality-aware split learning (MSL), a three-stage framework for this setting. First, each client constructs a label-conditioned fingerprint from pairwise distances between latent class centroids, and the server applies the Iterative Self-Organizing Data Analysis Technique (ISODATA) to discover modality clusters without using the true modality count. Second, a cluster-aware round-robin scheduler selects complementary clients and maps discovered clusters to stable fusion slots in a fixed-width server model. Third, we formulate an optional device-to-device (D2D) layer-offloading policy to reduce the synchronous makespan caused by computational stragglers. Experiments on UCI-HAR, MHEALTH, PAMAP2, and IEMOCAP show that ISODATA recovers the true modality partition on all four datasets. At the tight budget of one client per true modality, MSL improves Macro-F1 over random scheduling by 3.9, 22.8, 31.8, and 4.6 percentage points, respectively. The gain decreases as the budget grows, consistent with the increasing probability that random sampling covers all modalities. The D2D component is evaluated with a trace-driven simulator on measured encoder stage profiles; physical wall-clock confirmation and a measured link profile remain pending and are not reported as testbed speedups.
+**Abstract**—Multimodal sensing applications increasingly distribute heterogeneous modalities across resource-constrained edge devices. In this setting, each client may possess only one modality, while the server knows neither the modality identity of each client nor the number of modalities. This makes conventional random participation unsuitable for multimodal fusion: under a tight per-round communication budget, a randomly selected client set often misses one or more modalities. This paper presents modality-aware split learning (MSL), a three-stage framework for this setting. First, each client constructs a label-conditioned fingerprint from pairwise distances between latent class centroids, and the server applies the Iterative Self-Organizing Data Analysis Technique (ISODATA) to discover modality clusters without using the true modality count. Second, a cluster-aware round-robin scheduler selects complementary clients and maps discovered clusters to stable fusion slots in a fixed-width server model. Third, we formulate an optional device-to-device (D2D) layer-offloading policy to reduce the synchronous makespan caused by computational stragglers. Experiments on UCI-HAR, MHEALTH, PAMAP2, and IEMOCAP show that ISODATA recovers the true modality partition on all four datasets. At the tight budget of one client per true modality, MSL improves Macro-F1 over random scheduling by 3.9, 22.8, 31.8, and 4.6 percentage points, respectively. The gain decreases as the budget grows, consistent with the increasing probability that random sampling covers all modalities. The D2D component is implemented for trace-driven evaluation from measured encoder stage profiles; its fresh HDC, load-balancing, and timing results are reported only after the frozen experiment matrix completes. Physical wall-clock confirmation and a measured link profile are outside the current server-only evaluation.
 
 **Index Terms**—Client clustering, device-to-device collaboration, multimodal learning, split learning, straggler mitigation, Internet of Things.
 
@@ -20,14 +20,14 @@ P_{\mathrm{full}}(B=Q)=\frac{n^Q}{\binom{nQ}{Q}}. \tag{1}
 
 For the experimental setting \(n=10\), this probability is approximately \(0.526\), \(0.246\), and \(0.109\) for \(Q=2,3,4\), respectively. Thus, the majority of random rounds can lack a modality even before device heterogeneity and stragglers are considered.
 
-To address this problem, we develop **modality-aware split learning (MSL)**. MSL first pretrains lightweight local encoders and summarizes the label-conditioned geometry of each client by a class-centroid-distance fingerprint. It then uses ISODATA [15] to infer the number and membership of modality clusters. The discovered partition drives a fixed-budget group round-robin scheduler and a stable slot-concatenation fusion head. Finally, because synchronous training remains limited by its slowest participant, we formulate a D2D extension that can move a suffix of a straggler's encoder to an idle neighboring device without transmitting the raw input.
+To address this problem, we develop **modality-aware split learning (MSL)**. MSL first pretrains lightweight local encoders and summarizes the label-conditioned geometry of each client by a class-centroid-distance fingerprint. It then uses ISODATA [15] to infer the number and membership of modality clusters. The discovered partition drives a fixed-budget group round-robin scheduler and a stable slot-concatenation fusion head. Finally, because synchronous training remains limited by its slowest participant, we formulate a D2D extension in which another selected client, after completing its own upload, can execute a suffix of the straggler's encoder without transmitting raw input.
 
 The principal contributions are as follows.
 
 1. We formulate multimodal SL for unimodal clients with unknown modality identities and unknown \(Q\), under a client budget independent of the inferred number of modalities.
 2. We propose a label-conditioned latent fingerprint and an unknown-\(Q\) ISODATA discovery procedure. On four datasets, the procedure recovers the true modality partition without using adjusted Rand index (ARI) or the true \(Q\) for hyperparameter selection.
 3. We design a modality-cluster-aware scheduler and a fixed eight-slot fusion model. At \(B=Q\), the complete method improves Macro-F1 over random participation by up to 31.8 percentage points.
-4. We derive computation, communication, and synchronous-round latency models and give a D2D helper-selection algorithm for mitigating encoder stragglers. Trace-driven simulation uses measured forward/backward stage profiles; the client–server and D2D link rates remain a frozen placeholder until the physical testbed, and Load-Balancing Macro-F1 is not claimed until masked retraining is completed.
+4. We derive computation, communication, and synchronous-round latency models and give a D2D helper-selection algorithm for mitigating encoder stragglers. Trace-driven simulation uses measured forward/backward stage profiles; the client–server and D2D link rates remain frozen simulation inputs until the physical testbed. Load-Balancing and HDC results are included only after their frozen three-seed training matrices complete.
 
 The remainder of this paper is organized as follows. Section II reviews related work. Section III presents the system and latency models. Section IV formulates the joint problem and outlines MSL. Sections V–VII describe modality discovery, cluster-aware split training, and D2D collaboration. Section VIII reports the evaluation and limitations, and Section IX concludes the paper.
 
@@ -47,7 +47,7 @@ FedMSplit handles modality incongruity through correlation-adaptive federated mu
 
 Multimodal SL is less explored. Yamashita *et al.* improve inference robustness when smashed features from known modalities are missing [9]. Their missing-modality problem is complementary to ours: MSL attempts to prevent missing modalities during training through discovery and scheduling, while their method mitigates unavailable features during inference.
 
-Hyperdimensional computing (HDC) offers a lightweight alternative to neural client encoders. MultimodalHD applies HDC to federated learning over heterogeneous sensor modalities [29]. Our Model-Lightweight baseline follows this direction with frozen modality-adapted HDC clients, bit-packed hypervectors, and a trainable server; it retains the MSL data split, discovered clusters, weak binding, and fixed-slot fusion.
+Hyperdimensional computing (HDC) offers a lightweight alternative to neural client encoders. MultimodalHD applies HDC to federated learning over heterogeneous sensor modalities [29]. Our Model-Lightweight baseline ports its level/ID binding, temporal permutation, and XOR encoding semantics to batched PyTorch, bit-packs the frozen client output, and retains the MSL data split, discovered clusters, weak binding, fixed-slot fusion, and trainable server.
 
 ### C. Client Clustering and Scheduling
 
@@ -225,7 +225,7 @@ The parameters \((\tau_{\mathrm{split}},\tau_{\mathrm{merge}},\gamma)\) are sele
 5. Repair clusters smaller than the minimum size and enforce \(1\le\hat Q\le8\).
 6. Return contiguous cluster labels \(\hat m_i\in\{0,\ldots,\hat Q-1\}\).
 
-The baselines are \(K\)-means with \(K\in\{2,3,4,5\}\) and GMM+BIC. \(K\)-means with \(K=Q\) is an oracle-count diagnostic rather than a deployable unknown-\(Q\) competitor.
+The baselines are \(K\)-means with \(K\in\{2,3,4\}\) and GMM+BIC. \(K\)-means with \(K=Q\) is an oracle-count diagnostic rather than a deployable unknown-\(Q\) competitor.
 
 ---
 
@@ -274,46 +274,52 @@ For all clustering methods, canonicalized cluster IDs define stable fusion slots
 
 ### A. Motivation and Assumptions
 
-Dropping a slow client is undesirable when that client supplies the only instance of a required modality. We instead consider a faster neighboring helper \(h\) that executes a suffix of straggler \(i\)'s encoder. An eligible helper is idle in the current training round, belongs to the same discovered modality cluster, has a higher nominal computational capability, and supports the same encoder architecture. The straggler must execute at least the first stage locally, so raw input is never transmitted. Encoder parameters are authenticated and versioned; any parameter or optimizer-state synchronization required during training is included in the measured latency.
+Dropping a slow client is undesirable when that client supplies the only instance of a required modality. We instead let another client already selected in the same round execute a suffix of straggler \(i\)'s encoder. The helper may belong to any discovered modality cluster: all clients are assumed to have authenticated, versioned copies of every modality encoder. It first completes its own forward computation and upload, then becomes available for assistance. The owner must execute at least the first safe stage locally, so raw input is never transmitted. A client can participate in at most one owner--helper pair per round.
 
 ### B. Collaborative Latency Model
 
-Let cut \(k\in\{1,\ldots,L_i-1\}\) place layers \(1{:}k\) on client \(i\) and layers \(k+1{:}L_i\) on helper \(h\). Let \(s_{i,k}\) be the bytes per sample at the cut and \(R_{ih}\) the D2D rate. The forward critical-path time is
+Let cut \(k\in\{1,\ldots,L_i-1\}\) place stages \(1{:}k\) on owner \(i\) and stages \(k+1{:}L_i\) on helper \(h\). Let \(s_{i,k}\) be the bytes per sample at the cut, \(a_i\) the final activation bytes per sample, and \(R_{ih}^{d2d}\) and \(R_{h0}^{cs}\) the corresponding link rates. Communication uses exactly \(8\,\mathrm{bytes}/\mathrm{rate}\); no RTT or payload-efficiency constant is added. If \(A_h^{own}\) is the helper's own forward-arrival time, the assisted owner's server-arrival time is
 
 \[
-T^{\mathrm f}_{i\rightarrow h}(k)=
-\frac{b_t\sum_{\ell=1}^{k}c^{\mathrm f}_{i,\ell}}{f_i}
-+\frac{8b_ts_{i,k}}{R_{ih}}
-+\frac{b_t\sum_{\ell=k+1}^{L_i}c^{\mathrm f}_{i,\ell}}{f_h}
-+\frac{8b_ta_i}{R^{\uparrow}_{h0}}. \tag{15}
+A^{off}_{i\rightarrow h}(k)=
+\max\!\left\{A_h^{own},
+\frac{b_t\sum_{\ell=1}^{k}c^{f}_{i,\ell}}{f_i}
++\frac{8b_ts_{i,k}}{R_{ih}^{d2d}}\right\}
++\frac{b_t\sum_{\ell=k+1}^{L_i}c^{f}_{i,\ell}}{f_h}
++\frac{8b_ta_i}{R_{h0}^{cs}}. \tag{15}
 \]
 
-The backward path reverses these operations and includes transmission of the cut-layer gradient. Denote the combined forward/backward value by \(T^{\mathrm{off}}_i(h,k)\). If \(T_h^{\mathrm{own}}\) is the helper's existing load, the candidate round makespan is
+For current client arrivals \(A_j\), the forward barrier after applying a candidate is
 
 \[
-T_t(h,k)=T_t^{\mathrm{srv}}+
+T_t^{fwd}(i,h,k)=
 \max\!\left{
-T^{\mathrm{off}}_i(h,k),
-T_h^{\mathrm{own}}+T_h^{\mathrm{assist}}(i,k),
-\max_{j\in\mathcal S_t\setminus\{i\}}T_j
+A^{off}_{i\rightarrow h}(k),
+\max_{j\in\mathcal S_t\setminus\{i\}}A_j
 \right}. \tag{16}
 \]
 
-Communication is not an optimization objective in this work. Nevertheless, activation, gradient, serialization, and state-synchronization delays are measured under a fixed link profile and included in (15)–(16). Only candidates satisfying the helper-memory, architecture, neighborhood, and parameter-version constraints are feasible.
+The policy accepts a candidate only when (16) strictly reduces the current forward barrier. After the server forward/loss/backward phase, the backward clock includes the final-token gradient, helper suffix backward, cut-gradient transfer, owner prefix backward, and suffix parameter-gradient transfer. The helper's own and assisted backward work share the helper and are evaluated in both legal serial orders. The full training-round time is
+
+\[
+T_t=T_t^{fwd}+T_t^{srv}+T_t^{bwd}. \tag{17}
+\]
+
+Here \(T_t^{srv}\) contains server forward, loss, and backward only. Client and server optimizer steps are deliberately excluded from the simulated clock. Forward and backward cycles are independently profiled at safe stage boundaries and mapped by \(b_tc/f\).
 
 ### C. Greedy D2D Offloading Policy
 
 **Algorithm 2: Per-round D2D straggler mitigation**
 
 1. Estimate every selected client's baseline latency from the frozen computation profiles and fixed link profile.
-2. Sort selected clients by decreasing predicted completion time.
-3. For the current straggler \(i^\star\), enumerate unselected, faster, same-cluster helpers and all safe cuts \(k\ge1\).
-4. Evaluate (16), including helper occupancy and forward, backward, and state-synchronization delays.
-5. Select the feasible helper–cut pair with the largest positive reduction in round makespan.
-6. Reserve the helper, update the predicted loads, and continue with the next critical client.
-7. Stop when no positive-gain pair remains; clients without an accepted pair execute locally.
+2. Enumerate every disjoint owner--helper pair among the selected clients and every safe cut after at least one local stage.
+3. Enforce that the helper starts assisted work only after completing its own forward computation and upload.
+4. Compute the candidate forward barrier with (15)--(16).
+5. Select the candidate with the lowest barrier, accept it only under a strict positive reduction, and reserve both clients.
+6. Repeat over the remaining unpaired selected clients; otherwise execute locally.
+7. After server computation, evaluate the corresponding backward paths and compose the full round using (17).
 
-This greedy policy implements the “fast helps slow” principle and does not claim global optimality. Ours-D2D changes only execution placement: it uses exactly the same selected clients, examples, model, and optimizer updates as Ours-no-D2D. Their learning curves should therefore coincide up to numerical tolerance.
+This greedy policy implements “a client that finishes early helps the current straggler” and does not claim global optimality. Ours-D2D changes only execution placement: it uses exactly the same selected clients, examples, model, and optimizer updates as Ours-no-D2D. The single-host executable split validates equality of logits, loss, cut gradients, optimizer states, and updated parameters at every legal cut of the HAR encoder.
 
 ---
 
@@ -390,15 +396,15 @@ For seed \(s\), define the reference peak as the maximum Macro-F1 of the \(K\)-m
 
 At MHEALTH \(B=4\), Random never reaches the 0.90 target, whereas MSL reaches it for all three seeds with mean earliness 0.333. At PAMAP2 \(B=3\), Random never reaches even the 0.60 target, whereas MSL reaches the 0.60 and 0.75 targets with earliness 0.633 and 0.533. MSL and \(K\)-means-\(Q\) have identical curves whenever their discovered partitions coincide; accordingly, we do not claim an optimization-speed advantage over the oracle-count baseline.
 
-**Figure placeholders:** Fig. 1 should depict the discovery–scheduling–split-training–D2D pipeline. Figs. 2–5 should use the generated \(B=Q\) convergence plots in the corresponding `outputs/<dataset>/<split>/summary/B*/figures/` directories.
+**Figure placeholders:** Fig. 1 should depict the discovery–scheduling–split-training–D2D pipeline. Figs. 2–5 should use the generated \(B=Q\) convergence plots in `output/scheduling/<dataset>/B<Q>/figures/`; the other two budget directories retain the sensitivity curves.
 
 ### F. D2D-Assisted Straggler Acceleration
 
-The first two innovations are evaluated by the discovery and scheduling baselines in Sections VIII-B–VIII-E. To isolate the third innovation, all experiments in this subsection fix ISODATA discovery and cluster-aware scheduling. The main setting is \(B=Q\), 200 rounds, and seeds 101, 202, and 303 on all four datasets. Budgets \(Q+1\) and \(2Q\) are reserved for sensitivity analysis.
+The first two innovations are evaluated by the discovery and scheduling baselines in Sections VIII-B–VIII-E. To isolate the third innovation, all experiments in this subsection fix ISODATA discovery and cluster-aware scheduling. The frozen D2D matrix covers \(B\in\{Q,Q+1,2Q\}\), 200 rounds, and seeds 101, 202, and 303 on all four datasets; \(B=Q\) remains the main setting.
 
 #### 1) Compared Policies
 
-We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the existing frozen 1000-bit modality-adapted HDC encoder and retains a trainable server. **Load-Balancing** retains the neural encoder and the same scheduled clients but allocates an unequal number of real token positions according to device capability.
+We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the frozen 1000-bit MultimodalHD encoding path and retains a trainable server. **Load-Balancing** retains the neural encoder and the same scheduled clients but allocates an unequal number of real token positions according to device capability.
 
 Let \(M\) be the server batch size (64 for the three HAR datasets and 32 for IEMOCAP), and let \(q_k\) be client \(k\)'s nominal capability. Load-Balancing assigns
 
@@ -407,56 +413,47 @@ n_k=\max\!\left(n_{\min},
 \min\!\left(M,\left\lfloor
 M\frac{q_k}{q_{\max,t}}+0.5
 \right\rfloor\right)\right), \qquad
-q_{\max,t}=\max_{j\in\mathcal S_t}q_j. \tag{17}
+q_{\max,t}=\max_{j\in\mathcal S_t}q_j. \tag{18}
 \]
 
 The binder first constructs \(M\) deterministically interleaved common-label positions whose per-class counts differ by at most one, and we set \(n_{\min}=C\) so that every selected client contributes at least one position per class. Client \(k\) samples and encodes only the first \(n_k\) real positions. It sends an \(n_k\times d\) representation and position identifiers; unassigned positions are neither sampled nor executed. The server scatters the variable-length tensors into an \(M\times|\mathcal S_t|\times d\) tensor, pads missing entries with zeros, and supplies a sample–client mask to the existing slot fusion. Because at least one selected client has \(n_k=M\), every supervised row contains at least one real representation.
 
-For Load-Balancing, client-level modality coverage is insufficient. We additionally report
+For Load-Balancing, we retain token coverage as an internal workload audit:
 
 \[
 \mathrm{TokenCoverage}_t=
 \frac{\sum_{r=1}^{M}\sum_{k\in\mathcal S_t}m_{r,k}}
-{M|\mathcal S_t|}, \tag{18}
+{M|\mathcal S_t|}, \tag{19}
 \]
 
-and the fraction of rows containing at least one valid token from every discovered modality. These quantities expose the statistical price of reducing weak-client computation.
+This quantity records the fraction of the full client-token workload retained after reducing weak-client computation; it is not a primary comparison metric.
 
 #### 2) Trace-Driven Simulation
 
-The simulator consumes measured forward/backward stage times, activation and gradient sizes, server compute time, and a frozen nominal-capability assignment. Communication is held at one measured client–server/D2D link profile: serialization and transfer delay are included in end-to-end latency, but bandwidth and energy are not optimized. The main study varies compute heterogeneity, straggler proportion, and the availability of faster same-cluster helpers.
+The simulator consumes measured stage costs and activation sizes together with a frozen device/link assignment. Before scheduling begins, client frequencies are assigned within (0.3\text{--}2.0\) GHz, client--server rates within (10\text{--}20\) Mbps, and D2D rates within (20\text{--}40\) Mbps, following the cited ranges in `configs/d2d.json`. The resulting snapshot is shared by all four policies. Serialization and transfer delay are included in end-to-end latency, while bandwidth and energy are not optimized.
 
 **TABLE IV — TRACE-DRIVEN SYSTEM PARAMETERS**
 
 | Parameter | Main value | Sensitivity |
 |---|---|---|
 | Discovery/scheduling | ISODATA, cluster-aware | Fixed |
-| Client budget | \(B=Q\) | \(Q+1,2Q\) |
+| Client budget | \(B\in\{Q,Q+1,2Q\}\) | all three reported; \(B=Q\) main |
 | Server batch \(M\) | 64; IEMOCAP 32 | Fixed |
-| Nominal capability ratios | moderate \(0.4:1.0:2.0\) GHz | homogeneous \(1:1:1\); severe \(0.2:1.0:2.5\) GHz |
-| Straggler proportion | one slow/mid/fast cycle per discovered cluster | implied by the frozen tier assignment |
-| Faster same-cluster helpers | unscheduled, same ISODATA cluster, higher Hz | homogeneous has none |
-| Client–server/D2D link | placeholder \(10\) Mbps / \(50\) Mbps, \(2\) ms RTT | not optimized; replace after testbed |
+| Client frequency \(f_k\) | \(0.3\text{--}2.0\) GHz | frozen before scheduling |
+| Client--server rate \(r_k^{cs}\) | \(10\text{--}20\) Mbps | frozen before scheduling |
+| D2D rate \(r_{kh}^{d2d}\) | \(20\text{--}40\) Mbps | frozen before scheduling |
+| Communication time | \(8\times\mathrm{bytes}/\mathrm{rate}\) | no RTT term |
 | Seeds/rounds | 3/200 | Fixed |
 
-Each full-model encoder must be reprofiled for forward and backward execution at safe stage boundaries; the current forward-only leaf profiles are insufficient for training-time D2D results. Every simulated round records predicted makespan, selected helper/cut, \(n_k\), mask density, encoded samples, D2D bytes, state-synchronization bytes, and decision overhead.
+Frequency and client--server rate independently span their cited ranges inside every discovered cluster, preventing modality from being confounded with a device tier. Symmetric D2D rates span their range over all client pairs. The snapshot is frozen per dataset and seed and shared by all methods. The formal profiler records independent forward/backward cycles, activation and gradient sizes, and parameter bytes at coarse safe-stage boundaries. A separate server profile measures forward, loss, and backward without optimizer time.
 
-#### 3) Completed HDC Learning Results
+#### 3) HDC Learning Results
 
-The learning component of Model-Lightweight is already complete at \(B=Q\) over three seeds. Table V reports its Macro-F1. The recorded single-machine training times are not used as heterogeneous-device latency results; HDC client and server execution must be profiled under the same system protocol as the other policies.
-
-**TABLE V — MODEL-LIGHTWEIGHT (HDC) ACCURACY AT \(B=Q\)**
-
-| Dataset | Macro-F1 |
-|---|---:|
-| UCI-HAR | \(0.874\pm0.007\) |
-| MHEALTH | \(0.955\pm0.012\) |
-| PAMAP2 | \(0.871\pm0.005\) |
-| IEMOCAP | \(0.496\pm0.022\) |
+Table V remains pending until the source-semantics MultimodalHD client encoder has completed all three seeds at all three budgets. Single-machine training times are not used as heterogeneous-device latency results; the HDC client and server paths are profiled under the same system protocol as the other policies.
 
 #### 4) Physical Testbed
 
-The physical experiment should contain at least one weak client, one faster same-cluster helper, and one server on a controllable network. The final manuscript must identify the processor, memory, operating system, framework version, thread count, frequency policy, and network interface. CPU affinity and dynamic frequency must be controlled or logged. Link rates and round-trip times are measured once to instantiate the fixed link profile.
+The physical experiment should contain at least two simultaneously selected clients, including a slow owner and a client that completes its own forward/upload early enough to help, plus one server on a controllable network. They need not have the same modality. The final manuscript must identify the processor, memory, operating system, framework version, thread count, frequency policy, and network interface. CPU affinity and dynamic frequency must be controlled or logged. Link throughput is measured to validate the frozen-rate model.
 
 **TABLE VI — PHYSICAL TESTBED CONFIGURATION**
 
@@ -466,60 +463,19 @@ The physical experiment should contain at least one weak client, one faster same
 | Fast helper | TBD | TBD | TBD | TBD | TBD |
 | Edge server | TBD | TBD | TBD | TBD | TBD |
 
-Ours-no-D2D and Ours-D2D replay identical saved schedules and minibatches. Before latency is reported, their logits, losses, cut gradients, parameter gradients, and updated parameters must agree within a predefined numerical tolerance. Load-Balancing replays the same client IDs and label positions but applies (17) and the corresponding masks. HDC uses its frozen training-only-selected mapping and an independent server checkpoint.
+Ours-no-D2D and Ours-D2D replay identical saved schedules and minibatches. Their logits, losses, cut gradients, optimizer states, and updated parameters have been checked for exact equality in the deterministic single-host tests at all legal HAR cuts. Load-Balancing replays the same client IDs and label positions but applies (18) and the corresponding masks. HDC uses frozen source-parameter encoding with per-modality, training-split-only min/max statistics and an independently trained server checkpoint.
 
 #### 5) Metrics and Closed-Loop Evidence
 
 The primary systems metrics are mean and P95 synchronous round latency. Secondary metrics are encoded samples, valid tokens per second, D2D bytes, helper utilization, policy-decision overhead, and accepted-offload rate. Energy is outside the scope of this work.
 
-Round latency alone is not a fair comparison because HDC changes the model and Load-Balancing reduces valid tokens. We therefore report: (i) final Macro-F1 after 200 rounds; (ii) time to 0.60, 0.75, and 0.90 of the same-seed Ours-no-D2D peak; (iii) Macro-F1 at fixed wall-clock budgets; and (iv) actual encoded samples required to reach each target. Ours-D2D and Ours-no-D2D should have the same per-round learning curve, so their comparison isolates systems acceleration. HDC and Load-Balancing are evaluated as latency–accuracy tradeoffs.
+Round latency alone is not a fair comparison because HDC changes the model and Load-Balancing reduces valid tokens. We therefore report time to 0.60, 0.75, and 0.90 of the same-seed \(K\)-means-\(Q\) peak in the timing tables, while plotting Macro-F1 against communication round to show the learning trajectories without conflating them with system latency. Ours-D2D and Ours-no-D2D share the ISODATA learning curve, so their comparison isolates execution placement. HDC and Load-Balancing use their separately trained learning curves and are latency--accuracy tradeoffs.
 
-**TABLE VII — TRACE-DRIVEN CLIENT-PATH MAKESPAN AT \(B=Q\), 200 ROUNDS \(\times\) 3 SEEDS**
-
-Times are seconds from measured stage cycles mapped onto the frozen frequency tiers, plus the placeholder link model. They are **not** device wall-clock. \(T^{\mathrm{srv}}\) is not yet profiled. HDC time is client forward plus a 125-byte payload only. Time-to-target is omitted until those times can be composed with the learning curves. Encoded-sample counts are \(200\times 3\times B\times M\) for full-token policies and that quantity times TokenCoverage for Load-Balancing. Macro-F1 is taken only from completed training runs.
-
-| Setting | Dataset | Policy | Mean | P95 | Encoded samples | Token cov. | D2D bytes/round | Accept | Macro-F1 |
-|---|---|---|---:|---:|---:|---:|---:|---:|---|
-| Moderate | UCI-HAR | Ours-no-D2D | 3.662 | 5.984 | 76800 | 1.00 | 0 | — | \(0.876\pm0.002\) (Table II) |
-|  |  | Ours-D2D | 2.995 | 4.316 | 76800 | 1.00 | \(5.89\times10^{6}\) | 0.40 | pending numerical equivalence |
-|  |  | Load-Balancing | 2.224 | 5.984 | 57820 | 0.753 | 0 | — | pending masked training |
-|  |  | HDC | 0.047 | 0.074 | 76800 | 1.00 | 0 | — | \(0.874\pm0.007\) (Table V) |
-|  | MHEALTH | Ours-no-D2D | 5.138 | 5.876 | 153600 | 1.00 | 0 | — | \(0.903\pm0.027\) |
-|  |  | Ours-D2D | 4.474 | 5.738 | 153600 | 1.00 | \(1.18\times10^{7}\) | 0.80 | pending numerical equivalence |
-|  |  | Load-Balancing | 1.362 | 2.389 | 88040 | 0.573 | 0 | — | pending masked training |
-|  |  | HDC | 0.045 | 0.058 | 153600 | 1.00 | 0 | — | \(0.955\pm0.012\) |
-|  | PAMAP2 | Ours-no-D2D | 24.740 | 32.177 | 115200 | 1.00 | 0 | — | \(0.674\pm0.011\) |
-|  |  | Ours-D2D | 20.880 | 31.548 | 115200 | 1.00 | \(4.48\times10^{7}\) | 0.60 | pending numerical equivalence |
-|  |  | Load-Balancing | 9.289 | 32.177 | 73880 | 0.641 | 0 | — | pending masked training |
-|  |  | HDC | 0.066 | 0.077 | 115200 | 1.00 | 0 | — | \(0.871\pm0.005\) |
-|  | IEMOCAP | Ours-no-D2D | 334.023 | 575.880 | 57600 | 1.00 | 0 | — | \(0.581\pm0.006\) |
-|  |  | Ours-D2D | 130.054 | 138.653 | 57600 | 1.00 | \(7.22\times10^{7}\) | 0.70 | pending numerical equivalence |
-|  |  | Load-Balancing | 163.418 | 575.880 | 36720 | 0.638 | 0 | — | pending masked training |
-|  |  | HDC | 0.259 | 0.431 | 57600 | 1.00 | 0 | — | \(0.496\pm0.022\) |
-| Severe | UCI-HAR | Ours-no-D2D | 6.638 | 11.913 | 76800 | 1.00 | 0 | — | Table II |
-|  |  | Ours-D2D | 3.492 | 5.004 | 76800 | 1.00 | \(9.81\times10^{6}\) | 0.67 | pending numerical equivalence |
-|  |  | Load-Balancing | 2.903 | 11.913 | 53900 | 0.702 | 0 | — | pending masked training |
-|  |  | HDC | 0.078 | 0.139 | 76800 | 1.00 | 0 | — | Table V |
-|  | MHEALTH | Ours-no-D2D | 9.988 | 11.695 | 153600 | 1.00 | 0 | — | Table II |
-|  |  | Ours-D2D | 7.105 | 11.419 | 153600 | 1.00 | \(1.32\times10^{7}\) | 0.90 | pending numerical equivalence |
-|  |  | Load-Balancing | 1.956 | 2.379 | 81080 | 0.528 | 0 | — | pending masked training |
-|  |  | HDC | 0.080 | 0.108 | 153600 | 1.00 | 0 | — | Table V |
-|  | PAMAP2 | Ours-no-D2D | 46.451 | 64.297 | 115200 | 1.00 | 0 | — | Table II |
-|  |  | Ours-D2D | 30.226 | 63.039 | 115200 | 1.00 | \(5.72\times10^{7}\) | 0.77 | pending numerical equivalence |
-|  |  | Load-Balancing | 13.026 | 64.297 | 68960 | 0.599 | 0 | — | pending masked training |
-|  |  | HDC | 0.118 | 0.146 | 115200 | 1.00 | 0 | — | Table V |
-|  | IEMOCAP | Ours-no-D2D | 557.453 | 1151.730 | 57600 | 1.00 | 0 | — | Table II |
-|  |  | Ours-D2D | 110.738 | 124.655 | 57600 | 1.00 | \(7.22\times10^{7}\) | 0.70 | pending numerical equivalence |
-|  |  | Load-Balancing | 198.976 | 1151.730 | 33520 | 0.582 | 0 | — | pending masked training |
-|  |  | HDC | 0.455 | 0.857 | 57600 | 1.00 | 0 | — | Table V |
-
-A homogeneous control (\(1.0\) GHz for every client) yields identical Ours-no-D2D, Ours-D2D, and Load-Balancing times, zero accepted offloads, and TokenCoverage \(=1\). That is the expected no-straggler outcome of Algorithm 2 and (17), not a tuned table. Under moderate and severe tiers, Ours-D2D reduces mean client-path time relative to Ours-no-D2D on every dataset while keeping every scheduled client at full \(M\) tokens. Load-Balancing is often faster still, but it drops TokenCoverage to \(0.53\)–\(0.75\) and FullModalRowRate to \(0.21\)–\(0.51\); its P95 can match Ours-no-D2D whenever the current straggler is also \(q_{\max,t}\) and therefore keeps \(n_k=M\). HDC client-forward time is one to three orders of magnitude smaller than the neural encoder path, at the Macro-F1 already measured in Table V. The large IEMOCAP neural times are dominated by a measured audio-GRU backward cost of \(6.96\times10^{9}\) cycles/sample; they should be re-profiled on the testbed rather than scaled by a constant. Source files: `outputs/d2d/encoder-profile/stage_profiles.jsonl`, `outputs/d2d/encoder-profile/hdc_encoder_profiles.csv`, `outputs/d2d/simulation/{homogeneous,moderate,severe}/summary.json`.
-
-The result discussion answers three distinct questions rather than declaring one universal winner: whether Ours-D2D shortens an identical learning trajectory; whether HDC provides a favorable representation-efficiency tradeoff; and how much accuracy Load-Balancing sacrifices as token/full-modal-row coverage decreases. Only the first half of the first question and the HDC accuracy side of the second question are closed. Physical MAPE against Table VI remains open.
+Tables VII and VIII remain pending until the frozen HDC/LB training matrices and all three profiles complete. The trace-driven forward-synchronization and time-to-target tables are generated under `output/d2d/<dataset>/B*/`, with one Excel workbook per result and PDF figures for Macro-F1 versus communication round and per-client forward arrival. Each trace is audited before export for identical schedules across policies, exact round-time composition, scheduled-only helpers, and strict forward-barrier reduction for every accepted plan. Physical MAPE against Table VI remains open.
 
 #### 6) Sensitivity, Ablations, and Limitations
 
-The D2D sensitivity study varies nominal capability ratios, straggler proportion, helper count, and client budget while holding the link profile fixed. Required Ours-D2D ablations remove the helper-load term, fix the cut at the encoder midpoint, or disable the positive-gain guard. Load-Balancing sweeps \(n_{\min}\) and capability ratios and plots Macro-F1 against TokenCoverage and full-modal-row rate.
+The current trace study freezes the cited frequency and rate ranges and evaluates \(B\in\{Q,Q+1,2Q\}\). Future sensitivity analysis should vary the range width and maximum pair count while preserving the scheduled-helper rule. Required Ours-D2D ablations remove the helper-availability term, fix the cut at the encoder midpoint, or disable the positive-forward-gain guard. Load-Balancing sensitivity should sweep \(n_{\min}\) and plot Macro-F1 against TokenCoverage.
 
 Three additional limitations delimit the current learning evidence. First, the current Random comparison changes both modality coverage and slot stability; a stable-slot/random-coverage factorial ablation is needed to separate the two effects. Second, the four datasets have at most four modalities and balanced simulated client counts, so scalability to large and imbalanced modality pools remains untested. Third, label-conditioned fingerprints require a common task label space and local examples of every formal class. Missing local classes will require masked distances or another fingerprint design.
 
@@ -527,7 +483,7 @@ Three additional limitations delimit the current learning evidence. First, the c
 
 ## IX. Conclusion
 
-This paper studied split learning when modalities are physically distributed across unimodal clients and are initially unknown to the server. MSL represents each client by a class-centroid-distance fingerprint, discovers modality groups with unknown-\(Q\) ISODATA, and uses those groups for fixed-budget round-robin scheduling and stable slot-concatenation fusion. ISODATA recovered the true modality partition on UCI-HAR, MHEALTH, PAMAP2, and IEMOCAP. Under the tight budget \(B=Q\), MSL improved Macro-F1 over random scheduling by 3.9–31.8 percentage points, with the largest gains in regimes where random modality coverage was least likely. The advantage decreased at larger budgets, as predicted by the coverage analysis. We further formulated a computation-focused D2D policy in which faster same-cluster devices assist slower owners without changing the learning trajectory. Trace-driven simulation on measured encoder stages shows a mean client-path reduction for Ours-D2D under heterogeneous frequencies, a larger but statistically costly reduction for Load-Balancing, and a much cheaper client-forward path for HDC. Remaining steps are numerical equivalence of the D2D runtime, masked Load-Balancing training, a measured link profile, and physical testbed MAPE.
+This paper studied split learning when modalities are physically distributed across unimodal clients and are initially unknown to the server. MSL represents each client by a class-centroid-distance fingerprint, discovers modality groups with unknown-\(Q\) ISODATA, and uses those groups for fixed-budget round-robin scheduling and stable slot-concatenation fusion. ISODATA recovered the true modality partition on UCI-HAR, MHEALTH, PAMAP2, and IEMOCAP. Under the tight budget \(B=Q\), MSL improved Macro-F1 over random scheduling by 3.9–31.8 percentage points, with the largest gains in regimes where random modality coverage was least likely. The advantage decreased at larger budgets, as predicted by the coverage analysis. We further implemented a D2D policy in which an early-finishing scheduled client can execute a slow owner's encoder suffix regardless of modality. Its frozen trace-driven evaluation compares Ours-no-D2D, LB, HDC, and Ours-D2D using measured client/server profiles and reports time-to-target together with Macro-F1 versus communication round. The remaining systems step is physical-testbed calibration and MAPE reporting.
 
 ---
 

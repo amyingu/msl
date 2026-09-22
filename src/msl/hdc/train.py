@@ -1,8 +1,4 @@
-"""Static-HDC client baseline on the hold-out slot-concat protocol.
-
-Idea from MultimodalHD: frozen client encoding, trainable server.
-Scheduling, weak binding, and 8-slot concat are the same as the neural run.
-"""
+"""MSL with only the client encoder replaced by MultimodalHD HDC."""
 
 from __future__ import annotations
 
@@ -18,9 +14,8 @@ from torch import nn
 from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
 from msl.device import resolve_device
 from msl.hdc.config import HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
-from msl.hdc.modality import ModalityHDCEncoder, extract_features
+from msl.hdc.encoder import MultimodalHDEncoder
 from msl.hdc.models import ModalityHDCServer
-from msl.hdc.select import encoder_seed, select_encodings, selection_path
 from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
 from msl.train.binding import CommonLabelBinder
 from msl.train.evaluation import evaluate_panel
@@ -90,26 +85,60 @@ def hdc_server_step(server, optimizer, clients, weak, max_grad_norm, group_ids) 
     )
 
 
-def _load_hdc_clients(dataset: str, dest: Path, method: str, selection: dict, device: torch.device) -> list[HDCClient]:
+def _valid_minmax(values: torch.Tensor, lengths: torch.Tensor | None, layout: str) -> tuple[float, float]:
+    time_first = values.transpose(1, 2) if layout == "channels_first" else values
+    if lengths is None:
+        return float(time_first.amin()), float(time_first.amax())
+    time = time_first.shape[1]
+    mask = torch.arange(time)[None, :] < lengths.long()[:, None]
+    valid = time_first[mask]
+    return float(valid.amin()), float(valid.amax())
+
+
+def _encoder_metadata(dataset: str, payload: dict, partition: dict) -> dict[str, dict]:
+    train = payload["train"]
+    lengths_all = train.get("modality_lengths")
+    offset = 0
+    metadata: dict[str, dict] = {}
+    for mid, modality in enumerate(partition["modalities"]):
+        name = str(modality["modality_name"])
+        layout = sequence_layout(dataset, modality["encoder_type"])
+        values = train["modalities"][mid]
+        features = int(values.shape[1] if layout == "channels_first" else values.shape[2])
+        lengths = None if lengths_all is None else lengths_all[mid]
+        lo, hi = _valid_minmax(values, lengths, layout)
+        metadata[name] = {
+            "layout": layout,
+            "num_features": features,
+            "feature_offset": offset,
+            "value_min": lo,
+            "value_max": hi,
+        }
+        offset += features
+    for item in metadata.values():
+        item["total_features"] = offset
+    return metadata
+
+
+def _load_hdc_clients(dataset: str, dest: Path, method: str, device: torch.device) -> list[HDCClient]:
     partition = json.loads((dest / "partition" / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    metadata = _encoder_metadata(dataset, payload, partition)
     raw = reconstruct_clients(partition, payload)
     assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
     clients = []
     for item in raw:
         name = item["true_modality_name"]
-        chosen = selection["selected"][name]
-        layout = sequence_layout(dataset, item["encoder_type"])
-        lengths = item.get("sequence_lengths")
-        features = extract_features(item["samples"], lengths, layout, chosen["kind"], torch.device("cpu"))
-        encoder = ModalityHDCEncoder(
-            int(chosen["feature_dim"]),
-            kind=chosen["kind"],
-            layout=layout,
-            mode=chosen["mode"],
-            seed=encoder_seed(dataset, name),
+        meta = metadata[name]
+        encoder = MultimodalHDEncoder(
+            dataset=dataset,
+            num_features=meta["num_features"],
+            feature_offset=meta["feature_offset"],
+            total_features=meta["total_features"],
+            value_min=meta["value_min"],
+            value_max=meta["value_max"],
+            layout=meta["layout"],
         )
-        encoder.calibrate(features)
         client = HDCClient(
             client_id=item["client_id"],
             samples=item["samples"],
@@ -123,20 +152,26 @@ def _load_hdc_clients(dataset: str, dest: Path, method: str, selection: dict, de
     return clients
 
 
-def train_hdc(dataset: str, condition: str, seed: int, output_root: Path, device: str = "auto", budget: int | None = None) -> dict:
+def train_hdc(
+    dataset: str,
+    condition: str,
+    seed: int,
+    source_root: Path,
+    run_root: Path,
+    device: str = "auto",
+    budget: int | None = None,
+) -> dict:
     spec = DATASETS[dataset]
-    dest = Path(output_root) / dataset / spec["unit"]
+    dest = Path(source_root) / dataset / spec["unit"]
     method = "isodata" if condition == "random" else condition
     budget = int(spec["budget"] if budget is None else budget)
     if budget not in budgets_for(dataset):
         raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
-    out = dest / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / condition
+    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / condition
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     device_t = resolve_device(device)
-    path = selection_path(output_root, dataset)
-    selection = json.loads(path.read_text()) if path.exists() else select_encodings(dataset, output_root, device_t)
-    clients_list = _load_hdc_clients(dataset, dest, method, selection, device_t)
+    clients_list = _load_hdc_clients(dataset, dest, method, device_t)
     if any(list(c.encoder.parameters()) for c in clients_list):
         raise RuntimeError("static HDC encoder must have zero parameters")
     clients = {c.client_id: c for c in clients_list}
@@ -211,7 +246,9 @@ def train_hdc(dataset: str, condition: str, seed: int, output_root: Path, device
         "protocol": PROTOCOL_NAME,
         "client": "static_hdc",
         "fusion": "group_slot_concat",
-        "payload_bytes_per_sample": HD_DIM // 8,
+        "payload_bytes_per_sample": {
+            client.client_id: client.encoder.payload_bytes_per_sample for client in clients_list
+        },
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }

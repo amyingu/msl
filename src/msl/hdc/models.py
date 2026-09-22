@@ -15,7 +15,7 @@ def unpack_channels(payload):
 
 
 class ModalityHDCServer(nn.Module):
-    """Map one packed HD smash to 128-d, then the original Stage3Server.forward."""
+    """Project source HDC channels, mean-pool per client, then unchanged MSL."""
 
     accepts_channel_payloads = True
 
@@ -25,7 +25,7 @@ class ModalityHDCServer(nn.Module):
         self.hd_projection = nn.Linear(hd_dim, OUTPUT_DIM)
 
     def forward(self, payloads, mask, group_ids=None, group_prototypes=None):
-        if any(p.ndim != 3 or p.shape[1] != 1 for p in payloads):
-            raise ValueError("HDC smash must be one packed vector per client")
-        hvs = torch.stack([unpack_channels(p)[:, 0] for p in payloads], 1)
-        return self.core(self.hd_projection(hvs), mask, group_ids, group_prototypes)
+        if any(p.ndim != 3 for p in payloads):
+            raise ValueError("HDC smash must be [batch, channels, packed_hd_dim]")
+        tokens = [torch.tanh(self.hd_projection(unpack_channels(payload))).mean(1) for payload in payloads]
+        return self.core(torch.stack(tokens, 1), mask, group_ids, group_prototypes)

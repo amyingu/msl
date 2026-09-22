@@ -10,11 +10,11 @@ from pathlib import Path
 import torch
 
 from msl.d2d.binding_mask import apply_prefix_workload
-from msl.d2d.frozen_world import assign_frozen_world
+from msl.d2d.config import load_config
+from msl.d2d.frozen_world import assign_stratified_world
 from msl.d2d.lb_bind import InterleavedCommonLabelBinder
 from msl.d2d.lb_step import ragged_split_learning_step
-from msl.d2d.load_balancing import assign_n_k, full_modal_row_rate, n_min_for_dataset, token_coverage
-from msl.d2d.simulator import load_config
+from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset, token_coverage
 from msl.data.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
 from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
@@ -23,16 +23,23 @@ from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.trainer import _common_panels, _load_clients, seed_all, stable_seed
 
-RUN_DIRNAME = "load_balance"
+RUN_DIRNAME = "load_balance_stratified"
 
 
-def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -> dict:
+def train_lb(
+    dataset: str,
+    seed: int,
+    source_root: Path,
+    run_root: Path,
+    device: str = "auto",
+    budget: int | None = None,
+) -> dict:
     spec = DATASETS[dataset]
-    dest = Path(output_root) / dataset / spec["unit"]
-    budget = int(spec["budget"])
+    dest = Path(source_root) / dataset / spec["unit"]
+    budget = int(spec["budget"] if budget is None else budget)
     if budget not in budgets_for(dataset):
         raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
-    out = dest / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / "isodata"
+    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / "isodata"
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     cfg = load_config()
@@ -47,14 +54,17 @@ def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -
     panels = _common_panels(truth, budget)
     # HAR M=64, IEMOCAP M=32 from protocol spec; labels interleaved only in this binder.
     binder = InterleavedCommonLabelBinder(spec["batch_size"], seed)
-    freq, _, _ = assign_frozen_world(
+    freq, _, _ = assign_stratified_world(
         sorted(clients),
+        groups,
+        seed,
         float(cfg["f_hz"]["low"]),
         float(cfg["f_hz"]["high"]),
         float(cfg["r_cs_bps"]["low"]),
         float(cfg["r_cs_bps"]["high"]),
         float(cfg["r_d2d_bps"]["low"]),
         float(cfg["r_d2d_bps"]["high"]),
+        dataset=dataset,
     )
     n_min = n_min_for_dataset(dataset)
     seed_all(stable_seed(seed, "server", dataset, spec["unit"], "load_balance_slot_concat", budget))
@@ -64,7 +74,7 @@ def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -
     out.mkdir(parents=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
-    coverages, row_rates = [], []
+    coverages = []
 
     def evaluate(round_index: int) -> None:
         metrics = [
@@ -113,7 +123,6 @@ def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -
         training_seconds += time.perf_counter() - started
         updates += int(step is not None)
         coverages.append(token_coverage(batch, n_of))
-        row_rates.append(full_modal_row_rate(batch, n_of))
         covered = len({truth[c][0] for c in ids})
         steps.append(
             {
@@ -122,7 +131,6 @@ def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -
                 "updates": int(step is not None),
                 "n_k": n_of,
                 "token_coverage": coverages[-1],
-                "full_modal_row_rate": row_rates[-1],
             }
         )
         if round_index % EVAL_EVERY == 0 or round_index == ROUNDS:
@@ -137,7 +145,6 @@ def train_lb(dataset: str, seed: int, output_root: Path, device: str = "auto") -
         "batch_size": batch,
         "n_min": n_min,
         "mean_token_coverage": statistics.mean(coverages) if coverages else 0.0,
-        "mean_full_modal_row_rate": statistics.mean(row_rates) if row_rates else 0.0,
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }

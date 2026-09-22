@@ -1,1 +1,1 @@
-"""Encoder layer-wise forward profiling for equivalent cycles/sample and activation bytes/sample."""
+"""CPU affinity, frequency sampling, and profile output helpers."""

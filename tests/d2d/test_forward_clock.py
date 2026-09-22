@@ -1,48 +1,37 @@
-from msl.d2d.forward_clock import greedy_forward_d2d, local_forward_bar
-from msl.d2d.latency import LinkRates
-from msl.d2d.world import LayerCost
+from msl.d2d.formal import plan_scheduled_help, transfer_seconds
+from msl.d2d.costs import StageCost
 
 
-def _layers():
+def _stages():
     return [
-        LayerCost(0, "a", 1.0e6, 1000.0),
-        LayerCost(1, "b", 9.0e6, 2000.0),
-        LayerCost(2, "c", 1.0e5, 512.0),
+        StageCost(0, "a", 1.0e6, 2.0e6, 1000.0, 1000.0, 100.0),
+        StageCost(1, "b", 9.0e6, 18.0e6, 2000.0, 2000.0, 1000.0),
+        StageCost(2, "c", 1.0e5, 2.0e5, 512.0, 512.0, 50.0),
     ]
 
 
-def test_forward_sync_is_max_of_comp_plus_upload():
-    link = LinkRates(1.0e9, 1.0e9, 1.0e9, 0.0, 1.0, "test")
-    slow = local_forward_bar("slow", _layers(), 64, 4.0e8, link)
-    fast = local_forward_bar("fast", _layers(), 64, 2.0e9, link)
-    assert slow.t_arrival > fast.t_arrival
-    assert abs(slow.t_arrival - (slow.t_cm + slow.t_tm)) < 1e-12
+def test_transfer_is_exactly_bytes_over_rate_without_rtt():
+    assert transfer_seconds(125_000, 1_000_000) == 1.0
 
 
-def test_forward_d2d_requires_unscheduled_faster_helper():
-    link = LinkRates(1.0e9, 1.0e9, 1.0e9, 0.0, 1.0, "test")
-    layers = {"slow": _layers(), "fast": _layers()}
-    local = local_forward_bar("slow", _layers(), 64, 4.0e8, link)
-    t, _bars, plans = greedy_forward_d2d(
-        ["slow"],
-        ["slow", "fast"],
-        {"slow": 0, "fast": 0},
-        layers,
-        {"slow": 4.0e8, "fast": 2.0e9},
-        {"slow": 64},
-        link,
-        1,
+def test_forward_d2d_uses_scheduled_cross_modality_helper_after_own_upload():
+    stages = _stages()
+    stages_of = {"slow_modality": stages, "fast_other_modality": stages}
+    freq = {"slow_modality": 4.0e8, "fast_other_modality": 2.0e9}
+    r_cs = {"slow_modality": 1.0e9, "fast_other_modality": 1.0e9}
+    r_d2d = {
+        ("slow_modality", "fast_other_modality"): 1.0e9,
+        ("fast_other_modality", "slow_modality"): 1.0e9,
+    }
+    local = max(
+        64 * sum(stage.forward_cycles for stage in stages) / freq[client_id]
+        + transfer_seconds(64 * stages[-1].activation_bytes, r_cs[client_id])
+        for client_id in stages_of
     )
-    assert plans and t < local.t_arrival
-    t2, _bars2, plans2 = greedy_forward_d2d(
-        ["slow", "fast"],
-        ["slow", "fast"],
-        {"slow": 0, "fast": 0},
-        layers,
-        {"slow": 4.0e8, "fast": 2.0e9},
-        {"slow": 64, "fast": 64},
-        link,
-        1,
+    sync, bars, plans = plan_scheduled_help(
+        list(stages_of), stages_of, freq, r_cs, r_d2d, {client_id: 64 for client_id in stages_of}
     )
-    assert plans2 == []
-    assert abs(t2 - local.t_arrival) < 1e-9
+    assert plans and plans[0].helper_id == "fast_other_modality"
+    assert bars["slow_modality"].helper_id == "fast_other_modality"
+    assert sync < local
+    assert plans[0].owner_arrival_after_s >= bars["fast_other_modality"].arrival_seconds

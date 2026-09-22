@@ -1,0 +1,81 @@
+import json
+
+from openpyxl import load_workbook
+
+from msl.d2d.formal import POLICIES, POLICY_LABELS
+from msl.d2d.server_profile import _budget_channel_configs
+from msl.results.d2d import export_budget
+
+
+def test_budget_channel_configs_cover_rotating_extra_modality():
+    configs = _budget_channel_configs([40, 384, 768], 4)
+    assert {sum(row) for row in configs} == {1232, 1576, 1960}
+    assert _budget_channel_configs([40, 384, 768], 6) == [[40, 40, 384, 384, 768, 768]]
+
+
+def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
+    trace_root = tmp_path / "traces"
+    source = trace_root / "uci_har" / "B2"
+    (source / "traces").mkdir(parents=True)
+    convergence = {
+        policy: [
+            {"round": 0, "time_mean_s": 0.0, "time_std_s": 0.0, "macro_f1_mean": 0.1, "macro_f1_std": 0.0},
+            {"round": 200, "time_mean_s": 2.0, "time_std_s": 0.1, "macro_f1_mean": 0.7, "macro_f1_std": 0.01},
+        ]
+        for policy in POLICIES
+    }
+    per_seed = {
+        str(seed): {
+            "policies": {
+                policy: {"points": [{"round": 0, "time_s": 0.0, "macro_f1": 0.1}, {"round": 200, "time_s": 2.0, "macro_f1": 0.7}]}
+                for policy in POLICIES
+            }
+        }
+        for seed in (101, 202, 303)
+    }
+    summary = {
+        "dataset": "uci_har",
+        "budget": 2,
+        "time_to_target": [
+            {"policy": policy, "label": POLICY_LABELS[policy], "target": target, "hits": 3, "total": 3, "time_mean_s": 1.0, "time_std_s": 0.1}
+            for policy in POLICIES
+            for target in (0.60, 0.75, 0.90)
+        ],
+        "convergence": convergence,
+        "forward_sync": [
+            {"policy": policy, "label": POLICY_LABELS[policy], "mean_s": 1.0, "p95_s": 1.1, "max_s": 1.2}
+            for policy in POLICIES
+        ],
+        "per_seed": per_seed,
+    }
+    (source / "summary.json").write_text(json.dumps(summary))
+    for seed in (101, 202, 303):
+        with (source / "traces" / f"seed_{seed}.jsonl").open("w") as handle:
+            for policy in POLICIES:
+                row = {
+                    "dataset": "uci_har",
+                    "seed": seed,
+                    "round": 1,
+                    "policy": policy,
+                    "selected": ["c0", "c1"],
+                    "forward_sync_s": 1.0,
+                    "forward_bars": {
+                        client: {"arrival_seconds": 1.0, "compute_seconds": 0.7, "communication_seconds": 0.3, "helper_id": None, "cut": None}
+                        for client in ("c0", "c1")
+                    },
+                }
+                handle.write(json.dumps(row) + "\n")
+    output = tmp_path / "output"
+    export_budget(trace_root, output, "uci_har", 2)
+    dest = output / "uci_har" / "B2"
+    assert {path.name for path in dest.glob("*.xlsx")} == {
+        "time_to_target.xlsx",
+        "convergence_round.xlsx",
+        "final_metrics.xlsx",
+        "forward_sync_summary.xlsx",
+        "forward_sync_clients.xlsx",
+    }
+    for path in dest.glob("*.xlsx"):
+        assert load_workbook(path, read_only=True).sheetnames == ["data"]
+    assert (dest / "figures/macro_f1_vs_round.pdf").is_file()
+    assert (dest / "figures/forward_sync_clients.pdf").is_file()

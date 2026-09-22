@@ -1,4 +1,4 @@
-"""Capability-proportional n_k and interleaved common-label positions (D2D-2 §7.3)."""
+"""Capability-proportional n_k and interleaved common-label positions."""
 
 from __future__ import annotations
 
@@ -45,10 +45,3 @@ def token_coverage(mask_rows: int, n_of: dict[str, int]) -> float:
     if total == 0:
         return 0.0
     return sum(int(v) for v in n_of.values()) / float(total)
-
-
-def full_modal_row_rate(batch_size: int, n_of: dict[str, int]) -> float:
-    if batch_size < 1 or not n_of:
-        return 0.0
-    covered = sum(1 for row in range(batch_size) if all(int(n) > row for n in n_of.values()))
-    return covered / float(batch_size)

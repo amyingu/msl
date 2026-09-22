@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
@@ -10,17 +11,13 @@ import torch
 from torch import nn
 
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
-from msl.d2d.profiling.frequency import mhz_to_hz, read_cpu_mhz
-from msl.d2d.profiling.profiler import load_holdout_dataset, training_batch_size
+from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
 from msl.d2d.stages import run_all_stages, run_stage, stage_specs
 from msl.encoders import create_encoder
 from msl.protocol import DATASETS
 
-OUTPUT = Path("outputs/d2d/encoder-profile/stage_profiles.jsonl")
-
-
-def _hz(cpu_id: int) -> float:
-    return mhz_to_hz(read_cpu_mhz(cpu_id))
+OUTPUT = Path("local/runs/d2d/profiles/stage_profiles_formal.json")
+SOURCE_ROOT = Path("local/runs/scheduling")
 
 
 def _tensor_bytes(t: torch.Tensor) -> float:
@@ -31,29 +28,63 @@ def _param_bytes(module: nn.Module) -> float:
     return float(sum(p.numel() * p.element_size() for p in module.parameters()))
 
 
-def _time_forward(fn, repeats: int) -> float:
+def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int]:
     for _ in range(3):
         fn()
-    started = time.perf_counter()
-    for _ in range(repeats):
-        fn()
-    return (time.perf_counter() - started) / repeats
+    actual = max(1, int(repeats))
+    while True:
+        sampler.start()
+        started = time.perf_counter_ns()
+        for _ in range(actual):
+            fn()
+        elapsed_ns = time.perf_counter_ns() - started
+        frequencies = sampler.stop()
+        if elapsed_ns >= 200_000_000 and len(frequencies) >= 3:
+            return elapsed_ns / actual / 1e9, mean_frequency_hz(frequencies), actual
+        actual *= 2
 
 
-def _time_backward(stage_fn, x: torch.Tensor, lengths, repeats: int) -> float:
+def _time_backward(
+    encoder: nn.Module,
+    stage_fn,
+    x: torch.Tensor,
+    lengths,
+    repeats: int,
+    sampler: FrequencySampler,
+    require_input_grad: bool,
+) -> tuple[float, float, int]:
     def one():
-        inp = x.detach().requires_grad_(True)
+        encoder.zero_grad(set_to_none=True)
+        inp = x.detach().requires_grad_(require_input_grad)
         y = stage_fn(inp, lengths)
+        started_ns = time.perf_counter_ns()
         torch.autograd.backward(y, torch.ones_like(y))
+        return time.perf_counter_ns() - started_ns
     for _ in range(2):
         one()
-    started = time.perf_counter()
-    for _ in range(repeats):
-        one()
-    return (time.perf_counter() - started) / repeats
+    actual = max(1, int(repeats))
+    while True:
+        sampler.start()
+        wall_started = time.perf_counter_ns()
+        measured_ns = sum(one() for _ in range(actual))
+        wall_ns = time.perf_counter_ns() - wall_started
+        frequencies = sampler.stop()
+        if wall_ns >= 200_000_000 and len(frequencies) >= 3:
+            return measured_ns / actual / 1e9, mean_frequency_hz(frequencies), actual
+        actual *= 2
 
 
-def profile_encoder(dataset: str, modality: str, encoder: nn.Module, x: torch.Tensor, lengths, batch: int, cpu_id: int, repeats: int) -> list[dict]:
+def profile_encoder(
+    dataset: str,
+    modality: str,
+    encoder: nn.Module,
+    x: torch.Tensor,
+    lengths,
+    batch: int,
+    cpu_id: int,
+    monitor_cpu_id: int,
+    repeats: int,
+) -> list[dict]:
     encoder.train()
     refs = []
     current = x
@@ -61,15 +92,23 @@ def profile_encoder(dataset: str, modality: str, encoder: nn.Module, x: torch.Te
         refs.append(current.detach())
         current = run_stage(encoder, spec.stage_id, current, lengths)
     rows = []
-    freq = _hz(cpu_id)
+    sampler = FrequencySampler(cpu_id, monitor_cpu_id, interval_ms=20.0)
     for spec, xin in zip(stage_specs(encoder), refs):
         def fwd(tensor=xin, sid=spec.stage_id):
             with torch.no_grad():
                 run_stage(encoder, sid, tensor, lengths)
         gru_like = "gru" in spec.name.lower()
-        t_fwd = _time_forward(fwd, 4 if gru_like else repeats)
+        t_fwd, fwd_hz, fwd_repeats = _time_forward(fwd, 2 if gru_like else repeats, sampler)
         t_bwd_repeats = 3 if gru_like else max(4, repeats // 2)
-        t_bwd = _time_backward(lambda t, lng, sid=spec.stage_id: run_stage(encoder, sid, t, lng), xin, lengths, t_bwd_repeats)
+        t_bwd, bwd_hz, bwd_repeats = _time_backward(
+            encoder,
+            lambda t, lng, sid=spec.stage_id: run_stage(encoder, sid, t, lng),
+            xin,
+            lengths,
+            t_bwd_repeats,
+            sampler,
+            require_input_grad=spec.stage_id > 0,
+        )
         y = run_stage(encoder, spec.stage_id, xin, lengths)
         rows.append(
             {
@@ -78,32 +117,35 @@ def profile_encoder(dataset: str, modality: str, encoder: nn.Module, x: torch.Te
                 "stage_id": spec.stage_id,
                 "stage_name": spec.name,
                 "batch_size": batch,
-                "avg_frequency_hz": freq,
-                "forward_cycles_per_sample": t_fwd * freq / batch,
-                "backward_cycles_per_sample": t_bwd * freq / batch,
+                "forward_avg_frequency_hz": fwd_hz,
+                "backward_avg_frequency_hz": bwd_hz,
+                "forward_seconds_per_batch": t_fwd,
+                "backward_seconds_per_batch": t_bwd,
+                "forward_cycles_per_sample": t_fwd * fwd_hz / batch,
+                "backward_cycles_per_sample": t_bwd * bwd_hz / batch,
                 "activation_bytes_per_sample": _tensor_bytes(y) / batch,
                 "gradient_bytes_per_sample": _tensor_bytes(y) / batch,
                 "parameter_bytes": _param_bytes(spec.module),
-                "repeats": repeats,
+                "forward_repeats": fwd_repeats,
+                "backward_repeats": bwd_repeats,
             }
         )
     return rows
 
 
-def _completed_datasets(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    seen: set[str] = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            seen.add(json.loads(line)["dataset"])
-    return seen
-
-
-def profile_dataset(dataset: str, project_root: Path, cpu_id: int = 0, repeats: int = 8) -> list[dict]:
+def profile_dataset(
+    dataset: str,
+    source_root: Path,
+    cpu_id: int = 0,
+    monitor_cpu_id: int = 1,
+    repeats: int = 8,
+) -> list[dict]:
     spec = DATASETS[dataset]
-    payload = load_holdout_dataset(dataset, project_root)
-    batch = training_batch_size(dataset)
+    dataset_path = source_root / dataset / str(spec["unit"]) / "dataset.pt"
+    if not dataset_path.is_file():
+        raise FileNotFoundError(f"missing fresh scheduling dataset: {dataset_path}")
+    payload = torch.load(dataset_path, map_location="cpu", weights_only=False)
+    batch = int(spec["batch_size"])
     names = list(payload["modality_names"])
     types = payload.get("modality_encoder_types") or ["time_series"] * len(names)
     train = payload["train"]
@@ -119,25 +161,44 @@ def profile_dataset(dataset: str, project_root: Path, cpu_id: int = 0, repeats: 
         if not torch.allclose(ref, staged, atol=1e-4, rtol=1e-4):
             raise RuntimeError(f"stage mismatch {dataset}/{name} max={(ref - staged).abs().max().item()}")
         encoder.train()
-        rows.extend(profile_encoder(dataset, name, encoder, x, lengths, batch, cpu_id, repeats))
+        rows.extend(profile_encoder(dataset, name, encoder, x, lengths, batch, cpu_id, monitor_cpu_id, repeats))
     return rows
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cpu-id", type=int, default=0)
+    parser.add_argument("--monitor-cpu-id", type=int, default=1)
+    parser.add_argument("--repeats", type=int, default=8)
+    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
+    args = parser.parse_args()
     configure_single_thread()
-    pin_current_process(0)
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    done = _completed_datasets(OUTPUT)
+    pin_current_process(args.cpu_id)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    rows = []
     for dataset in DATASETS:
-        if dataset in done:
-            print(f"stage-profile skip {dataset}", flush=True)
-            continue
         print(f"stage-profile {dataset}", flush=True)
-        rows = profile_dataset(dataset, Path(".").resolve())
-        with OUTPUT.open("a", encoding="utf-8") as handle:
-            for row in rows:
-                handle.write(json.dumps(row) + "\n")
-        print(f"wrote {OUTPUT} dataset={dataset} n={len(rows)}", flush=True)
+        rows.extend(
+            profile_dataset(
+                dataset,
+                args.source_root,
+                cpu_id=args.cpu_id,
+                monitor_cpu_id=args.monitor_cpu_id,
+                repeats=args.repeats,
+            )
+        )
+    keys = [(row["dataset"], row["modality"], row["stage_id"]) for row in rows]
+    if len(keys) != len(set(keys)):
+        raise RuntimeError("formal stage profile contains duplicate keys")
+    payload = {
+        "protocol": "safe-stage-forward-backward-v1",
+        "benchmark_cpu_id": args.cpu_id,
+        "monitor_cpu_id": args.monitor_cpu_id,
+        "rows": rows,
+    }
+    args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {args.output} rows={len(rows)}", flush=True)
     return 0
 
 
