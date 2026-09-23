@@ -25,6 +25,8 @@ from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
 from msl.train.split_learning import split_learning_step
 
+SERVER_INIT_TAG = "group_slot_concat"
+
 
 @dataclass
 class ClientState:
@@ -122,7 +124,7 @@ def train_one(dataset: str, condition: str, seed: int, output_root: Path, device
         fusion_groups = {}
     panels = _common_panels(truth, budget)
     binder = CommonLabelBinder(spec["batch_size"], seed)
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "group_slot_concat", budget))
+    seed_all(stable_seed(seed, "server", dataset, spec["unit"], SERVER_INIT_TAG, budget))
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)

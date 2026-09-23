@@ -109,6 +109,8 @@ local/runs/d2d/LB_ALL_DONE.json
 
 每个标志的 `status` 必须为 `complete`，且 `completed_runs` 与 `expected_runs` 都为 `36`。
 
+LB 与 Ours-no-D2D 复用相同的预训练客户端权重、`Stage3Server` 结构和 server 初始化 seed；两者的差异仅来自 capability-proportional `n_k`、ragged batch 与对应 mask。
+
 ### 4. 本机计算 profile
 
 profile 在 CPU 上测量等效 cycles/sample；`--cpu-id` 是执行计算的核心，`--monitor-cpu-id` 是采集频率的另一核心。两者必须不同且在本机可用。

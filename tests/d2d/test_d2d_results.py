@@ -52,15 +52,16 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
     for seed in (101, 202, 303):
         with (source / "traces" / f"seed_{seed}.jsonl").open("w") as handle:
             for policy in POLICIES:
+                arrival = 10.0 if policy == "hdc" else 1.0
                 row = {
                     "dataset": "uci_har",
                     "seed": seed,
                     "round": 1,
                     "policy": policy,
                     "selected": ["c0", "c1"],
-                    "forward_sync_s": 1.0,
+                    "forward_sync_s": arrival,
                     "forward_bars": {
-                        client: {"arrival_seconds": 1.0, "compute_seconds": 0.7, "communication_seconds": 0.3, "helper_id": None, "cut": None}
+                        client: {"arrival_seconds": arrival, "compute_seconds": 0.7, "communication_seconds": 0.3, "helper_id": None, "cut": None}
                         for client in ("c0", "c1")
                     },
                 }

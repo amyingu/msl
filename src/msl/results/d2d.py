@@ -42,17 +42,27 @@ def _plot_round_convergence(summary: dict, path: Path) -> None:
     for policy in POLICIES:
         label, color, linestyle, marker = D2D_STYLE[policy]
         rows = summary["convergence"][policy]
+        # Ours-no-D2D and Ours-D2D intentionally have the same learning
+        # trajectory.  A wide gray underlay keeps both exact-overlap curves
+        # visible without perturbing either value.
+        if policy == "ours_no_d2d":
+            linewidth, markersize, zorder, alpha = 4.2, 5.0, 1, 0.72
+        elif policy == "ours_d2d":
+            linewidth, markersize, zorder, alpha = 1.8, 3.5, 5, 1.0
+        else:
+            linewidth, markersize, zorder, alpha = 1.35, 4.0, 3, 1.0
         line, = ax.plot(
             [row["round"] for row in rows],
             [row["macro_f1_mean"] for row in rows],
             color=color,
             linestyle=linestyle,
             marker=marker,
-            linewidth=2.0 if policy == "ours_d2d" else 1.35,
-            markersize=4.0,
+            linewidth=linewidth,
+            markersize=markersize,
             markeredgecolor="white" if policy == "ours_d2d" else color,
             markeredgewidth=0.45 if policy == "ours_d2d" else 0,
-            zorder=5 if policy == "ours_d2d" else 2,
+            zorder=zorder,
+            alpha=alpha,
         )
         handles.append(line)
         labels.append(label)
@@ -67,29 +77,60 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     plt = pyplot()
     selected = sorted(rows["ours_no_d2d"]["selected"])
     x = np.arange(len(selected), dtype=float)
-    width = 0.19
-    fig, ax = plt.subplots(figsize=(7.16, 3.65))
-    handles, labels = [], []
-    for offset, policy in zip(np.linspace(-1.5 * width, 1.5 * width, len(POLICIES)), POLICIES):
-        label, color, _, _ = D2D_STYLE[policy]
-        values = [float(rows[policy]["forward_bars"][cid]["arrival_seconds"]) for cid in selected]
-        bars = ax.bar(x + offset, values, width, color=color, edgecolor="black", linewidth=0.25)
-        handles.append(bars)
-        labels.append(label)
+    values = {
+        policy: [float(rows[policy]["forward_bars"][cid]["arrival_seconds"]) for cid in selected]
+        for policy in POLICIES
+    }
+    hdc_max = max(values["hdc"], default=0.0)
+    other_max = max((value for policy in POLICIES if policy != "hdc" for value in values[policy]), default=0.0)
+    split_hdc = other_max > 0.0 and hdc_max >= 4.0 * other_max
     base = rows["ours_no_d2d"]
+
+    if split_hdc:
+        fig, (ax_hdc, ax_main) = plt.subplots(
+            2,
+            1,
+            figsize=(7.16, 4.75),
+            sharex=True,
+            gridspec_kw={"height_ratios": (1.0, 1.35), "hspace": 0.08},
+        )
+        hdc_label, hdc_color, _, _ = D2D_STYLE["hdc"]
+        ax_hdc.bar(x, values["hdc"], 0.34, color=hdc_color, edgecolor="black", linewidth=0.25)
+        ax_hdc.set_ylabel("HDC Arrival (s)")
+        ax_hdc.tick_params(axis="x", labelbottom=False)
+        main_policies = ("ours_no_d2d", "load_balance", "ours_d2d")
+        width = 0.23
+        for offset, policy in zip((-width, 0.0, width), main_policies):
+            _, color, _, _ = D2D_STYLE[policy]
+            ax_main.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
+        ax_main.set_ylim(0.0, other_max * 1.16)
+        ax_main.set_ylabel("Other Methods Arrival (s)")
+        axes = (ax_hdc, ax_main)
+        ax = ax_main
+    else:
+        fig, ax = plt.subplots(figsize=(7.16, 3.65))
+        width = 0.19
+        for offset, policy in zip(np.linspace(-1.5 * width, 1.5 * width, len(POLICIES)), POLICIES):
+            _, color, _, _ = D2D_STYLE[policy]
+            ax.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
+        axes = (ax,)
+
+    for current in axes:
+        current.grid(True, linewidth=0.4, alpha=0.28)
+        current.set_axisbelow(True)
     ax.set_xticks(x)
     ax.set_xticklabels(selected, rotation=20, ha="right")
     ax.set_xlabel("Scheduled Client (client_id order)")
-    ax.set_ylabel("Forward Arrival at Server (s)")
-    finish_line_figure(
-        fig,
-        ax,
-        f"{base['dataset']} (B={len(selected)}, seed={base['seed']}, round={base['round']})",
-        handles,
-        labels,
-        4,
-    )
-    fig.subplots_adjust(bottom=0.22)
+    title = f"{base['dataset']} (B={len(selected)}, seed={base['seed']}, round={base['round']})"
+    fig.suptitle(title, y=0.985)
+    from matplotlib.patches import Patch
+    handles = [
+        Patch(facecolor=D2D_STYLE[policy][1], edgecolor="black", linewidth=0.25)
+        for policy in POLICIES
+    ]
+    labels = [D2D_STYLE[policy][0] for policy in POLICIES]
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.94), ncol=4, frameon=False)
+    fig.subplots_adjust(left=0.12, right=0.98, bottom=0.20, top=0.79)
     fig.savefig(path, facecolor="white")
     plt.close(fig)
 

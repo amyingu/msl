@@ -21,7 +21,7 @@ from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAUL
 from msl.train.evaluation import evaluate_panel
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
-from msl.train.trainer import _common_panels, _load_clients, seed_all, stable_seed
+from msl.train.trainer import SERVER_INIT_TAG, _common_panels, _load_clients, seed_all, stable_seed
 
 RUN_DIRNAME = "load_balance_stratified"
 
@@ -67,7 +67,9 @@ def train_lb(
         dataset=dataset,
     )
     n_min = n_min_for_dataset(dataset)
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "load_balance_slot_concat", budget))
+    # Pair LB with Ours at round 0: same pretrained clients, server architecture,
+    # dataset, budget, and training seed must imply the same server weights.
+    seed_all(stable_seed(seed, "server", dataset, spec["unit"], SERVER_INIT_TAG, budget))
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)

@@ -404,7 +404,7 @@ The first two innovations are evaluated by the discovery and scheduling baseline
 
 #### 1) Compared Policies
 
-We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the frozen 1000-bit MultimodalHD encoding path and retains a trainable server. **Load-Balancing** retains the neural encoder and the same scheduled clients but allocates an unequal number of real token positions according to device capability.
+We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the frozen 1000-bit MultimodalHD encoding path and retains a trainable server. **Load-Balancing** retains the neural encoder, scheduled clients, pretrained client weights, server architecture, and paired server initialization of Ours-no-D2D, but allocates an unequal number of real token positions according to device capability.
 
 Let \(M\) be the server batch size (64 for the three HAR datasets and 32 for IEMOCAP), and let \(q_k\) be client \(k\)'s nominal capability. Load-Balancing assigns
 

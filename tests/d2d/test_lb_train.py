@@ -7,8 +7,10 @@ from msl.d2d.binding_mask import apply_prefix_workload
 from msl.d2d.lb_bind import InterleavedCommonLabelBinder
 from msl.d2d.lb_step import ragged_split_learning_step
 from msl.d2d.load_balancing import interleaved_targets
+from msl.d2d import lb_train
 from msl.train.binding import CommonLabelBinder
 from msl.train.models import Stage3Server
+from msl.train.trainer import SERVER_INIT_TAG
 
 
 class _Enc(nn.Module):
@@ -29,6 +31,10 @@ class _Toy:
         self.sequence_lengths = None
         self.encoder = _Enc()
         self.optimizer = torch.optim.SGD(self.encoder.parameters(), lr=0.05)
+
+
+def test_lb_reuses_ours_server_initialization_tag():
+    assert lb_train.SERVER_INIT_TAG == SERVER_INIT_TAG == "group_slot_concat"
 
 
 def test_interleaved_prefix_is_class_balanced():
