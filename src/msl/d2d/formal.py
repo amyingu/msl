@@ -300,8 +300,11 @@ def _round_trace(
 
     hdc_bars = {}
     for client_id in selected:
-        cycles, payload_bytes = hdc_of[client_id]
-        compute = compute_seconds(cycles, batch, freq[client_id])
+        _, payload_bytes = hdc_of[client_id]
+        # The static, deterministic HDC representation is materialized once
+        # before training. Per-round latency includes only packed-payload
+        # upload and server computation, not repeated offline encoding.
+        compute = 0.0
         communication = transfer_seconds(batch * payload_bytes, r_cs[client_id])
         hdc_bars[client_id] = ForwardBar(client_id, compute, communication, compute + communication, batch)
     hdc_fwd = max(bar.arrival_seconds for bar in hdc_bars.values())
@@ -313,6 +316,7 @@ def _round_trace(
         "seed": seed,
         "round": round_index,
         "policy": "hdc",
+        "preencoded": True,
         "selected": list(selected),
         "n_k": full_n,
         "forward_bars": {client_id: asdict(bar) for client_id, bar in hdc_bars.items()},

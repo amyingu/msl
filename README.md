@@ -109,7 +109,7 @@ local/runs/d2d/LB_ALL_DONE.json
 
 每个标志的 `status` 必须为 `complete`，且 `completed_runs` 与 `expected_runs` 都为 `36`。
 
-LB 与 Ours-no-D2D 复用相同的预训练客户端权重、`Stage3Server` 结构和 server 初始化 seed；两者的差异仅来自 capability-proportional `n_k`、ragged batch 与对应 mask。
+LB 与 Ours-no-D2D 复用相同的预训练客户端权重、`Stage3Server` 结构和 server 初始化 seed；两者的差异仅来自 capability-proportional `n_k`、ragged batch 与对应 mask。LB binder 先确定完整的固定批量共同标签候选位置，再为每个客户端保留前 `n_k` 个位置；只有保留位置进入 encoder 和上传路径，其余位置仅用于维持服务器端固定行语义，不产生 encoder 计算或通信。
 
 ### 4. 本机计算 profile
 
@@ -129,13 +129,15 @@ local/runs/d2d/profiles/hdc_encoder_profiles.csv
 local/runs/d2d/profiles/server_profiles_formal.json
 ```
 
-`stage_profile` 对每个安全切分 stage 同时测量真实 forward 和 backward；`server_profile` 测量 server forward/loss/backward，不包含 optimizer。
+`stage_profile` 对每个安全切分 stage 同时测量真实 forward 和 backward；`server_profile` 测量 server forward/loss/backward，不包含 optimizer。`hdc_profile` 保留一次性离线编码成本与 packed payload 大小，其中只有 payload 大小进入逐轮时延模拟，离线编码 cycles 不在 200 轮中重复计算。
 
 ### 5. 四方法时延模拟与结果导出
 
 ```bash
 python scripts/run_d2d_experiment.py --dataset all --phase all
 ```
+
+完整四方法 trace 和报表成功后会生成 `local/runs/d2d/ALL_EXPERIMENTS_DONE.json`；其中 `status` 必须为 `complete`，`trace_summaries` 与 `output_groups` 都必须为 `12`。
 
 冻结的设备频率为 `0.3–2.0 GHz`，client-server 速率为 `10–20 Mbps`，D2D 速率为 `20–40 Mbps`。通信时间统一为：
 
@@ -174,9 +176,9 @@ output/d2d/<dataset>/B<budget>/
 
 ## HDC 基线实现边界
 
-HDC 参考 [QuanlingZhao/DATE-24-MultimodalHD](https://github.com/QuanlingZhao/DATE-24-MultimodalHD) 的 commit `229aaa0c8ed4c3c6259b02317dbaebc4caed9064`，核心参考文件为 `MultimodalHD/src/encoder.py`。本项目独立实现其数值量化、level HV 与 channel-ID HV 异或、按时间步循环移位和时间维异或，并以 little-endian bit packing 上传每个原始 channel 的 1000 维 HV。
+HDC 参考 [QuanlingZhao/DATE-24-MultimodalHD](https://github.com/QuanlingZhao/DATE-24-MultimodalHD) 的 commit `229aaa0c8ed4c3c6259b02317dbaebc4caed9064`，核心参考文件为 `MultimodalHD/src/encoder.py`。本项目独立实现其数值量化、level HV 与 channel-ID HV 异或、按时间步循环移位和时间维异或，并以 little-endian bit packing 上传每个原始 channel 的 1000 维 HV。由于该客户端编码器完全静态且确定，`run_hdc_parallel.py` 会先为每个数据集生成一次共享 packed cache；所有 B、seed、训练轮和评估轮都只索引该 cache，不重复执行 HDC 编码。cache 位于 `local/runs/d2d/cache/hdc/`，源数据或 cache 协议变化时自动失效。
 
-冻结参数为：UCI-HAR `D=1000,Q=10,P=0.01`；MHEALTH、PAMAP2 和 IEMOCAP 为 `D=1000,Q=100,P=0.02`。IEMOCAP 参数是针对连续高维预提取特征的冻结工程适配，原仓库没有 IEMOCAP 官方设置，不通过标签或分类性能选择。每个模态只用自身训练 split 计算 min/max；其他适配仅包括 batch/GPU、变长 mask、跨模态不冲突的全局 channel ID 和 bit packing。客户端 HDC 无可训练参数；服务器以共享 `Linear(1000,128)` 逐 channel 投影，在客户端内均值池化后进入原 `Stage3Server`。未使用 descriptor、ridge 选择、客户端校准或额外 trainable adapter。
+冻结参数为：UCI-HAR `D=1000,Q=10,P=0.01`；MHEALTH、PAMAP2 和 IEMOCAP 为 `D=1000,Q=100,P=0.02`。IEMOCAP 参数是针对连续高维预提取特征的冻结工程适配，原仓库没有 IEMOCAP 官方设置，不通过标签或分类性能选择。每个模态只用自身训练 split 计算 min/max；其他适配仅包括 batch/GPU、变长 mask、跨模态不冲突的全局 channel ID、bit packing 和确定性预编码复用。客户端 HDC 无可训练参数；服务器以共享 `Linear(1000,128)` 逐 channel 投影，在客户端内均值池化后进入原 `Stage3Server`。未使用 descriptor、ridge 选择、客户端校准或额外 trainable adapter。HDC 的每轮模拟时间不再包含离线一次性编码，只包含缓存 payload 上传与服务器计算。
 
 ## 验证
 

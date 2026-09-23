@@ -1,4 +1,4 @@
-from msl.d2d.formal import plan_scheduled_help, transfer_seconds
+from msl.d2d.formal import _round_trace, plan_scheduled_help, transfer_seconds
 from msl.d2d.costs import StageCost
 
 
@@ -35,3 +35,31 @@ def test_forward_d2d_uses_scheduled_cross_modality_helper_after_own_upload():
     assert bars["slow_modality"].helper_id == "fast_other_modality"
     assert sync < local
     assert plans[0].owner_arrival_after_s >= bars["fast_other_modality"].arrival_seconds
+
+
+def test_preencoded_hdc_round_has_upload_but_no_repeated_encoder_compute():
+    stages = _stages()
+    server_profile = {
+        "uci_har": {
+            "B1": {
+                "neural": {"mean_seconds": 0.2},
+                "hdc": {"B1_C2": {"mean_seconds": 0.1}},
+            }
+        }
+    }
+    rows = _round_trace(
+        "uci_har",
+        101,
+        1,
+        ["c0"],
+        {"c0": stages},
+        {"c0": (9.9e9, 250.0)},
+        {"c0": 1.0e9},
+        {"c0": 1.0e6},
+        {},
+        server_profile,
+    )
+    hdc = rows["hdc"]
+    assert hdc["preencoded"] is True
+    assert hdc["forward_bars"]["c0"]["compute_seconds"] == 0.0
+    assert hdc["forward_bars"]["c0"]["communication_seconds"] == transfer_seconds(64 * 250, 1.0e6)

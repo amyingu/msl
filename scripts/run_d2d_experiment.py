@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
+import json
 from pathlib import Path
 import sys
 
@@ -26,6 +28,10 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, default=Path("output/d2d"))
     args = parser.parse_args()
     datasets = dataset_names() if args.dataset == "all" else (args.dataset,)
+    final_marker = args.run_root / "ALL_EXPERIMENTS_DONE.json"
+    is_complete_matrix = args.dataset == "all" and args.budget is None and args.phase == "all"
+    if is_complete_matrix:
+        final_marker.unlink(missing_ok=True)
     if args.phase in ("all", "trace"):
         for dataset in datasets:
             budgets = budgets_for(dataset) if args.budget is None else (args.budget,)
@@ -34,6 +40,37 @@ def main() -> None:
                 simulate_dataset(dataset, budget, args.source_root, args.run_root, args.trace_root)
     if args.phase in ("all", "report"):
         export_d2d_results(args.trace_root, args.output_root, datasets)
+    if is_complete_matrix:
+        expected_summaries = [
+            args.trace_root / dataset / f"B{budget}" / "summary.json"
+            for dataset in datasets
+            for budget in budgets_for(dataset)
+        ]
+        expected_outputs = [
+            args.output_root / dataset / f"B{budget}" / "final_metrics.xlsx"
+            for dataset in datasets
+            for budget in budgets_for(dataset)
+        ]
+        prerequisites = [args.run_root / "HDC_ALL_DONE.json", args.run_root / "LB_ALL_DONE.json"]
+        missing = [str(path) for path in (*prerequisites, *expected_summaries, *expected_outputs) if not path.is_file()]
+        if missing:
+            raise RuntimeError(f"cannot mark complete; missing {len(missing)} artifacts: {missing}")
+        final_marker.write_text(
+            json.dumps(
+                {
+                    "status": "complete",
+                    "hdc_runs": 36,
+                    "lb_runs": 36,
+                    "trace_summaries": len(expected_summaries),
+                    "output_groups": len(expected_outputs),
+                    "completed_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"ALL_EXPERIMENTS_DONE summaries={len(expected_summaries)} outputs={len(expected_outputs)}", flush=True)
 
 
 if __name__ == "__main__":

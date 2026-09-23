@@ -55,6 +55,13 @@ def _run_one(dataset: str, budget: int, seed: int, source_root: str, run_root: s
     return f"done {label}"
 
 
+def _prepare_cache_one(dataset: str, source_root: str, run_root: str, device: str) -> str:
+    from msl.hdc.train import prepare_hdc_cache
+
+    path = prepare_hdc_cache(dataset, Path(source_root), Path(run_root), device=device)
+    return f"ready HDC cache {dataset}: {path}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=4)
@@ -70,6 +77,22 @@ def main() -> int:
     workers = min(args.workers, max(1, len(initial_pending)))
     attempts = []
     context = mp.get_context("spawn")
+    pending_datasets = sorted({dataset for dataset, _, _ in initial_pending})
+    for dataset in pending_datasets:
+        # A disposable process releases the large raw dataset and CUDA
+        # allocations before the parallel server-training queue starts.
+        print(f"prepare HDC cache {dataset}", flush=True)
+        with ProcessPoolExecutor(max_workers=1, mp_context=context, max_tasks_per_child=1) as pool:
+            print(
+                pool.submit(
+                    _prepare_cache_one,
+                    dataset,
+                    str(args.source_root),
+                    str(args.run_root),
+                    args.device,
+                ).result(),
+                flush=True,
+            )
     while True:
         pending, _ = _jobs(args.run_root)
         if not pending:

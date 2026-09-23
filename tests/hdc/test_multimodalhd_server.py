@@ -51,4 +51,4 @@ def test_transport_static_clients_and_trainable_server(device):
     assert step is not None and step.updated_client_ids == []
     assert not torch.equal(before, server.hd_projection.weight)
     assert all(not list(client.encoder.parameters()) for client in clients.values())
-    assert PROTOCOL_NAME == "msl_multimodalhd_encoder_v2"
+    assert PROTOCOL_NAME == "msl_multimodalhd_preencoded_v3"

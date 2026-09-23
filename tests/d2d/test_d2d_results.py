@@ -79,4 +79,5 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
     for path in dest.glob("*.xlsx"):
         assert load_workbook(path, read_only=True).sheetnames == ["data"]
     assert (dest / "figures/macro_f1_vs_round.pdf").is_file()
+    assert (dest / "figures/macro_f1_vs_time.pdf").is_file()
     assert (dest / "figures/forward_sync_clients.pdf").is_file()

@@ -155,3 +155,26 @@ class MultimodalHDEncoder(nn.Module):
             parity = (rolled & valid[:, :, None, None]).to(torch.uint8).sum(1) % 2
             accumulator.logical_xor_(parity.bool())
         return _pack_bits(accumulator)
+
+
+class CachedPackedHDCEncoder(nn.Module):
+    """Validate and forward a precomputed packed MultimodalHD payload."""
+
+    packed_channel_output = True
+    accepts_packed_input = True
+
+    def __init__(self, num_features: int, hd_dim: int = 1000) -> None:
+        super().__init__()
+        if int(num_features) < 1 or int(hd_dim) < 1 or int(hd_dim) % 8:
+            raise ValueError("invalid cached HDC shape")
+        self.num_features = int(num_features)
+        self.hd_dim = int(hd_dim)
+        self.payload_bytes_per_sample = self.num_features * self.hd_dim // 8
+
+    def forward(self, payload: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+        if lengths is not None:
+            raise ValueError("cached HDC payload must not have sequence lengths")
+        expected = (self.num_features, self.hd_dim // 8)
+        if payload.dtype != torch.uint8 or payload.ndim != 3 or tuple(payload.shape[1:]) != expected:
+            raise ValueError(f"expected cached uint8 payload [batch, {expected[0]}, {expected[1]}]")
+        return payload

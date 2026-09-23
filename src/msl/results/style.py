@@ -1,4 +1,4 @@
-"""Shared publication style with legends placed outside data regions."""
+"""Shared publication style with adaptive in-axes legends."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import tempfile
 os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "msl_matplotlib_cache"))
 
 SCHEDULING_STYLE = {
-    "random": ("Random", "#4D4D4D", "--", "o"),
+    "random": ("Random", "#8C564B", "--", "o"),
     "kmeans_2": ("KMeans-2", "#009E73", "-", "D"),
     "kmeans_3": ("KMeans-3", "#CC79A7", "-", "P"),
     "kmeans_4": ("KMeans-4", "#E69F00", "-", "X"),
@@ -51,5 +51,17 @@ def finish_line_figure(fig, ax, title: str, handles, labels, ncol: int) -> None:
     ax.grid(True, linewidth=0.4, alpha=0.28)
     ax.set_axisbelow(True)
     fig.suptitle(title, y=0.98)
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.92), ncol=ncol, frameon=False)
-    fig.subplots_adjust(left=0.11, right=0.98, bottom=0.15, top=0.73)
+    ax.legend(
+        handles,
+        labels,
+        loc="best",
+        ncol=ncol,
+        frameon=True,
+        facecolor="white",
+        edgecolor="#BDBDBD",
+        framealpha=0.90,
+        borderaxespad=0.55,
+        columnspacing=1.0,
+        handlelength=2.2,
+    )
+    fig.subplots_adjust(left=0.11, right=0.98, bottom=0.15, top=0.88)

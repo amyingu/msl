@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from msl.d2d.formal import POLICIES, POLICY_LABELS
-from msl.protocol import SEEDS, budgets_for, dataset_names
+from msl.protocol import ROUNDS, SEEDS, budgets_for, dataset_names
 from msl.results.excel import write_xlsx
 from msl.results.style import D2D_STYLE, finish_line_figure, pyplot
 
@@ -68,8 +68,51 @@ def _plot_round_convergence(summary: dict, path: Path) -> None:
         labels.append(label)
     ax.set_xlabel("Communication Round")
     ax.set_ylabel("Macro-F1")
-    finish_line_figure(fig, ax, f"{summary['dataset']} (B={summary['budget']})", handles, labels, 4)
-    fig.savefig(path, facecolor="white")
+    ax.set_xlim(0, ROUNDS)
+    ax.margins(x=0)
+    finish_line_figure(fig, ax, f"{summary['dataset']} (B={summary['budget']})", handles, labels, 2)
+    fig.savefig(path, facecolor="white", bbox_inches="tight")
+    plt.close(fig)
+
+
+def _plot_time_convergence(summary: dict, path: Path) -> None:
+    """Plot learning quality against each policy's own cumulative round time."""
+    plt = pyplot()
+    fig, ax = plt.subplots(figsize=(7.16, 3.55))
+    handles, labels = [], []
+    max_time = 0.0
+    for policy in POLICIES:
+        label, color, linestyle, marker = D2D_STYLE[policy]
+        rows = summary["convergence"][policy]
+        times = [float(row["time_mean_s"]) for row in rows]
+        max_time = max(max_time, max(times, default=0.0))
+        if policy == "ours_no_d2d":
+            linewidth, markersize, zorder, alpha = 3.2, 4.8, 2, 0.78
+        elif policy == "ours_d2d":
+            linewidth, markersize, zorder, alpha = 1.8, 3.5, 6, 1.0
+        else:
+            linewidth, markersize, zorder, alpha = 1.35, 4.0, 3, 1.0
+        line, = ax.plot(
+            times,
+            [float(row["macro_f1_mean"]) for row in rows],
+            color=color,
+            linestyle=linestyle,
+            marker=marker,
+            linewidth=linewidth,
+            markersize=markersize,
+            markeredgecolor="white" if policy == "ours_d2d" else color,
+            markeredgewidth=0.45 if policy == "ours_d2d" else 0,
+            zorder=zorder,
+            alpha=alpha,
+        )
+        handles.append(line)
+        labels.append(label)
+    ax.set_xlim(0.0, max_time if max_time > 0.0 else 1.0)
+    ax.margins(x=0)
+    ax.set_xlabel("Cumulative Simulated Time (s)")
+    ax.set_ylabel("Macro-F1")
+    finish_line_figure(fig, ax, f"{summary['dataset']} (B={summary['budget']})", handles, labels, 2)
+    fig.savefig(path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
 
@@ -163,6 +206,8 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
                 {
                     "method": POLICY_LABELS[policy],
                     "round": row["round"],
+                    "cumulative_time_mean_s": row["time_mean_s"],
+                    "cumulative_time_std_s": row["time_std_s"],
                     "macro_f1_mean": row["macro_f1_mean"],
                     "macro_f1_std": row["macro_f1_std"],
                 }
@@ -216,6 +261,7 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
             )
     write_xlsx(dest / "forward_sync_clients.xlsx", snapshot_rows)
     _plot_round_convergence(summary, figures / "macro_f1_vs_round.pdf")
+    _plot_time_convergence(summary, figures / "macro_f1_vs_time.pdf")
     _plot_snapshot(snapshot, figures / "forward_sync_clients.pdf")
 
 

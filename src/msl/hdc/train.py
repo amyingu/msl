@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import statistics
 import time
 from dataclasses import dataclass
@@ -13,8 +14,8 @@ from torch import nn
 
 from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
 from msl.device import resolve_device
-from msl.hdc.config import HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
-from msl.hdc.encoder import MultimodalHDEncoder
+from msl.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
+from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
 from msl.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
 from msl.train.binding import CommonLabelBinder
@@ -36,10 +37,13 @@ class HDCClient:
     pred_cluster: int | None = None
 
     def to_device(self, device: torch.device) -> None:
-        self.samples = self.samples.to(device)
-        self.labels = self.labels.to(device)
-        if self.sequence_lengths is not None:
-            self.sequence_lengths = self.sequence_lengths.to(device)
+        # Packed caches remain in host memory. CommonLabelBinder indexes only
+        # the scheduled rows, and hdc_server_step transfers that small batch.
+        if not getattr(self.encoder, "accepts_packed_input", False):
+            self.samples = self.samples.to(device)
+            self.labels = self.labels.to(device)
+            if self.sequence_lengths is not None:
+                self.sequence_lengths = self.sequence_lengths.to(device)
         self.encoder.to(device)
 
 
@@ -120,17 +124,67 @@ def _encoder_metadata(dataset: str, payload: dict, partition: dict) -> dict[str,
     return metadata
 
 
-def _load_hdc_clients(dataset: str, dest: Path, method: str, device: torch.device) -> list[HDCClient]:
+def _source_signature(dest: Path) -> dict[str, dict[str, int]]:
+    signature = {}
+    for relative in (Path("dataset.pt"), Path("partition/partition.json")):
+        stat = (dest / relative).stat()
+        signature[str(relative)] = {"size": int(stat.st_size), "mtime_ns": int(stat.st_mtime_ns)}
+    return signature
+
+
+@torch.no_grad()
+def _encode_all(
+    encoder: MultimodalHDEncoder,
+    samples: torch.Tensor,
+    lengths: torch.Tensor | None,
+    batch_size: int,
+    device: torch.device,
+) -> torch.Tensor:
+    encoded = []
+    encoder.eval()
+    for start in range(0, int(samples.shape[0]), int(batch_size)):
+        stop = min(start + int(batch_size), int(samples.shape[0]))
+        xb = samples[start:stop].to(device)
+        lb = None if lengths is None else lengths[start:stop].to(device)
+        encoded.append(encoder(xb, lb).cpu())
+    if not encoded:
+        return torch.empty((0, encoder.num_features, encoder.hd_dim // 8), dtype=torch.uint8)
+    return torch.cat(encoded, dim=0).contiguous()
+
+
+def hdc_cache_path(run_root: Path, dataset: str) -> Path:
+    return Path(run_root) / "cache" / "hdc" / dataset / DATASETS[dataset]["unit"] / "encoded.pt"
+
+
+def prepare_hdc_cache(
+    dataset: str,
+    source_root: Path,
+    run_root: Path,
+    device: str | torch.device = "auto",
+) -> Path:
+    """Encode every fixed train/test sample once and persist packed uint8 payloads."""
+    spec = DATASETS[dataset]
+    dest = Path(source_root) / dataset / spec["unit"]
+    cache_path = hdc_cache_path(run_root, dataset)
+    manifest_path = cache_path.with_suffix(".json")
+    signature = _source_signature(dest)
+    expected_manifest = {"cache_version": CACHE_VERSION, "dataset": dataset, "source_signature": signature}
+    if cache_path.is_file() and manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if all(manifest.get(key) == value for key, value in expected_manifest.items()):
+            return cache_path
+
+    cache_started = time.perf_counter()
+    device_t = resolve_device(device)
     partition = json.loads((dest / "partition" / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     metadata = _encoder_metadata(dataset, payload, partition)
     raw = reconstruct_clients(partition, payload)
-    assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
-    clients = []
-    for item in raw:
-        name = item["true_modality_name"]
+    encoders = {}
+    for modality in partition["modalities"]:
+        name = str(modality["modality_name"])
         meta = metadata[name]
-        encoder = MultimodalHDEncoder(
+        encoders[name] = MultimodalHDEncoder(
             dataset=dataset,
             num_features=meta["num_features"],
             feature_offset=meta["feature_offset"],
@@ -138,18 +192,84 @@ def _load_hdc_clients(dataset: str, dest: Path, method: str, device: torch.devic
             value_min=meta["value_min"],
             value_max=meta["value_max"],
             layout=meta["layout"],
+        ).to(device_t)
+
+    cached_clients = {}
+    for item in raw:
+        name = str(item["true_modality_name"])
+        cached_clients[str(item["client_id"])] = {
+            "true_modality_name": name,
+            "samples": _encode_all(
+                encoders[name],
+                item["samples"],
+                item.get("sequence_lengths"),
+                int(spec["batch_size"]),
+                device_t,
+            ),
+            "labels": item["labels"].long().cpu(),
+        }
+
+    raw_test = test_payload(payload)
+    test_modalities = {}
+    test_lengths = raw_test.get("modality_lengths")
+    for name in raw_test["modality_names"]:
+        lengths = None if test_lengths is None else test_lengths[name]
+        test_modalities[name] = _encode_all(
+            encoders[name], raw_test["modalities"][name], lengths, int(spec["batch_size"]), device_t
         )
+    cached = {
+        "cache_version": CACHE_VERSION,
+        "dataset": dataset,
+        "source_signature": signature,
+        "num_features": {name: int(meta["num_features"]) for name, meta in metadata.items()},
+        "clients": cached_clients,
+        "test": {
+            "modality_names": list(raw_test["modality_names"]),
+            "modalities": test_modalities,
+            "label": raw_test["label"].long().cpu(),
+        },
+    }
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = cache_path.with_name(f"{cache_path.name}.{os.getpid()}.tmp")
+    torch.save(cached, temporary)
+    temporary.replace(cache_path)
+    completed_manifest = {
+        **expected_manifest,
+        "build_seconds": time.perf_counter() - cache_started,
+        "cache_bytes": int(cache_path.stat().st_size),
+    }
+    manifest_temporary = manifest_path.with_name(f"{manifest_path.name}.{os.getpid()}.tmp")
+    manifest_temporary.write_text(json.dumps(completed_manifest, indent=2) + "\n", encoding="utf-8")
+    manifest_temporary.replace(manifest_path)
+    return cache_path
+
+
+def _load_hdc_clients(
+    dataset: str,
+    dest: Path,
+    method: str,
+    device: torch.device,
+    cache_path: Path,
+) -> tuple[list[HDCClient], dict]:
+    cached = torch.load(cache_path, map_location="cpu", weights_only=False)
+    if cached.get("cache_version") != CACHE_VERSION or cached.get("dataset") != dataset:
+        raise ValueError(f"stale HDC cache: {cache_path}")
+    assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
+    clients = []
+    for client_id, item in sorted(cached["clients"].items()):
+        name = str(item["true_modality_name"])
+        encoder = CachedPackedHDCEncoder(int(cached["num_features"][name]), HD_DIM)
         client = HDCClient(
-            client_id=item["client_id"],
+            client_id=client_id,
             samples=item["samples"],
             labels=item["labels"].long(),
             encoder=encoder,
-            sequence_lengths=item.get("sequence_lengths"),
-            pred_cluster=None if assignments is None else assignments[item["client_id"]],
+            sequence_lengths=None,
+            pred_cluster=None if assignments is None else assignments[client_id],
         )
         client.to_device(device)
         clients.append(client)
-    return clients
+    return clients, cached["test"]
 
 
 def train_hdc(
@@ -171,12 +291,13 @@ def train_hdc(
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     device_t = resolve_device(device)
-    clients_list = _load_hdc_clients(dataset, dest, method, device_t)
+    cache_path = prepare_hdc_cache(dataset, source_root, run_root, device_t)
+    cache_manifest = json.loads(cache_path.with_suffix(".json").read_text(encoding="utf-8"))
+    clients_list, test = _load_hdc_clients(dataset, dest, method, device_t, cache_path)
     if any(list(c.encoder.parameters()) for c in clients_list):
         raise RuntimeError("static HDC encoder must have zero parameters")
     clients = {c.client_id: c for c in clients_list}
     truth = read_true_modality(dest / "partition" / "true-modality.csv")
-    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     if condition != "random":
         groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
@@ -190,7 +311,6 @@ def train_hdc(
     core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
     server = ModalityHDCServer(core, hd_dim=HD_DIM).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    test = test_payload(payload)
     out.mkdir(parents=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
@@ -244,7 +364,10 @@ def train_hdc(
         "seed": seed,
         "budget": budget,
         "protocol": PROTOCOL_NAME,
-        "client": "static_hdc",
+        "client": "static_hdc_preencoded",
+        "cache_version": CACHE_VERSION,
+        "offline_cache_build_seconds": float(cache_manifest["build_seconds"]),
+        "offline_cache_bytes": int(cache_manifest["cache_bytes"]),
         "fusion": "group_slot_concat",
         "payload_bytes_per_sample": {
             client.client_id: client.encoder.payload_bytes_per_sample for client in clients_list

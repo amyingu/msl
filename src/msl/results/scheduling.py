@@ -12,7 +12,7 @@ from sklearn.decomposition import PCA
 
 from msl.protocol import DATASETS, ROUNDS, SEEDS, TRAIN_CONDITIONS, budgets_for, main_budget
 from msl.results.excel import write_xlsx
-from msl.results.style import PCA_COLORS, PCA_MARKERS, SCHEDULING_STYLE, finish_line_figure, pyplot
+from msl.results.style import D2D_STYLE, PCA_COLORS, PCA_MARKERS, SCHEDULING_STYLE, finish_line_figure, pyplot
 
 TARGETS = (0.60, 0.75, 0.90)
 
@@ -93,8 +93,14 @@ def _plot_pca(rows: list[dict], label_key: str, label_name_key: str | None, titl
     ax.grid(True, linewidth=0.4, alpha=0.3)
     ax.set_axisbelow(True)
     ax.set_title(title)
-    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5), frameon=False)
-    fig.subplots_adjust(left=0.12, right=0.72, bottom=0.15, top=0.88)
+    ax.legend(
+        loc="best",
+        frameon=True,
+        facecolor="white",
+        edgecolor="#BDBDBD",
+        framealpha=0.90,
+    )
+    fig.subplots_adjust(left=0.12, right=0.97, bottom=0.15, top=0.88)
     fig.savefig(path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
@@ -168,6 +174,18 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
     handles, labels = [], []
     for method in TRAIN_CONDITIONS:
         label, color, linestyle, marker = SCHEDULING_STYLE[method]
+        if method == reference_method:
+            # Match the D2D overlap convention: the principal KMeans-Q
+            # comparator is a wide light-gray underlay.
+            _, color, linestyle, _ = D2D_STYLE["ours_no_d2d"]
+            linewidth, markersize, zorder, alpha = 4.2, 5.0, 1, 0.72
+        elif method == "isodata":
+            # Ours remains the narrow, salient blue top line so the gray
+            # comparator stays visible at both edges under exact overlap.
+            _, color, linestyle, marker = D2D_STYLE["ours_d2d"]
+            linewidth, markersize, zorder, alpha = 1.8, 3.5, 6, 1.0
+        else:
+            linewidth, markersize, zorder, alpha = 1.35, 3.8, 3, 1.0
         subset = [row for row in convergence if row["method"] == label]
         rounds = sorted({row["round"] for row in subset})
         means = [statistics.mean(row["macro_f1"] for row in subset if row["round"] == value) for value in rounds]
@@ -177,8 +195,12 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
             color=color,
             linestyle=linestyle,
             marker=marker,
-            linewidth=2.0 if method == "isodata" else 1.3,
-            markersize=4.2 if method == "isodata" else 3.1,
+            linewidth=linewidth,
+            markersize=markersize,
+            markeredgecolor="white" if method == "isodata" else color,
+            markeredgewidth=0.45 if method == "isodata" else 0,
+            zorder=zorder,
+            alpha=alpha,
         )
         handles.append(line)
         labels.append(label)

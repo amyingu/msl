@@ -21,7 +21,11 @@ def _metrics(y_true, y_pred):
 
 def evaluate_panel(*, server, clients_by_id, panel_client_ids, true_modality, fusion_name, fusion_groups, test_payload, batch_size, device):
     names = list(test_payload["modality_names"])
-    tensors = [test_payload["modalities"][name].float() for name in names]
+    cached_input = bool(getattr(clients_by_id[panel_client_ids[0]].encoder, "accepts_packed_input", False))
+    tensors = [
+        test_payload["modalities"][name] if cached_input else test_payload["modalities"][name].float()
+        for name in names
+    ]
     lengths_payload = test_payload.get("modality_lengths")
     length_tensors = None if lengths_payload is None else [lengths_payload[name].long() for name in names]
     labels = test_payload["label"].long()

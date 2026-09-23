@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from msl.hdc.encoder import MultimodalHDEncoder, source_config
+from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder, source_config
 from msl.hdc.models import unpack_channels
 from msl.hdc.train import _encoder_metadata
 
@@ -65,6 +65,14 @@ def test_batched_encoder_equals_literal_source_semantics():
     assert packed.dtype == torch.uint8
     assert unpack_channels(packed).shape == (4, 3, 1000)
     assert not list(encoder.parameters()) and not packed.requires_grad
+
+
+def test_cached_encoder_reuses_exact_packed_payload_without_parameters():
+    raw = make_encoder()
+    packed = raw(torch.randn(4, 7, 3).clamp(-1.9, 1.9), torch.tensor([7, 6, 5, 4]))
+    cached = CachedPackedHDCEncoder(num_features=3)
+    assert torch.equal(cached(packed), packed)
+    assert not list(cached.parameters())
 
 
 def test_layout_and_padding_are_semantically_invariant():
