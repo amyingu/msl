@@ -19,16 +19,15 @@ def test_forward_sync_broken_axis_uses_largest_scale_gap():
 
 def test_round_time_rows_summarize_complete_trace(tmp_path):
     policies = tuple(POLICIES)
-    for budget in (2, 3, 4):
-        trace_dir = tmp_path / "uci_har" / f"B{budget}" / "traces"
-        trace_dir.mkdir(parents=True)
-        with (trace_dir / "seed_101.jsonl").open("w") as handle:
-            for round_index in (1, 2):
-                for policy_index, policy in enumerate(policies):
-                    handle.write(json.dumps({"policy": policy, "round_s": budget + round_index + policy_index}) + "\n")
-    rows = _round_time_rows(tmp_path, "uci_har")
-    assert len(rows) == 12
-    first = next(row for row in rows if row["budget"] == 2 and row["policy"] == "ours_no_d2d")
+    trace_dir = tmp_path / "uci_har" / "B2" / "traces"
+    trace_dir.mkdir(parents=True)
+    with (trace_dir / "seed_101.jsonl").open("w") as handle:
+        for round_index in (1, 2):
+            for policy_index, policy in enumerate(policies):
+                handle.write(json.dumps({"policy": policy, "round_s": 2 + round_index + policy_index}) + "\n")
+    rows = _round_time_rows(tmp_path, "uci_har", 2)
+    assert len(rows) == 4
+    first = next(row for row in rows if row["policy"] == "ours_no_d2d")
     assert first["round_time_mean_s"] == 3.5
     assert first["observations"] == 2
 
@@ -86,6 +85,7 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
                     "policy": policy,
                     "selected": ["c0", "c1"],
                     "forward_sync_s": arrival,
+                    "round_s": arrival + 0.5,
                     "forward_bars": {
                         client: {"arrival_seconds": arrival, "compute_seconds": 0.7, "communication_seconds": 0.3, "helper_id": None, "cut": None}
                         for client in ("c0", "c1")
@@ -101,9 +101,11 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
         "final_metrics.xlsx",
         "forward_sync_summary.xlsx",
         "forward_sync_clients.xlsx",
+        "round_time_comparison.xlsx",
     }
     for path in dest.glob("*.xlsx"):
         assert load_workbook(path, read_only=True).sheetnames == ["data"]
     assert (dest / "figures/macro_f1_vs_round.pdf").is_file()
     assert (dest / "figures/macro_f1_vs_time.pdf").is_file()
     assert (dest / "figures/forward_sync_clients.pdf").is_file()
+    assert (dest / "figures/round_time_comparison.pdf").is_file()

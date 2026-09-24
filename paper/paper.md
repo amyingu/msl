@@ -404,7 +404,7 @@ The first two innovations are evaluated by the discovery and scheduling baseline
 
 #### 1) Compared Policies
 
-We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the frozen 1000-bit MultimodalHD encoding path and retains a trainable server. Its deterministic packed representations are generated once before training and reused thereafter; per-round latency therefore includes cached-payload upload and server computation, while the one-time offline preprocessing cost is reported separately rather than repeated in every round. **Load-Balancing** retains the neural encoder, scheduled clients, pretrained client weights, server architecture, and paired server initialization of Ours-no-D2D, but allocates an unequal number of real token positions according to device capability.
+We compare four policies. **Ours-no-D2D** runs the complete neural encoder at each selected owner. **Ours-D2D** applies Algorithm 2 while replaying exactly the same clients, examples, labels, and optimizer updates as Ours-no-D2D. **Model-Lightweight (HDC)** [29] replaces each neural client encoder with the frozen 1000-bit MultimodalHD encoding path and retains a trainable server. Its deterministic packed representations are generated once before training and reused thereafter; per-round latency therefore includes cached-payload upload and server computation. The one-time client-side preprocessing barrier is reported separately and added once to cumulative-time and time-to-target results rather than repeated in every round. **Load-Balancing** retains the neural encoder, scheduled clients, pretrained client weights, server architecture, and paired server initialization of Ours-no-D2D, but allocates an unequal number of real token positions according to device capability.
 
 Let \(M\) be the server batch size (64 for the three HAR datasets and 32 for IEMOCAP), and let \(q_k\) be client \(k\)'s nominal capability. Load-Balancing assigns
 
@@ -449,7 +449,7 @@ Frequency and client--server rate independently span their cited ranges inside e
 
 #### 3) HDC Learning Results
 
-The source-semantics MultimodalHD client encoder completed all three seeds at all three budgets on the four datasets (36 runs). Its final metrics and communication-round trajectories are exported together with the other D2D policies under `output/d2d/<dataset>/B*/`. Single-machine training times are not used as heterogeneous-device latency results; the cached HDC payload and server paths are evaluated under the same frozen system protocol as the other policies, while the one-time encoding cost remains an offline preprocessing measurement.
+The source-semantics MultimodalHD client encoder completed all three seeds at all three budgets on the four datasets (36 runs). Its final metrics and communication-round trajectories are exported together with the other D2D policies under `output/d2d/<dataset>/B*/`. Single-machine training times are not used as heterogeneous-device latency results. The one-time encoding barrier is computed from measured cycles per sample, each client's local training-set size, and its frozen frequency, assuming that clients pre-encode in parallel. This barrier is added once to HDC cumulative time; cached payload upload and server execution define subsequent rounds.
 
 #### 4) Physical Testbed
 

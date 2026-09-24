@@ -129,7 +129,7 @@ local/runs/d2d/profiles/hdc_encoder_profiles.csv
 local/runs/d2d/profiles/server_profiles_formal.json
 ```
 
-`stage_profile` 对每个安全切分 stage 同时测量真实 forward 和 backward；`server_profile` 测量 server forward/loss/backward，不包含 optimizer。`hdc_profile` 保留一次性离线编码成本与 packed payload 大小，其中只有 payload 大小进入逐轮时延模拟，离线编码 cycles 不在 200 轮中重复计算。
+`stage_profile` 对每个安全切分 stage 同时测量真实 forward 和 backward；`server_profile` 测量 server forward/loss/backward，不包含 optimizer。`hdc_profile` 保留一次性离线编码成本与 packed payload 大小。payload 大小进入逐轮时延；编码 cycles 按各客户端本地训练样本数和冻结频率计算一次性并行预编码 barrier，只加入 HDC 的累计时间和 time-to-target，不在 200 轮中重复计算。
 
 ### 5. 四方法时延模拟与结果导出
 
@@ -153,7 +153,7 @@ T_round = T_fwd_sync + T_server_forward_loss_backward + T_bwd_sync
 
 不增加 RTT，也不计 optimizer 时间。Ours-D2D 的 helper 必须来自当前轮已调度客户端，可跨模态，在完成自身 forward/upload 后帮助慢客户端；只有严格降低全局 forward barrier 的方案才会被采用。四种方法使用相同的调度客户端与冻结异质性世界。
 
-time-to-target 的阈值与调度实验一致：使用同一数据集、B 和 seed 下 `KMeans-Q` 收敛曲线峰值的 `60%/75%/90%`。Macro-F1 收敛图横轴仍是通信轮次，时间只进入 time-to-target 和时延表。
+time-to-target 的阈值与调度实验一致：使用同一数据集、B 和 seed 下 `KMeans-Q` 收敛曲线峰值的 `60%/75%/90%`。HDC 的累计时间从一次性端侧预编码 barrier 开始，其他方法从零开始；逐轮 HDC 时间仍只包含缓存 payload 上传和服务器训练。Macro-F1 主收敛图横轴仍是通信轮次，补充的 Macro-F1-vs-time 图使用上述累计时间口径。
 
 ## 结果目录
 
@@ -173,7 +173,7 @@ output/d2d/<dataset>/
 output/d2d/<dataset>/B<budget>/
 ```
 
-每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。D2D 的数据集级目录保存三个 B 的四方法端到端单轮时间对比及其均值、标准差、P95、最小值和最大值；各 B 目录包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
+每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。每个 D2D 的 B 目录独立保存四方法端到端单轮时间对比及其均值、标准差、P95、最小值和最大值，同时包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
 
 ## HDC 基线实现边界
 

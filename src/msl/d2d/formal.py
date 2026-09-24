@@ -450,10 +450,13 @@ def simulate_dataset(
     clients = sorted(groups)
     stages_of = {client_id: profiles[(dataset, truth[client_id])] for client_id in clients}
     hdc_of = {client_id: hdc_profiles[(dataset, truth[client_id])] for client_id in clients}
+    partition = json.loads((source / "partition" / "partition.json").read_text())
+    client_samples = {str(row["client_id"]): len(row["sample_indices"]) for row in partition["clients"]}
     dest = formal_root / dataset / f"B{budget}"
     (dest / "traces").mkdir(parents=True, exist_ok=True)
     (dest / "world").mkdir(parents=True, exist_ok=True)
     all_traces: dict[int, dict[str, list[dict]]] = {}
+    hdc_preprocessing_by_seed: dict[int, float] = {}
     for seed in SEEDS:
         freq, r_cs, r_d2d = assign_stratified_world(
             clients,
@@ -474,6 +477,14 @@ def simulate_dataset(
             "client_server_bps": r_cs,
             "d2d_bps": {f"{left}|{right}": value for (left, right), value in r_d2d.items() if left < right},
         }
+        # Static HDC training samples are encoded once in parallel on their
+        # owning clients.  The startup barrier is the slowest client's full
+        # local cache build under the same frozen frequency assignment.
+        hdc_preprocessing_by_seed[int(seed)] = max(
+            compute_seconds(hdc_of[client_id][0], client_samples[client_id], freq[client_id])
+            for client_id in clients
+        )
+        world["hdc_preprocessing_s"] = hdc_preprocessing_by_seed[int(seed)]
         (dest / "world" / f"seed_{seed}.json").write_text(json.dumps(world, indent=2) + "\n")
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, int(seed))
         by_policy = {policy: [] for policy in POLICIES}
@@ -501,7 +512,14 @@ def simulate_dataset(
                 for policy in POLICIES:
                     handle.write(json.dumps(by_policy[policy][round_index]) + "\n")
 
-    summary = summarize_dataset(dataset, budget, all_traces, source_root, hdc_root)
+    summary = summarize_dataset(
+        dataset,
+        budget,
+        all_traces,
+        source_root,
+        hdc_root,
+        hdc_preprocessing_by_seed,
+    )
     summary["config_version"] = cfg["config_version"]
     summary["profile_sha256"] = _profile_digest(stage_profile, server_profile, hdc_profile)
     (dest / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -514,6 +532,7 @@ def summarize_dataset(
     traces: dict[int, dict[str, list[dict]]],
     source_root: Path,
     hdc_root: Path,
+    hdc_preprocessing_by_seed: dict[int, float],
 ) -> dict:
     per_seed = {}
     targets = []
@@ -531,7 +550,8 @@ def summarize_dataset(
                 raise FileNotFoundError(f"missing {policy} curve: {candidates}")
             curve = json.loads(curve_path.read_text())
             round_times = [float(row["round_s"]) for row in traces[seed][policy]]
-            cumulative = [0.0]
+            preprocessing_s = float(hdc_preprocessing_by_seed[seed]) if policy == "hdc" else 0.0
+            cumulative = [preprocessing_s]
             for value in round_times:
                 cumulative.append(cumulative[-1] + value)
             points = [
@@ -542,7 +562,10 @@ def summarize_dataset(
                 }
                 for row in curve
             ]
-            per_seed[seed]["policies"][policy] = {"points": points}
+            per_seed[seed]["policies"][policy] = {
+                "preprocessing_time_s": preprocessing_s,
+                "points": points,
+            }
             for level in TARGET_LEVELS:
                 threshold = level * reference_peak
                 hit_round = _first_hit(curve, threshold)
@@ -554,6 +577,10 @@ def summarize_dataset(
                         "target": level,
                         "threshold": threshold,
                         "hit_round": hit_round,
+                        "preprocessing_time_s": preprocessing_s,
+                        "online_time_to_target_s": None
+                        if hit_round is None
+                        else cumulative[hit_round] - preprocessing_s,
                         "time_to_target_s": None if hit_round is None else cumulative[hit_round],
                     }
                 )
@@ -579,6 +606,12 @@ def summarize_dataset(
         for level in TARGET_LEVELS:
             rows = [row for row in targets if row["policy"] == policy and row["target"] == level]
             hit_times = [float(row["time_to_target_s"]) for row in rows if row["time_to_target_s"] is not None]
+            online_times = [
+                float(row["online_time_to_target_s"])
+                for row in rows
+                if row["online_time_to_target_s"] is not None
+            ]
+            preprocessing_times = [float(row["preprocessing_time_s"]) for row in rows]
             target_summary.append(
                 {
                     "policy": policy,
@@ -586,6 +619,8 @@ def summarize_dataset(
                     "target": level,
                     "hits": len(hit_times),
                     "total": len(rows),
+                    "preprocessing_time_mean_s": statistics.mean(preprocessing_times),
+                    "online_time_mean_s": statistics.mean(online_times) if online_times else None,
                     "time_mean_s": statistics.mean(hit_times) if hit_times else None,
                     "time_std_s": statistics.pstdev(hit_times) if hit_times else None,
                 }
