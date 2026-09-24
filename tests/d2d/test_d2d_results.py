@@ -4,7 +4,17 @@ from openpyxl import load_workbook
 
 from msl.d2d.formal import POLICIES, POLICY_LABELS
 from msl.d2d.server_profile import _budget_channel_configs
-from msl.results.d2d import export_budget
+from msl.results.d2d import _broken_axis_limits, export_budget
+
+
+def test_forward_sync_broken_axis_uses_largest_scale_gap():
+    limits = _broken_axis_limits({"small": [0.03, 0.05], "large": [1.8, 4.9]})
+    assert limits is not None
+    lower, upper = limits
+    assert lower[0] == 0.0
+    assert 0.05 < lower[1] < upper[0] < 1.8
+    assert upper[1] > 4.9
+    assert _broken_axis_limits({"same_scale": [1.0, 1.5, 2.0]}) is None
 
 
 def test_budget_channel_configs_cover_rotating_extra_modality():

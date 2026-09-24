@@ -116,6 +116,62 @@ def _plot_time_convergence(summary: dict, path: Path) -> None:
     plt.close(fig)
 
 
+def _broken_axis_limits(values: dict[str, list[float]]) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Return lower/upper y ranges when the bars contain a clear scale gap."""
+    positive = sorted({float(value) for row in values.values() for value in row if float(value) > 0.0})
+    if len(positive) < 2:
+        return None
+    ratios = [right / left for left, right in zip(positive, positive[1:])]
+    gap_index = int(np.argmax(ratios))
+    if ratios[gap_index] < 3.0:
+        return None
+    lower_max = positive[gap_index]
+    upper_min = positive[gap_index + 1]
+    lower_top = lower_max * 1.28
+    upper_bottom = upper_min * 0.90
+    if lower_top >= upper_bottom:
+        return None
+    return (0.0, lower_top), (upper_bottom, positive[-1] * 1.16)
+
+
+def _bar_value(value: float) -> str:
+    if value >= 10.0:
+        return f"{value:.1f}"
+    if value >= 1.0:
+        return f"{value:.2f}"
+    if value >= 0.1:
+        return f"{value:.2f}"
+    return f"{value:.3f}"
+
+
+def _draw_break_marks(ax_upper, ax_lower) -> None:
+    size = 0.009
+    kwargs = {"color": "black", "clip_on": False, "linewidth": 0.8}
+    ax_upper.spines["bottom"].set_visible(False)
+    ax_lower.spines["top"].set_visible(False)
+    ax_upper.tick_params(axis="x", which="both", bottom=False, labelbottom=False)
+    ax_lower.tick_params(axis="x", which="both", top=False)
+    ax_upper.plot((-size, +size), (-size, +size), transform=ax_upper.transAxes, **kwargs)
+    ax_upper.plot((1 - size, 1 + size), (-size, +size), transform=ax_upper.transAxes, **kwargs)
+    ax_lower.plot((-size, +size), (1 - size, 1 + size), transform=ax_lower.transAxes, **kwargs)
+    ax_lower.plot((1 - size, 1 + size), (1 - size, 1 + size), transform=ax_lower.transAxes, **kwargs)
+
+
+def _annotate_bar_group(ax, entries: list[tuple[float, float]]) -> None:
+    """Place horizontal value labels above one client group without collisions."""
+    span = float(np.diff(ax.get_ylim())[0])
+    desired = sorted(
+        ((value + 0.016 * span, center, value) for center, value in entries),
+        key=lambda item: (item[0], item[1]),
+    )
+    previous = None
+    for y, center, value in desired:
+        if previous is not None:
+            y = max(y, previous + 0.034 * span)
+        ax.text(center, y, _bar_value(value), ha="center", va="bottom", fontsize=5.6, clip_on=False)
+        previous = y
+
+
 def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     plt = pyplot()
     selected = sorted(rows["ours_no_d2d"]["selected"])
@@ -124,46 +180,63 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
         policy: [float(rows[policy]["forward_bars"][cid]["arrival_seconds"]) for cid in selected]
         for policy in POLICIES
     }
-    hdc_max = max(values["hdc"], default=0.0)
-    other_max = max((value for policy in POLICIES if policy != "hdc" for value in values[policy]), default=0.0)
-    split_hdc = other_max > 0.0 and hdc_max >= 4.0 * other_max
+    split_limits = _broken_axis_limits(values)
     base = rows["ours_no_d2d"]
+    width = 0.19
+    offsets = np.linspace(-1.5 * width, 1.5 * width, len(POLICIES))
 
-    if split_hdc:
-        fig, (ax_hdc, ax_main) = plt.subplots(
+    if split_limits is not None:
+        lower_limits, upper_limits = split_limits
+        fig, (ax_upper, ax_lower) = plt.subplots(
             2,
             1,
             figsize=(7.16, 4.75),
             sharex=True,
-            gridspec_kw={"height_ratios": (1.0, 1.35), "hspace": 0.08},
+            gridspec_kw={"height_ratios": (1.0, 1.35), "hspace": 0.07},
         )
-        hdc_label, hdc_color, _, _ = D2D_STYLE["hdc"]
-        ax_hdc.bar(x, values["hdc"], 0.34, color=hdc_color, edgecolor="black", linewidth=0.25)
-        ax_hdc.set_ylabel("HDC Arrival (s)")
-        ax_hdc.tick_params(axis="x", labelbottom=False)
-        main_policies = ("ours_no_d2d", "load_balance", "ours_d2d")
-        width = 0.23
-        for offset, policy in zip((-width, 0.0, width), main_policies):
-            _, color, _, _ = D2D_STYLE[policy]
-            ax_main.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
-        ax_main.set_ylim(0.0, other_max * 1.16)
-        ax_main.set_ylabel("Other Methods Arrival (s)")
-        axes = (ax_hdc, ax_main)
-        ax = ax_main
+        axes = (ax_upper, ax_lower)
+        for current in axes:
+            for offset, policy in zip(offsets, POLICIES):
+                _, color, _, _ = D2D_STYLE[policy]
+                current.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
+        ax_lower.set_ylim(*lower_limits)
+        ax_upper.set_ylim(*upper_limits)
+        _draw_break_marks(ax_upper, ax_lower)
+        for client_index in range(len(selected)):
+            lower_entries, upper_entries = [], []
+            for offset, policy in zip(offsets, POLICIES):
+                entry = (float(x[client_index] + offset), values[policy][client_index])
+                (lower_entries if entry[1] <= lower_limits[1] else upper_entries).append(entry)
+            if lower_entries:
+                _annotate_bar_group(ax_lower, lower_entries)
+            if upper_entries:
+                _annotate_bar_group(ax_upper, upper_entries)
+        ax = ax_lower
+        fig.supylabel("Forward Synchronization Time (s)", x=0.018, fontsize=9)
     else:
-        fig, ax = plt.subplots(figsize=(7.16, 3.65))
-        width = 0.19
-        for offset, policy in zip(np.linspace(-1.5 * width, 1.5 * width, len(POLICIES)), POLICIES):
+        fig, ax = plt.subplots(figsize=(7.16, 3.85))
+        axes = (ax,)
+        max_value = max((value for row in values.values() for value in row), default=1.0)
+        ax.set_ylim(0.0, max_value * 1.18)
+        for offset, policy in zip(offsets, POLICIES):
             _, color, _, _ = D2D_STYLE[policy]
             ax.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
-        axes = (ax,)
+        for client_index in range(len(selected)):
+            _annotate_bar_group(
+                ax,
+                [
+                    (float(x[client_index] + offset), values[policy][client_index])
+                    for offset, policy in zip(offsets, POLICIES)
+                ],
+            )
+        ax.set_ylabel("Forward Synchronization Time (s)")
 
     for current in axes:
         current.grid(True, linewidth=0.4, alpha=0.28)
         current.set_axisbelow(True)
     ax.set_xticks(x)
-    ax.set_xticklabels(selected, rotation=20, ha="right")
-    ax.set_xlabel("Scheduled Client (client_id order)")
+    ax.set_xticklabels(selected, rotation=0, ha="center", fontsize=7)
+    ax.set_xlabel("Scheduled Client (client ID order)")
     title = f"{base['dataset']} (B={len(selected)}, seed={base['seed']}, round={base['round']})"
     fig.suptitle(title, y=0.985)
     from matplotlib.patches import Patch
@@ -173,7 +246,7 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     ]
     labels = [D2D_STYLE[policy][0] for policy in POLICIES]
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.94), ncol=4, frameon=False)
-    fig.subplots_adjust(left=0.12, right=0.98, bottom=0.20, top=0.79)
+    fig.subplots_adjust(left=0.12, right=0.985, bottom=0.14, top=0.80)
     fig.savefig(path, facecolor="white")
     plt.close(fig)
 
