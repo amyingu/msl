@@ -291,28 +291,17 @@ def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
     return rows
 
 
-def _draw_d2d_gain(ax, x_left: float, x_right: float, left_value: float, right_value: float, reduction: float) -> None:
-    span = float(np.diff(ax.get_ylim())[0])
-    top = max(left_value, right_value)
-    bracket_y = top + 0.052 * span
-    foot = 0.027 * span
-    ax.plot(
-        [x_left, x_left, x_right, x_right],
-        [left_value + foot, bracket_y, bracket_y, right_value + foot],
-        color="#303030",
-        linewidth=0.8,
-        clip_on=False,
-    )
+def _write_d2d_gain(ax, reduction: float) -> None:
     ax.text(
-        (x_left + x_right) / 2.0,
-        bracket_y + 0.010 * span,
+        0.5,
+        0.965,
         f"Round latency reduction: {reduction:.1f}%",
+        transform=ax.transAxes,
         ha="center",
-        va="bottom",
+        va="top",
         fontsize=7.2,
         fontweight="bold",
         color="#303030",
-        clip_on=False,
     )
 
 
@@ -373,14 +362,7 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
             _annotate_bar_group(ax_upper, upper_entries)
         ours_values = (by_policy["ours_no_d2d"], by_policy["ours_d2d"])
         gain_axis = ax_lower if max(ours_values) <= lower_limits[1] else ax_upper
-    _draw_d2d_gain(
-        gain_axis,
-        0.0,
-        1.0,
-        by_policy["ours_no_d2d"],
-        by_policy["ours_d2d"],
-        reduction,
-    )
+    _write_d2d_gain(gain_axis, reduction)
     ax_lower.set_xticks([])
 
     from matplotlib.patches import Patch
