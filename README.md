@@ -169,10 +169,11 @@ local/runs/d2d/
 ```text
 output/scheduling/<dataset>/
 output/scheduling/<dataset>/B<budget>/
+output/d2d/<dataset>/
 output/d2d/<dataset>/B<budget>/
 ```
 
-每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。D2D 目录包含三个 B 的 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。
+每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。D2D 的数据集级目录保存三个 B 的四方法端到端单轮时间对比及其均值、标准差、P95、最小值和最大值；各 B 目录包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
 
 ## HDC 基线实现边界
 

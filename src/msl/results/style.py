@@ -24,6 +24,15 @@ D2D_STYLE = {
     "ours_d2d": ("Ours-D2D", "#0072B2", "-", "s"),
 }
 
+# Paul Tol bright palette for grouped bars.  Keep this separate from the line
+# palette because the coincident Ours curves use a wide gray underlay.
+D2D_BAR_COLORS = {
+    "ours_no_d2d": "#EE6677",
+    "load_balance": "#CCBB44",
+    "hdc": "#228833",
+    "ours_d2d": "#4477AA",
+}
+
 PCA_COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#999999", "#000000")
 PCA_MARKERS = ("o", "s", "^", "D", "P", "X", "v", "*")
 

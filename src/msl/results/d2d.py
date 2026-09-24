@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import statistics
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import numpy as np
 from msl.d2d.formal import POLICIES, POLICY_LABELS
 from msl.protocol import ROUNDS, SEEDS, budgets_for, dataset_names
 from msl.results.excel import write_xlsx
-from msl.results.style import D2D_STYLE, finish_line_figure, pyplot
+from msl.results.style import D2D_BAR_COLORS, D2D_STYLE, finish_line_figure, pyplot
 
 
 def _trace_rows(path: Path) -> list[dict]:
@@ -197,7 +198,7 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
         axes = (ax_upper, ax_lower)
         for current in axes:
             for offset, policy in zip(offsets, POLICIES):
-                _, color, _, _ = D2D_STYLE[policy]
+                color = D2D_BAR_COLORS[policy]
                 current.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
         ax_lower.set_ylim(*lower_limits)
         ax_upper.set_ylim(*upper_limits)
@@ -219,7 +220,7 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
         max_value = max((value for row in values.values() for value in row), default=1.0)
         ax.set_ylim(0.0, max_value * 1.18)
         for offset, policy in zip(offsets, POLICIES):
-            _, color, _, _ = D2D_STYLE[policy]
+            color = D2D_BAR_COLORS[policy]
             ax.bar(x + offset, values[policy], width, color=color, edgecolor="black", linewidth=0.25)
         for client_index in range(len(selected)):
             _annotate_bar_group(
@@ -241,7 +242,7 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     fig.suptitle(title, y=0.985)
     from matplotlib.patches import Patch
     handles = [
-        Patch(facecolor=D2D_STYLE[policy][1], edgecolor="black", linewidth=0.25)
+        Patch(facecolor=D2D_BAR_COLORS[policy], edgecolor="black", linewidth=0.25)
         for policy in POLICIES
     ]
     labels = [D2D_STYLE[policy][0] for policy in POLICIES]
@@ -249,6 +250,118 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     fig.subplots_adjust(left=0.12, right=0.985, bottom=0.14, top=0.80)
     fig.savefig(path, facecolor="white")
     plt.close(fig)
+
+
+def _round_time_rows(trace_root: Path, dataset: str) -> list[dict]:
+    rows = []
+    for budget in budgets_for(dataset):
+        values = {policy: [] for policy in POLICIES}
+        source = Path(trace_root) / dataset / f"B{budget}" / "traces"
+        for path in sorted(source.glob("seed_*.jsonl")):
+            for row in _trace_rows(path):
+                values[str(row["policy"])].append(float(row["round_s"]))
+        for policy in POLICIES:
+            samples = values[policy]
+            if not samples:
+                raise ValueError(f"missing round-time trace for {dataset} B{budget} {policy}")
+            ordered = sorted(samples)
+            p95 = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "budget": int(budget),
+                    "method": POLICY_LABELS[policy],
+                    "round_time_mean_s": statistics.mean(samples),
+                    "round_time_std_s": statistics.pstdev(samples),
+                    "round_time_p95_s": p95,
+                    "round_time_min_s": min(samples),
+                    "round_time_max_s": max(samples),
+                    "observations": len(samples),
+                    "policy": policy,
+                }
+            )
+    return rows
+
+
+def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
+    plt = pyplot()
+    budgets = sorted({int(row["budget"]) for row in rows})
+    fig = plt.figure(figsize=(7.16, 3.75))
+    outer = fig.add_gridspec(1, len(budgets), left=0.10, right=0.985, bottom=0.15, top=0.78, wspace=0.30)
+    for panel, budget in enumerate(budgets):
+        by_policy = {
+            policy: next(
+                float(row["round_time_mean_s"])
+                for row in rows
+                if int(row["budget"]) == budget and row["policy"] == policy
+            )
+            for policy in POLICIES
+        }
+        values = {policy: [value] for policy, value in by_policy.items()}
+        split_limits = _broken_axis_limits(values)
+        if split_limits is None:
+            ax_lower = fig.add_subplot(outer[0, panel])
+            axes = (ax_lower,)
+            maximum = max(by_policy.values())
+            ax_lower.set_ylim(0.0, maximum * 1.18)
+            ax_upper = None
+        else:
+            inner = outer[0, panel].subgridspec(2, 1, height_ratios=(1.0, 1.35), hspace=0.07)
+            ax_upper = fig.add_subplot(inner[0, 0])
+            ax_lower = fig.add_subplot(inner[1, 0], sharex=ax_upper)
+            axes = (ax_upper, ax_lower)
+            lower_limits, upper_limits = split_limits
+            ax_lower.set_ylim(*lower_limits)
+            ax_upper.set_ylim(*upper_limits)
+            _draw_break_marks(ax_upper, ax_lower)
+
+        x = np.arange(len(POLICIES), dtype=float)
+        for current in axes:
+            current.bar(
+                x,
+                [by_policy[policy] for policy in POLICIES],
+                width=0.68,
+                color=[D2D_BAR_COLORS[policy] for policy in POLICIES],
+                edgecolor="black",
+                linewidth=0.35,
+            )
+            current.grid(True, axis="y", linewidth=0.4, alpha=0.28)
+            current.set_axisbelow(True)
+        if ax_upper is None:
+            _annotate_bar_group(ax_lower, [(float(index), by_policy[policy]) for index, policy in enumerate(POLICIES)])
+        else:
+            lower_entries, upper_entries = [], []
+            for index, policy in enumerate(POLICIES):
+                entry = (float(index), by_policy[policy])
+                (lower_entries if entry[1] <= lower_limits[1] else upper_entries).append(entry)
+            if lower_entries:
+                _annotate_bar_group(ax_lower, lower_entries)
+            if upper_entries:
+                _annotate_bar_group(ax_upper, upper_entries)
+        ax_lower.set_xticks([])
+        ax_lower.set_xlabel(f"B={budget}", labelpad=7)
+
+    from matplotlib.patches import Patch
+    handles = [Patch(facecolor=D2D_BAR_COLORS[policy], edgecolor="black", linewidth=0.35) for policy in POLICIES]
+    labels = [POLICY_LABELS[policy] for policy in POLICIES]
+    dataset = str(rows[0]["dataset"])
+    fig.suptitle(f"{dataset}: End-to-End Time per Round", y=0.985)
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=4, frameon=False)
+    fig.supylabel("Mean Round Time (s)", x=0.018, fontsize=9)
+    fig.savefig(path, facecolor="white")
+    plt.close(fig)
+
+
+def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: str) -> None:
+    rows = _round_time_rows(Path(trace_root), dataset)
+    dest = Path(output_root) / dataset
+    figures = dest / "figures"
+    figures.mkdir(parents=True, exist_ok=True)
+    write_xlsx(
+        dest / "round_time_comparison.xlsx",
+        [{key: value for key, value in row.items() if key != "policy"} for row in rows],
+    )
+    _plot_round_time_comparison(rows, figures / "round_time_comparison.pdf")
 
 
 def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int) -> None:
@@ -346,3 +459,4 @@ def export_d2d_results(
     for dataset in dataset_names() if datasets is None else datasets:
         for budget in budgets_for(dataset):
             export_budget(Path(trace_root), Path(output_root), dataset, budget)
+        export_round_time_comparison(Path(trace_root), Path(output_root), dataset)

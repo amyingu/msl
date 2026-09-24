@@ -4,7 +4,7 @@ from openpyxl import load_workbook
 
 from msl.d2d.formal import POLICIES, POLICY_LABELS
 from msl.d2d.server_profile import _budget_channel_configs
-from msl.results.d2d import _broken_axis_limits, export_budget
+from msl.results.d2d import _broken_axis_limits, _round_time_rows, export_budget
 
 
 def test_forward_sync_broken_axis_uses_largest_scale_gap():
@@ -15,6 +15,22 @@ def test_forward_sync_broken_axis_uses_largest_scale_gap():
     assert 0.05 < lower[1] < upper[0] < 1.8
     assert upper[1] > 4.9
     assert _broken_axis_limits({"same_scale": [1.0, 1.5, 2.0]}) is None
+
+
+def test_round_time_rows_summarize_complete_trace(tmp_path):
+    policies = tuple(POLICIES)
+    for budget in (2, 3, 4):
+        trace_dir = tmp_path / "uci_har" / f"B{budget}" / "traces"
+        trace_dir.mkdir(parents=True)
+        with (trace_dir / "seed_101.jsonl").open("w") as handle:
+            for round_index in (1, 2):
+                for policy_index, policy in enumerate(policies):
+                    handle.write(json.dumps({"policy": policy, "round_s": budget + round_index + policy_index}) + "\n")
+    rows = _round_time_rows(tmp_path, "uci_har")
+    assert len(rows) == 12
+    first = next(row for row in rows if row["budget"] == 2 and row["policy"] == "ours_no_d2d")
+    assert first["round_time_mean_s"] == 3.5
+    assert first["observations"] == 2
 
 
 def test_budget_channel_configs_cover_rotating_extra_modality():
