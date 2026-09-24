@@ -13,6 +13,8 @@ from msl.protocol import ROUNDS, SEEDS, budgets_for, dataset_names
 from msl.results.excel import write_xlsx
 from msl.results.style import D2D_BAR_COLORS, D2D_STYLE, finish_line_figure, pyplot
 
+ROUND_TIME_BAR_ORDER = ("ours_no_d2d", "ours_d2d", "load_balance", "hdc")
+
 
 def _trace_rows(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -280,7 +282,38 @@ def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
                 "policy": policy,
             }
         )
+    means = {row["policy"]: float(row["round_time_mean_s"]) for row in rows}
+    reduction = 100.0 * (1.0 - means["ours_d2d"] / means["ours_no_d2d"])
+    speedup = means["ours_no_d2d"] / means["ours_d2d"]
+    for row in rows:
+        row["ours_d2d_round_reduction_pct"] = reduction
+        row["ours_d2d_round_speedup"] = speedup
     return rows
+
+
+def _draw_d2d_gain(ax, x_left: float, x_right: float, left_value: float, right_value: float, reduction: float) -> None:
+    span = float(np.diff(ax.get_ylim())[0])
+    top = max(left_value, right_value)
+    bracket_y = top + 0.052 * span
+    foot = 0.027 * span
+    ax.plot(
+        [x_left, x_left, x_right, x_right],
+        [left_value + foot, bracket_y, bracket_y, right_value + foot],
+        color="#303030",
+        linewidth=0.8,
+        clip_on=False,
+    )
+    ax.text(
+        (x_left + x_right) / 2.0,
+        bracket_y + 0.010 * span,
+        f"Round latency reduction: {reduction:.1f}%",
+        ha="center",
+        va="bottom",
+        fontsize=7.2,
+        fontweight="bold",
+        color="#303030",
+        clip_on=False,
+    )
 
 
 def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
@@ -289,6 +322,7 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
         policy: next(float(row["round_time_mean_s"]) for row in rows if row["policy"] == policy)
         for policy in POLICIES
     }
+    reduction = float(rows[0]["ours_d2d_round_reduction_pct"])
     split_limits = _broken_axis_limits({policy: [value] for policy, value in by_policy.items()})
     if split_limits is None:
         fig, ax_lower = plt.subplots(figsize=(5.15, 3.85))
@@ -306,42 +340,58 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
         )
         axes = (ax_upper, ax_lower)
         ax_lower.set_ylim(*lower_limits)
-        ax_upper.set_ylim(*upper_limits)
+        upper_span = upper_limits[1] - upper_limits[0]
+        ax_upper.set_ylim(upper_limits[0], upper_limits[1] + 0.10 * upper_span)
         _draw_break_marks(ax_upper, ax_lower)
 
-    x = np.arange(len(POLICIES), dtype=float)
+    x = np.arange(len(ROUND_TIME_BAR_ORDER), dtype=float)
     for current in axes:
         current.bar(
             x,
-            [by_policy[policy] for policy in POLICIES],
+            [by_policy[policy] for policy in ROUND_TIME_BAR_ORDER],
             width=0.64,
-            color=[D2D_BAR_COLORS[policy] for policy in POLICIES],
+            color=[D2D_BAR_COLORS[policy] for policy in ROUND_TIME_BAR_ORDER],
             edgecolor="#333333",
             linewidth=0.45,
         )
         current.grid(True, axis="y", linewidth=0.4, alpha=0.24)
         current.set_axisbelow(True)
     if ax_upper is None:
-        _annotate_bar_group(ax_lower, [(float(index), by_policy[policy]) for index, policy in enumerate(POLICIES)])
+        _annotate_bar_group(
+            ax_lower,
+            [(float(index), by_policy[policy]) for index, policy in enumerate(ROUND_TIME_BAR_ORDER)],
+        )
+        gain_axis = ax_lower
     else:
         lower_entries, upper_entries = [], []
-        for index, policy in enumerate(POLICIES):
+        for index, policy in enumerate(ROUND_TIME_BAR_ORDER):
             entry = (float(index), by_policy[policy])
             (lower_entries if entry[1] <= lower_limits[1] else upper_entries).append(entry)
         if lower_entries:
             _annotate_bar_group(ax_lower, lower_entries)
         if upper_entries:
             _annotate_bar_group(ax_upper, upper_entries)
+        ours_values = (by_policy["ours_no_d2d"], by_policy["ours_d2d"])
+        gain_axis = ax_lower if max(ours_values) <= lower_limits[1] else ax_upper
+    _draw_d2d_gain(
+        gain_axis,
+        0.0,
+        1.0,
+        by_policy["ours_no_d2d"],
+        by_policy["ours_d2d"],
+        reduction,
+    )
     ax_lower.set_xticks([])
 
     from matplotlib.patches import Patch
-    handles = [Patch(facecolor=D2D_BAR_COLORS[policy], edgecolor="black", linewidth=0.35) for policy in POLICIES]
-    labels = [POLICY_LABELS[policy] for policy in POLICIES]
+    legend_order = ("ours_no_d2d", "load_balance", "ours_d2d", "hdc")
+    handles = [Patch(facecolor=D2D_BAR_COLORS[policy], edgecolor="black", linewidth=0.35) for policy in legend_order]
+    labels = [POLICY_LABELS[policy] for policy in legend_order]
     dataset = str(rows[0]["dataset"])
     budget = int(rows[0]["budget"])
     fig.suptitle(f"{dataset} (B={budget})", y=0.985)
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=2, frameon=False)
-    fig.supylabel("Mean End-to-End Round Time (s)", x=0.025, fontsize=9)
+    fig.supylabel("Mean Online Round Time (s)", x=0.025, fontsize=9)
     fig.subplots_adjust(left=0.16, right=0.97, bottom=0.10, top=0.76)
     fig.savefig(path, facecolor="white")
     plt.close(fig)

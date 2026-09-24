@@ -30,6 +30,7 @@ def test_round_time_rows_summarize_complete_trace(tmp_path):
     first = next(row for row in rows if row["policy"] == "ours_no_d2d")
     assert first["round_time_mean_s"] == 3.5
     assert first["observations"] == 2
+    assert all(row["ours_d2d_round_reduction_pct"] < 0.0 for row in rows)
 
 
 def test_budget_channel_configs_cover_rotating_extra_modality():

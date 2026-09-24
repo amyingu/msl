@@ -173,7 +173,7 @@ output/d2d/<dataset>/
 output/d2d/<dataset>/B<budget>/
 ```
 
-每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。每个 D2D 的 B 目录独立保存四方法端到端单轮时间对比及其均值、标准差、P95、最小值和最大值，同时包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
+每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。每个 D2D 的 B 目录独立保存四方法在线单轮时间对比及其均值、标准差、P95、最小值和最大值，同时包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。单轮时间图将 Ours-no-D2D 与 Ours-D2D 相邻放置，并直接标注端到端单轮时延下降百分比。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
 
 ## HDC 基线实现边界
 
