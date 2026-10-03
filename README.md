@@ -82,6 +82,7 @@ local/runs/scheduling/DISCOVERY_ALL_DONE.json
 
 ```bash
 python scripts/run_scheduling_parallel.py --workers 4 --device cuda
+python scripts/run_centralized_parallel.py --workers 4 --device cuda
 python scripts/run_scheduling.py
 ```
 
@@ -92,6 +93,8 @@ local/runs/scheduling/TRAINING_ALL_DONE.json
 ```
 
 其中必须有 `"status": "complete"`，且 `completed_runs` 与 `expected_runs` 都为 `216`。
+
+集中式配对基线另包含 `4 数据集 × 3 个种子 = 12` 组预算无关的运行，成功标志为 `local/runs/scheduling/CENTRALIZED_ALL_DONE.json`。该方法为每个真实模态使用一个在完整训练 split 上预训练 5 轮的 encoder，正式训练时按同一行索引读取严格配对的全部模态，并与原 `Stage3Server` 联合训练 200 轮。其同一组 seed 结果复用到三个预算页面，只作为集中式性能上界，不参与模态发现、调度覆盖率或 D2D 比较。
 
 ### 3. D2D 的 HDC 与 LB 学习曲线
 
@@ -175,7 +178,7 @@ output/d2d/<dataset>/B<budget>/
 
 每类数据单独保存为 `.xlsx`，图保存为高清 `.pdf`，不生成综合 `results.xlsx`。调度目录包含发现指标、聚类分配、PCA 坐标与图、三个 B 的最终指标、覆盖率、round-to-target 和 Macro-F1 收敛结果。每个 D2D 的 B 目录独立保存四方法在线单轮时间对比及其均值、标准差、P95、最小值和最大值，同时包含 time-to-target、逐轮 Macro-F1、最终指标、forward-sync 汇总和按 client_id 排序的四方法前向到达时间柱状图。单轮时间图将 Ours-no-D2D 与 Ours-D2D 相邻放置，并直接标注端到端单轮时延下降百分比。两类柱状图采用一致的色盲友好配色，并在存在明显量级差异时自动使用断轴。
 
-所有训练指标同时保留 `101/202/303` 三个 seed 的逐次结果和跨 seed 汇总；正式汇总报告均值与样本标准差（`n=3`）。收敛图仅绘制 seed 均值线，不添加阴影，逐 seed 曲线和逐轮汇总保存在对应 `.xlsx`。D2D 单轮时延的均值与标准差以每个 seed 的 200 轮均值为独立单位，P95、最小值和最大值则描述三个 seed 共 600 个在线轮次的合并分布。time-to-target 同时报告命中 seed 数，少于两个 seed 命中时不报告标准差。
+所有训练指标同时保留 `101/202/303` 三个 seed 的逐次结果和跨 seed 汇总；正式汇总报告均值与样本标准差（`n=3`）。收敛图仅绘制 seed 均值线，不添加阴影，逐 seed 曲线和逐轮汇总保存在对应 `.xlsx`。由于集中式基线没有通信或客户端预算，包含该基线的调度收敛图横轴统一标为 Training Round，其覆盖率为 N/A。D2D 单轮时延的均值与标准差以每个 seed 的 200 轮均值为独立单位，P95、最小值和最大值则描述三个 seed 共 600 个在线轮次的合并分布。time-to-target 同时报告命中 seed 数，少于两个 seed 命中时不报告标准差。
 
 ## HDC 基线实现边界
 

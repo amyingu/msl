@@ -4,6 +4,8 @@ from __future__ import annotations
 
 FORMAL_METHODS = ("isodata", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic")
 TRAIN_CONDITIONS = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic", "isodata")
+CENTRALIZED_CONDITION = "centralized_paired"
+SCHEDULING_METHODS = (*TRAIN_CONDITIONS, CENTRALIZED_CONDITION)
 NO_D2D_BASELINES = TRAIN_CONDITIONS
 D2D_POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 CONDITION_LABELS = {

@@ -10,7 +10,16 @@ from pathlib import Path
 import numpy as np
 from sklearn.decomposition import PCA
 
-from msl.protocol import DATASETS, ROUNDS, SEEDS, TRAIN_CONDITIONS, budgets_for, main_budget
+from msl.protocol import (
+    CENTRALIZED_CONDITION,
+    DATASETS,
+    ROUNDS,
+    SCHEDULING_METHODS,
+    SEEDS,
+    TRAIN_CONDITIONS,
+    budgets_for,
+    main_budget,
+)
 from msl.results.excel import write_xlsx
 from msl.results.style import D2D_STYLE, PCA_COLORS, PCA_MARKERS, SCHEDULING_STYLE, finish_line_figure, pyplot
 
@@ -26,7 +35,10 @@ def _runs(source: Path, dataset: str, budget: int, method: str) -> list[tuple[in
     unit = DATASETS[dataset]["unit"]
     rows = []
     for seed in SEEDS:
-        root = source / dataset / unit / "training" / f"B{budget}" / f"seed_{seed}" / method
+        if method == CENTRALIZED_CONDITION:
+            root = source / dataset / unit / CENTRALIZED_CONDITION / f"seed_{seed}"
+        else:
+            root = source / dataset / unit / "training" / f"B{budget}" / f"seed_{seed}" / method
         final, curve = root / "metrics_final.json", root / "convergence.json"
         if final.is_file() and curve.is_file():
             rows.append((int(seed), json.loads(final.read_text()), json.loads(curve.read_text())))
@@ -113,7 +125,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
     reference = {seed: curve for seed, _, curve in _runs(source, dataset, budget, reference_method)}
     if set(reference) != set(SEEDS):
         raise ValueError(f"incomplete KMeans-Q reference for {dataset} B={budget}")
-    for method in TRAIN_CONDITIONS:
+    for method in SCHEDULING_METHODS:
         runs = _runs(source, dataset, budget, method)
         if {seed for seed, _, _ in runs} != set(SEEDS):
             raise ValueError(f"incomplete scheduling runs for {dataset} B={budget} {method}")
@@ -124,6 +136,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                     "budget": budget,
                     "method": SCHEDULING_STYLE[method][0],
                     "seed": seed,
+                    "budget_applicable": method != CENTRALIZED_CONDITION,
                     "accuracy": final["accuracy"],
                     "macro_f1": final["macro_f1"],
                     "weighted_f1": final["weighted_f1"],
@@ -135,7 +148,8 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                     "budget": budget,
                     "method": SCHEDULING_STYLE[method][0],
                     "seed": seed,
-                    "full_modality_coverage": final["full_modality_coverage_rate"],
+                    "budget_applicable": method != CENTRALIZED_CONDITION,
+                    "full_modality_coverage": final.get("full_modality_coverage_rate"),
                 }
             )
             for point in curve:
@@ -165,7 +179,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                     }
                 )
     performance_summary, coverage_summary, convergence_summary, target_summary = [], [], [], []
-    for method in TRAIN_CONDITIONS:
+    for method in SCHEDULING_METHODS:
         label = SCHEDULING_STYLE[method][0]
         method_performance = [row for row in performance if row["method"] == label]
         method_coverage = [row for row in coverage if row["method"] == label]
@@ -175,15 +189,19 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
             summary[f"{metric}_mean"] = mean
             summary[f"{metric}_sd"] = sample_sd
         performance_summary.append(summary)
-        coverage_mean, coverage_sd = _mean_std(
-            [float(row["full_modality_coverage"]) for row in method_coverage]
-        )
+        coverage_values = [
+            float(row["full_modality_coverage"])
+            for row in method_coverage
+            if row["full_modality_coverage"] is not None
+        ]
+        coverage_mean, coverage_sd = _mean_std(coverage_values)
         coverage_summary.append(
             {
                 "dataset": dataset,
                 "budget": budget,
                 "method": label,
                 "n_seeds": len(method_coverage),
+                "budget_applicable": method != CENTRALIZED_CONDITION,
                 "full_modality_coverage_mean": coverage_mean,
                 "full_modality_coverage_sd": coverage_sd,
             }
@@ -242,7 +260,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
     plt = pyplot()
     fig, ax = plt.subplots(figsize=(7.16, 4.1))
     handles, labels = [], []
-    for method in TRAIN_CONDITIONS:
+    for method in SCHEDULING_METHODS:
         label, color, linestyle, marker = SCHEDULING_STYLE[method]
         if method == reference_method:
             # Match the D2D overlap convention: the principal KMeans-Q
@@ -275,9 +293,9 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
         handles.append(line)
         labels.append(label)
     ax.set_xlim(0, ROUNDS)
-    ax.set_xlabel("Communication Round")
+    ax.set_xlabel("Training Round")
     ax.set_ylabel("Macro-F1")
-    finish_line_figure(fig, ax, f"{dataset} (B={budget})", handles, labels, 3)
+    finish_line_figure(fig, ax, f"{dataset} (B={budget})", handles, labels, 4)
     fig.savefig(figures / "macro_f1_vs_round.pdf", facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
@@ -326,7 +344,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
 
     sensitivity = []
     for current_budget in budgets_for(dataset):
-        for method in TRAIN_CONDITIONS:
+        for method in SCHEDULING_METHODS:
             for seed, final, _ in _runs(source, dataset, current_budget, method):
                 sensitivity.append(
                     {
@@ -334,6 +352,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
                         "budget": current_budget,
                         "method": SCHEDULING_STYLE[method][0],
                         "seed": seed,
+                        "budget_applicable": method != CENTRALIZED_CONDITION,
                         "macro_f1": final["macro_f1"],
                         "accuracy": final["accuracy"],
                     }
@@ -341,7 +360,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
     write_xlsx(dest / "budget_sensitivity.xlsx", sensitivity)
     sensitivity_summary = []
     for current_budget in budgets_for(dataset):
-        for method in TRAIN_CONDITIONS:
+        for method in SCHEDULING_METHODS:
             label = SCHEDULING_STYLE[method][0]
             subset = [
                 row
@@ -353,6 +372,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
                 "budget": current_budget,
                 "method": label,
                 "n_seeds": len(subset),
+                "budget_applicable": method != CENTRALIZED_CONDITION,
             }
             for metric in ("macro_f1", "accuracy"):
                 mean, sample_sd = _mean_std([float(item[metric]) for item in subset])
