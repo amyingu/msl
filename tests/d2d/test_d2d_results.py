@@ -2,7 +2,7 @@ import json
 
 from openpyxl import load_workbook
 
-from msl.d2d.formal import POLICIES, POLICY_LABELS
+from msl.d2d.formal import POLICIES, POLICY_LABELS, _mean_sample_std
 from msl.d2d.server_profile import _budget_channel_configs
 from msl.results.d2d import _broken_axis_limits, _round_time_rows, export_budget
 
@@ -29,8 +29,19 @@ def test_round_time_rows_summarize_complete_trace(tmp_path):
     assert len(rows) == 4
     first = next(row for row in rows if row["policy"] == "ours_no_d2d")
     assert first["round_time_mean_s"] == 3.5
+    assert first["round_time_std_s"] is None
     assert first["observations"] == 2
+    assert first["seeds"] == 1
+    assert first["rounds_per_seed"] == 2
     assert all(row["ours_d2d_round_reduction_pct"] < 0.0 for row in rows)
+
+
+def test_seed_summary_uses_sample_sd_and_singleton_is_missing():
+    mean, sample_sd = _mean_sample_std([1.0, 2.0, 3.0])
+    assert mean == 2.0
+    assert sample_sd == 1.0
+    assert _mean_sample_std([2.0]) == (2.0, None)
+    assert _mean_sample_std([]) == (None, None)
 
 
 def test_budget_channel_configs_cover_rotating_extra_modality():
@@ -69,7 +80,7 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
         ],
         "convergence": convergence,
         "forward_sync": [
-            {"policy": policy, "label": POLICY_LABELS[policy], "mean_s": 1.0, "p95_s": 1.1, "max_s": 1.2}
+            {"policy": policy, "label": POLICY_LABELS[policy], "mean_s": 1.0, "std_s": 0.1, "p95_s": 1.1, "max_s": 1.2, "seeds": 3, "distribution_observations": 3}
             for policy in POLICIES
         ],
         "per_seed": per_seed,
@@ -103,6 +114,8 @@ def test_d2d_export_is_budget_scoped_and_one_table_per_workbook(tmp_path):
         "forward_sync_summary.xlsx",
         "forward_sync_clients.xlsx",
         "round_time_comparison.xlsx",
+        "round_time_by_seed.xlsx",
+        "final_metrics_summary.xlsx",
     }
     for path in dest.glob("*.xlsx"):
         assert load_workbook(path, read_only=True).sheetnames == ["data"]

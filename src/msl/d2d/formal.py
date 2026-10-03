@@ -34,6 +34,12 @@ POLICY_LABELS = {
 }
 
 
+def _mean_sample_std(values: list[float]) -> tuple[float | None, float | None]:
+    if not values:
+        return None, None
+    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else None
+
+
 def transfer_seconds(nbytes: float, rate_bps: float) -> float:
     if float(nbytes) < 0 or float(rate_bps) <= 0:
         raise ValueError("bytes must be non-negative and rate must be positive")
@@ -596,9 +602,9 @@ def summarize_dataset(
                 {
                     "round": round_index,
                     "time_mean_s": statistics.mean(times),
-                    "time_std_s": statistics.pstdev(times),
+                    "time_std_s": statistics.stdev(times),
                     "macro_f1_mean": statistics.mean(f1s),
-                    "macro_f1_std": statistics.pstdev(f1s),
+                    "macro_f1_std": statistics.stdev(f1s),
                 }
             )
     target_summary = []
@@ -612,6 +618,9 @@ def summarize_dataset(
                 if row["online_time_to_target_s"] is not None
             ]
             preprocessing_times = [float(row["preprocessing_time_s"]) for row in rows]
+            preprocessing_mean, preprocessing_sd = _mean_sample_std(preprocessing_times)
+            online_mean, online_sd = _mean_sample_std(online_times)
+            time_mean, time_sd = _mean_sample_std(hit_times)
             target_summary.append(
                 {
                     "policy": policy,
@@ -619,28 +628,33 @@ def summarize_dataset(
                     "target": level,
                     "hits": len(hit_times),
                     "total": len(rows),
-                    "preprocessing_time_mean_s": statistics.mean(preprocessing_times),
-                    "online_time_mean_s": statistics.mean(online_times) if online_times else None,
-                    "time_mean_s": statistics.mean(hit_times) if hit_times else None,
-                    "time_std_s": statistics.pstdev(hit_times) if hit_times else None,
+                    "preprocessing_time_mean_s": preprocessing_mean,
+                    "preprocessing_time_std_s": preprocessing_sd,
+                    "online_time_mean_s": online_mean,
+                    "online_time_std_s": online_sd,
+                    "time_mean_s": time_mean,
+                    "time_std_s": time_sd,
                 }
             )
     forward_summary = []
     for policy in POLICIES:
-        values = [
-            float(row["forward_sync_s"])
+        per_seed_means = [
+            statistics.mean(float(row["forward_sync_s"]) for row in traces[int(seed)][policy])
             for seed in SEEDS
-            for row in traces[int(seed)][policy]
         ]
+        values = [float(row["forward_sync_s"]) for seed in SEEDS for row in traces[int(seed)][policy]]
         ordered = sorted(values)
         p95 = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
         forward_summary.append(
             {
                 "policy": policy,
                 "label": POLICY_LABELS[policy],
-                "mean_s": statistics.mean(values),
+                "mean_s": statistics.mean(per_seed_means),
+                "std_s": statistics.stdev(per_seed_means),
                 "p95_s": p95,
                 "max_s": max(values),
+                "seeds": len(per_seed_means),
+                "distribution_observations": len(values),
             }
         )
     return {

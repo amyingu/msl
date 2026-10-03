@@ -36,7 +36,7 @@ def _runs(source: Path, dataset: str, budget: int, method: str) -> list[tuple[in
 def _mean_std(values: list[float]) -> tuple[float | None, float | None]:
     if not values:
         return None, None
-    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else 0.0
+    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else None
 
 
 def _first_hit(curve: list[dict], threshold: float) -> int | None:
@@ -164,10 +164,80 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                         "round_to_target": hit,
                     }
                 )
+    performance_summary, coverage_summary, convergence_summary, target_summary = [], [], [], []
+    for method in TRAIN_CONDITIONS:
+        label = SCHEDULING_STYLE[method][0]
+        method_performance = [row for row in performance if row["method"] == label]
+        method_coverage = [row for row in coverage if row["method"] == label]
+        summary = {"dataset": dataset, "budget": budget, "method": label, "n_seeds": len(method_performance)}
+        for metric in ("accuracy", "macro_f1", "weighted_f1"):
+            mean, sample_sd = _mean_std([float(row[metric]) for row in method_performance])
+            summary[f"{metric}_mean"] = mean
+            summary[f"{metric}_sd"] = sample_sd
+        performance_summary.append(summary)
+        coverage_mean, coverage_sd = _mean_std(
+            [float(row["full_modality_coverage"]) for row in method_coverage]
+        )
+        coverage_summary.append(
+            {
+                "dataset": dataset,
+                "budget": budget,
+                "method": label,
+                "n_seeds": len(method_coverage),
+                "full_modality_coverage_mean": coverage_mean,
+                "full_modality_coverage_sd": coverage_sd,
+            }
+        )
+        method_convergence = [row for row in convergence if row["method"] == label]
+        for round_index in sorted({int(row["round"]) for row in method_convergence}):
+            values = [
+                float(row["macro_f1"])
+                for row in method_convergence
+                if int(row["round"]) == round_index
+            ]
+            mean, sample_sd = _mean_std(values)
+            convergence_summary.append(
+                {
+                    "dataset": dataset,
+                    "budget": budget,
+                    "method": label,
+                    "round": round_index,
+                    "n_seeds": len(values),
+                    "macro_f1_mean": mean,
+                    "macro_f1_sd": sample_sd,
+                }
+            )
+        method_targets = [row for row in targets if row["method"] == label]
+        for target in TARGETS:
+            target_rows = [row for row in method_targets if float(row["target"]) == float(target)]
+            hits = [int(row["round_to_target"]) for row in target_rows if row["round_to_target"] is not None]
+            thresholds = [float(row["threshold"]) for row in target_rows]
+            threshold_mean, threshold_sd = _mean_std(thresholds)
+            round_mean, round_sd = _mean_std(hits)
+            target_summary.append(
+                {
+                    "dataset": dataset,
+                    "budget": budget,
+                    "method": label,
+                    "target": target,
+                    "reference": f"same-seed KMeans-{DATASETS[dataset]['q']} peak at B={budget}",
+                    "hits": len(hits),
+                    "seeds": len(target_rows),
+                    "threshold_mean": threshold_mean,
+                    "threshold_sd": threshold_sd,
+                    "round_to_target_mean": round_mean,
+                    "round_to_target_sd": round_sd,
+                }
+            )
+
     write_xlsx(dest / "final_metrics.xlsx", performance)
+    write_xlsx(dest / "final_metrics_summary.xlsx", performance_summary)
     write_xlsx(dest / "scheduling_coverage.xlsx", coverage)
+    write_xlsx(dest / "scheduling_coverage_summary.xlsx", coverage_summary)
     write_xlsx(dest / "round_to_target.xlsx", targets)
+    write_xlsx(dest / "round_to_target_summary.xlsx", target_summary)
     write_xlsx(dest / "convergence_round.xlsx", convergence)
+    write_xlsx(dest / "convergence_round_summary.xlsx", convergence_summary)
 
     plt = pyplot()
     fig, ax = plt.subplots(figsize=(7.16, 4.1))
@@ -269,6 +339,27 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
                     }
                 )
     write_xlsx(dest / "budget_sensitivity.xlsx", sensitivity)
+    sensitivity_summary = []
+    for current_budget in budgets_for(dataset):
+        for method in TRAIN_CONDITIONS:
+            label = SCHEDULING_STYLE[method][0]
+            subset = [
+                row
+                for row in sensitivity
+                if int(row["budget"]) == int(current_budget) and row["method"] == label
+            ]
+            row = {
+                "dataset": dataset,
+                "budget": current_budget,
+                "method": label,
+                "n_seeds": len(subset),
+            }
+            for metric in ("macro_f1", "accuracy"):
+                mean, sample_sd = _mean_std([float(item[metric]) for item in subset])
+                row[f"{metric}_mean"] = mean
+                row[f"{metric}_sd"] = sample_sd
+            sensitivity_summary.append(row)
+    write_xlsx(dest / "budget_sensitivity_summary.xlsx", sensitivity_summary)
 
 
 def export_all(source: Path, output: Path) -> None:

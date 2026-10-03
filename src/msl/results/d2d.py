@@ -254,17 +254,52 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     plt.close(fig)
 
 
-def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
+def _round_time_seed_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
     rows = []
-    values = {policy: [] for policy in POLICIES}
     source = Path(trace_root) / dataset / f"B{budget}" / "traces"
     for path in sorted(source.glob("seed_*.jsonl")):
+        seed_values = {policy: [] for policy in POLICIES}
         for row in _trace_rows(path):
-            values[str(row["policy"])].append(float(row["round_s"]))
+            seed_values[str(row["policy"])].append(float(row["round_s"]))
+        seed = int(path.stem.split("_")[-1])
+        for policy in POLICIES:
+            samples = seed_values[policy]
+            if not samples:
+                raise ValueError(f"missing round-time trace for {dataset} B{budget} seed={seed} {policy}")
+            ordered = sorted(samples)
+            p95 = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+            rows.append(
+                {
+                    "dataset": dataset,
+                    "budget": int(budget),
+                    "seed": seed,
+                    "method": POLICY_LABELS[policy],
+                    "round_time_mean_s": statistics.mean(samples),
+                    "round_time_p95_s": p95,
+                    "round_time_min_s": min(samples),
+                    "round_time_max_s": max(samples),
+                    "rounds": len(samples),
+                    "time_scope": "online_round_after_preprocessing",
+                    "policy": policy,
+                }
+            )
+    return rows
+
+
+def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
+    rows = []
+    seed_rows = _round_time_seed_rows(trace_root, dataset, budget)
     for policy in POLICIES:
-        samples = values[policy]
-        if not samples:
+        policy_seed_rows = [row for row in seed_rows if row["policy"] == policy]
+        if not policy_seed_rows:
             raise ValueError(f"missing round-time trace for {dataset} B{budget} {policy}")
+        seed_means = [float(row["round_time_mean_s"]) for row in policy_seed_rows]
+        samples = [
+            float(row["round_s"])
+            for path in sorted((Path(trace_root) / dataset / f"B{budget}" / "traces").glob("seed_*.jsonl"))
+            for row in _trace_rows(path)
+            if str(row["policy"]) == policy
+        ]
         ordered = sorted(samples)
         p95 = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
         rows.append(
@@ -272,12 +307,16 @@ def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
                 "dataset": dataset,
                 "budget": int(budget),
                 "method": POLICY_LABELS[policy],
-                "round_time_mean_s": statistics.mean(samples),
-                "round_time_std_s": statistics.pstdev(samples),
+                "round_time_mean_s": statistics.mean(seed_means),
+                "round_time_std_s": statistics.stdev(seed_means) if len(seed_means) > 1 else None,
                 "round_time_p95_s": p95,
                 "round_time_min_s": min(samples),
                 "round_time_max_s": max(samples),
                 "observations": len(samples),
+                "seeds": len(seed_means),
+                "rounds_per_seed": policy_seed_rows[0]["rounds"],
+                "std_scope": "sample_sd_across_seed_mean_round_times",
+                "distribution_scope": "pooled_online_rounds_for_p95_min_max",
                 "time_scope": "online_round_after_preprocessing",
                 "policy": policy,
             }
@@ -381,12 +420,17 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
 
 def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: str, budget: int) -> None:
     rows = _round_time_rows(Path(trace_root), dataset, budget)
+    seed_rows = _round_time_seed_rows(Path(trace_root), dataset, budget)
     dest = Path(output_root) / dataset / f"B{budget}"
     figures = dest / "figures"
     figures.mkdir(parents=True, exist_ok=True)
     write_xlsx(
         dest / "round_time_comparison.xlsx",
         [{key: value for key, value in row.items() if key != "policy"} for row in rows],
+    )
+    write_xlsx(
+        dest / "round_time_by_seed.xlsx",
+        [{key: value for key, value in row.items() if key != "policy"} for row in seed_rows],
     )
     _plot_round_time_comparison(rows, figures / "round_time_comparison.pdf")
 
@@ -406,7 +450,9 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
             "hits": row["hits"],
             "seeds": row["total"],
             "preprocessing_time_mean_s": row.get("preprocessing_time_mean_s", 0.0),
+            "preprocessing_time_std_s": row.get("preprocessing_time_std_s"),
             "online_time_mean_s": row.get("online_time_mean_s", row["time_mean_s"]),
+            "online_time_std_s": row.get("online_time_std_s"),
             "time_mean_s": row["time_mean_s"],
             "time_std_s": row["time_std_s"],
         }
@@ -416,6 +462,7 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
 
     convergence = []
     final_metrics = []
+    final_metrics_summary = []
     for policy in POLICIES:
         for row in summary["convergence"][policy]:
             convergence.append(
@@ -439,16 +486,32 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
                     "macro_f1": point["macro_f1"],
                 }
             )
+        policy_finals = [row for row in final_metrics if row["method"] == POLICY_LABELS[policy]]
+        final_metrics_summary.append(
+            {
+                "method": POLICY_LABELS[policy],
+                "n_seeds": len(policy_finals),
+                "round": policy_finals[0]["round"],
+                "cumulative_time_mean_s": statistics.mean(float(row["cumulative_time_s"]) for row in policy_finals),
+                "cumulative_time_sd_s": statistics.stdev(float(row["cumulative_time_s"]) for row in policy_finals),
+                "macro_f1_mean": statistics.mean(float(row["macro_f1"]) for row in policy_finals),
+                "macro_f1_sd": statistics.stdev(float(row["macro_f1"]) for row in policy_finals),
+            }
+        )
     write_xlsx(dest / "convergence_round.xlsx", convergence)
     write_xlsx(dest / "final_metrics.xlsx", final_metrics)
+    write_xlsx(dest / "final_metrics_summary.xlsx", final_metrics_summary)
     write_xlsx(
         dest / "forward_sync_summary.xlsx",
         [
             {
                 "method": row["label"],
                 "mean_s": row["mean_s"],
+                "std_s": row.get("std_s"),
                 "p95_s": row["p95_s"],
                 "max_s": row["max_s"],
+                "seeds": row.get("seeds"),
+                "distribution_observations": row.get("distribution_observations"),
             }
             for row in summary["forward_sync"]
         ],
