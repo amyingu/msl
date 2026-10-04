@@ -1,12 +1,9 @@
-"""Fixed-width group-slot concat. Width is frozen to num_slots, not Q-hat."""
+"""Configurable-width group-slot concat with zero fill for absent groups."""
 
 from __future__ import annotations
 
 import torch
 from torch import nn
-
-from msl.protocol import NUM_SLOTS
-
 
 def slot_mean_pool(x: torch.Tensor, mask: torch.Tensor, group_ids: torch.Tensor, num_slots: int) -> torch.Tensor:
     if group_ids.ndim == 1:
@@ -29,7 +26,7 @@ def slot_mean_pool(x: torch.Tensor, mask: torch.Tensor, group_ids: torch.Tensor,
 
 
 class GroupSlotConcatFusion(nn.Module):
-    def __init__(self, num_slots: int = NUM_SLOTS, token_dim: int = 128):
+    def __init__(self, num_slots: int, token_dim: int = 128):
         super().__init__()
         if int(num_slots) <= 0:
             raise ValueError("num_slots must be positive")

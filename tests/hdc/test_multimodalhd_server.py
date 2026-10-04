@@ -37,7 +37,7 @@ def test_transport_static_clients_and_trainable_server(device):
             str(index), samples, torch.arange(8) % 2, model, pred_cluster=index
         )
         clients[str(index)].to_device(torch.device(device))
-    server = ModalityHDCServer(Stage3Server(2, 0.0)).to(device)
+    server = ModalityHDCServer(Stage3Server(2, 0.0, num_slots=2)).to(device)
     before = server.hd_projection.weight.detach().clone()
     weak = CommonLabelBinder(8, 101).bind(list(clients.values()))
     step = hdc_server_step(

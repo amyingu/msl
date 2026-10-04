@@ -30,8 +30,9 @@ from msl.train.trainer import seed_all, stable_seed
 
 RUN_DIRNAME = CENTRALIZED_CONDITION
 PRETRAIN_VERSION = "centralized-paired-pretrain-v1"
-TRAIN_PROTOCOL = "centralized-paired-v1"
-WEAK_TRAIN_PROTOCOL = "centralized-weak-v1"
+TRAIN_PROTOCOL = "centralized-paired-dynamic-q-slots-v2"
+WEAK_TRAIN_PROTOCOL = "centralized-weak-dynamic-q-slots-v2"
+SERVER_INIT_TAG = "centralized_dynamic_q_slot_concat_v2"
 
 
 class BalancedPairedSampler:
@@ -310,8 +311,9 @@ def train_centralized(
         )
         for encoder in encoders
     ]
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "centralized_paired_slot_concat"))
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
+    num_slots = len(encoders)
+    seed_all(stable_seed(seed, "server", dataset, spec["unit"], SERVER_INIT_TAG, num_slots))
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     server_optimizer = torch.optim.AdamW(
         server.parameters(),
         lr=spec["server_lr"],
@@ -394,6 +396,8 @@ def train_centralized(
         "paired_training": condition == CENTRALIZED_CONDITION,
         "alignment": "event_paired" if condition == CENTRALIZED_CONDITION else "label_weak",
         "modalities_per_batch": len(encoders),
+        "fusion_slots": num_slots,
+        "slot_source": "true_modalities",
         "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
         "completed": True,
     }
@@ -405,6 +409,8 @@ def train_centralized(
             "server": server.state_dict(),
             "encoders": [encoder.state_dict() for encoder in encoders],
             "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
+            "fusion_slots": num_slots,
+            "slot_source": "true_modalities",
             "seed": int(seed),
         },
         out / "checkpoint_final.pt",

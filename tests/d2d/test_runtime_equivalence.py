@@ -23,7 +23,7 @@ def _branch(client_states, server_state):
             encoder=encoder,
             optimizer=torch.optim.AdamW(encoder.parameters(), lr=2e-4, weight_decay=1e-4),
         )
-    server = Stage3Server(num_classes=2, dropout=0.2)
+    server = Stage3Server(num_classes=2, dropout=0.2, num_slots=2)
     server.load_state_dict(server_state)
     optimizer = torch.optim.AdamW(server.parameters(), lr=2e-4, weight_decay=1e-4)
     return clients, server, optimizer
@@ -70,7 +70,7 @@ def test_no_d2d_and_d2d_step_are_numerically_equivalent(cut):
         client_id: create_encoder("uci_har", "temporal_conv_gru", [6, 16]).state_dict()
         for client_id in ("owner", "peer")
     }
-    initial_server = Stage3Server(num_classes=2, dropout=0.2).state_dict()
+    initial_server = Stage3Server(num_classes=2, dropout=0.2, num_slots=2).state_dict()
     generator = torch.Generator().manual_seed(91)
     samples = [torch.randn((4, 6, 16), generator=generator) for _ in range(2)]
     group_ids = torch.tensor([0, 1], dtype=torch.long)
@@ -126,7 +126,7 @@ def test_d2d_helper_must_be_scheduled():
         client_id: create_encoder("uci_har", "temporal_conv_gru", [6, 16]).state_dict()
         for client_id in ("owner", "peer")
     }
-    initial_server = Stage3Server(num_classes=2, dropout=0.0).state_dict()
+    initial_server = Stage3Server(num_classes=2, dropout=0.0, num_slots=2).state_dict()
     clients, server, optimizer = _branch(initial_clients, initial_server)
     samples = [torch.randn((4, 6, 16)) for _ in range(2)]
     try:

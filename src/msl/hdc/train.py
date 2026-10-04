@@ -17,13 +17,13 @@ from msl.device import resolve_device
 from msl.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
 from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
 from msl.hdc.models import ModalityHDCServer
-from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
+from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.train.binding import CommonLabelBinder
 from msl.train.evaluation import evaluate_panel
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
 from msl.train.split_learning import SplitStepResult
-from msl.train.trainer import seed_all, stable_seed, _common_panels, _load_assignments
+from msl.train.trainer import evaluation_panels, scheduling_plan, seed_all, stable_seed, _load_assignments
 
 
 @dataclass
@@ -279,17 +279,12 @@ def train_hdc(
     source_root: Path,
     run_root: Path,
     device: str = "auto",
-    budget: int | None = None,
+    multiplier: int = 1,
 ) -> dict:
     spec = DATASETS[dataset]
     dest = Path(source_root) / dataset / spec["unit"]
     method = "isodata" if condition == "random" else condition
-    budget = int(spec["budget"] if budget is None else budget)
-    if budget not in budgets_for(dataset):
-        raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
-    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / condition
-    if out.exists() and any(out.iterdir()):
-        raise FileExistsError(out)
+    multiplier = int(multiplier)
     device_t = resolve_device(device)
     cache_path = prepare_hdc_cache(dataset, source_root, run_root, device_t)
     cache_manifest = json.loads(cache_path.with_suffix(".json").read_text(encoding="utf-8"))
@@ -298,17 +293,34 @@ def train_hdc(
         raise RuntimeError("static HDC encoder must have zero parameters")
     clients = {c.client_id: c for c in clients_list}
     truth = read_true_modality(dest / "partition" / "true-modality.csv")
+    loaded_groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+    groups = loaded_groups if condition != "random" else {}
+    q_hat, budget = scheduling_plan(
+        condition,
+        multiplier,
+        groups,
+        random_reference_groups=loaded_groups if condition == "random" else None,
+    )
+    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / condition
+    if out.exists() and any(out.iterdir()):
+        raise FileExistsError(out)
     if condition != "random":
-        groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
         fusion_name, fusion_groups = "ours", groups
     else:
         scheduler = RandomScheduler(sorted(clients), budget, seed)
         fusion_name, fusion_groups = "random", {}
-    panels = _common_panels(truth, budget)
+    panels = evaluation_panels(
+        condition,
+        sorted(clients),
+        fusion_groups,
+        budget,
+        int(TRAIN_DEFAULTS["panel_seed"]),
+    )
     binder = CommonLabelBinder(spec["batch_size"], seed)
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "hdc_slot_concat", budget))
-    core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
+    num_slots = budget if condition == "random" else q_hat
+    seed_all(stable_seed(seed, "server", dataset, spec["unit"], "hdc_dynamic_slot_concat_v1", multiplier, budget, num_slots))
+    core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     server = ModalityHDCServer(core, hd_dim=HD_DIM).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     out.mkdir(parents=True)
@@ -339,7 +351,11 @@ def train_hdc(
             "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
         }
         curves.append(row)
-        print(f"hdc {dataset} B{budget} {condition} seed={seed} round={round_index}: acc={row['accuracy']:.4f}", flush=True)
+        print(
+            f"hdc {dataset} M{multiplier} B{budget} {condition} seed={seed} "
+            f"round={round_index}: acc={row['accuracy']:.4f}",
+            flush=True,
+        )
 
     evaluate(0)
     true_q = len({v[0] for v in truth.values()})
@@ -363,12 +379,20 @@ def train_hdc(
         "dataset": dataset,
         "seed": seed,
         "budget": budget,
+        "multiplier": multiplier,
+        "q_hat": q_hat,
         "protocol": PROTOCOL_NAME,
         "client": "static_hdc_preencoded",
         "cache_version": CACHE_VERSION,
         "offline_cache_build_seconds": float(cache_manifest["build_seconds"]),
         "offline_cache_bytes": int(cache_manifest["cache_bytes"]),
         "fusion": "group_slot_concat",
+        "fusion_protocol": FUSION_PROTOCOL,
+        "fusion_slots": num_slots,
+        "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
+        "evaluation_panel_source": "random" if condition == "random" else "discovered_groups",
+        "evaluation_panels": len(panels),
+        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
         "payload_bytes_per_sample": {
             client.client_id: client.encoder.payload_bytes_per_sample for client in clients_list
         },
@@ -378,5 +402,15 @@ def train_hdc(
     (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
     (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
     (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save({"server": server.state_dict(), "protocol": PROTOCOL_NAME, "budget": budget}, out / "checkpoint_final.pt")
+    torch.save(
+        {
+            "server": server.state_dict(),
+            "protocol": PROTOCOL_NAME,
+            "budget": budget,
+            "multiplier": multiplier,
+            "q_hat": q_hat,
+            "fusion_slots": num_slots,
+        },
+        out / "checkpoint_final.pt",
+    )
     return final

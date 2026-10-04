@@ -5,14 +5,13 @@ from msl.discovery.isodata import ISODATAParams
 from msl.protocol import (
     DATASETS,
     NO_D2D_BASELINES,
-    NUM_SLOTS,
     Q_MAX,
     SCHEDULING_METHODS,
     TRAIN_CONDITIONS,
-    budgets_for,
-    main_budget,
+    scheduling_multipliers,
 )
 from msl.train.fusion import GroupSlotConcatFusion, slot_mean_pool
+from msl.train.trainer import evaluation_panels, fusion_slot_count, scheduling_plan
 import torch
 
 
@@ -27,24 +26,46 @@ def test_holdout_ids():
     assert DATASETS["iemocap"]["test_ids"] == [5]
 
 
-def test_methods_and_slots_match_q_max():
+def test_methods_and_discovery_q_max():
     expected = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic", "isodata")
     assert TRAIN_CONDITIONS == expected
     assert NO_D2D_BASELINES == expected
     assert SCHEDULING_METHODS == (*expected, "centralized_weak", "centralized_paired")
-    assert NUM_SLOTS == Q_MAX == 8
+    assert Q_MAX == 8
     assert ISODATAParams(1.0, 1.0).q_max == 8
     fusion = GroupSlotConcatFusion(num_slots=8)
     assert fusion.proj.in_features == 8 * 128
 
 
-def test_budgets_are_q_qplus1_2q_and_main_is_q():
-    assert budgets_for("uci_har") == (2, 3, 4) and main_budget("uci_har") == 2
-    assert budgets_for("mhealth") == (4, 5, 8) and main_budget("mhealth") == 4
-    assert budgets_for("pamap2") == (3, 4, 6) and main_budget("pamap2") == 3
-    assert budgets_for("iemocap") == (3, 4, 6) and main_budget("iemocap") == 3
-    for name, spec in DATASETS.items():
-        assert spec["budget"] == spec["q"] == budgets_for(name)[0]
+def test_dynamic_scheduling_multipliers_and_method_budgets():
+    assert scheduling_multipliers() == (1, 2, 3)
+    groups = {"a": 0, "b": 0, "c": 1, "d": 2}
+    assert scheduling_plan("kmeans_3", 2, groups) == (3, 6)
+    reference = {"a": 0, "b": 1}
+    assert scheduling_plan("random", 3, {}, random_reference_groups=reference) == (2, 6)
+
+
+def test_prediction_driven_evaluation_panels_cover_every_client():
+    groups = {"a": 0, "b": 0, "c": 0, "d": 1, "e": 1, "f": 2}
+    panels = evaluation_panels("isodata", sorted(groups), groups, budget=3, seed=90210)
+    assert all(len(panel) == 3 and len(set(panel)) == 3 for panel in panels)
+    assert {client_id for panel in panels for client_id in panel} == set(groups)
+    assert all({groups[client_id] for client_id in panel} == {0, 1, 2} for panel in panels)
+
+
+def test_random_evaluation_panels_cover_clients_in_one_shuffled_epoch():
+    clients = [f"client_{index}" for index in range(10)]
+    panels = evaluation_panels("random", clients, {}, budget=4, seed=90210)
+    assert len(panels) == 3
+    assert all(len(panel) == 4 and len(set(panel)) == 4 for panel in panels)
+    assert {client_id for panel in panels for client_id in panel} == set(clients)
+
+
+def test_small_group_budget_deficit_is_redistributed_without_duplicates():
+    groups = {"single": 0, "a": 1, "b": 1, "c": 1, "d": 2, "e": 2, "f": 2}
+    panels = evaluation_panels("kmeans_3", sorted(groups), groups, budget=6, seed=90210)
+    assert all(len(panel) == 6 and len(set(panel)) == 6 for panel in panels)
+    assert all("single" in panel for panel in panels)
 
 
 def test_pamap2_placement_columns():
@@ -63,6 +84,22 @@ def test_slot_out_of_range():
         assert "outside the fixed slot range" in str(exc)
     else:
         raise AssertionError("expected out-of-range error")
+
+
+def test_dynamic_fusion_slot_count_uses_discovered_groups_or_random_budget():
+    groups = {"client_b": 0, "client_a": 1, "client_c": 1}
+    assert fusion_slot_count("isodata", budget=6, groups=groups) == 2
+    assert fusion_slot_count("kmeans_3", budget=4, groups={"a": 0, "b": 1, "c": 2}) == 3
+    assert fusion_slot_count("random", budget=6, groups={}) == 6
+
+
+def test_dynamic_fusion_rejects_noncanonical_group_ids():
+    try:
+        fusion_slot_count("isodata", budget=3, groups={"a": 1, "b": 3})
+    except ValueError as exc:
+        assert "canonical contiguous" in str(exc)
+    else:
+        raise AssertionError("expected noncanonical group ids to fail")
 
 
 def test_isodata_pamap2_uses_placement_thresholds():

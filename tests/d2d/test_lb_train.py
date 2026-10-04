@@ -10,7 +10,7 @@ from msl.d2d.load_balancing import interleaved_targets
 from msl.d2d import lb_train
 from msl.train.binding import CommonLabelBinder
 from msl.train.models import Stage3Server
-from msl.train.trainer import SERVER_INIT_TAG
+from msl.train.trainer import DYNAMIC_SERVER_INIT_TAG
 
 
 class _Enc(nn.Module):
@@ -34,7 +34,7 @@ class _Toy:
 
 
 def test_lb_reuses_ours_server_initialization_tag():
-    assert lb_train.SERVER_INIT_TAG == SERVER_INIT_TAG == "group_slot_concat"
+    assert lb_train.DYNAMIC_SERVER_INIT_TAG == DYNAMIC_SERVER_INIT_TAG == "dynamic_group_slot_concat_v1"
 
 
 def test_interleaved_prefix_is_class_balanced():
@@ -71,7 +71,7 @@ def test_ragged_step_updates_encoder_and_keeps_fusion_rows():
     assert weak.samples[0].shape[0] == 4
     assert weak.samples[1].shape[0] == 8
     assert int(weak.mask.sum()) == 12
-    server = Stage3Server(4, 0.0)
+    server = Stage3Server(4, 0.0, num_slots=2)
     opt = torch.optim.AdamW(server.parameters(), lr=1e-3)
     before = clients["a"].encoder.lin.weight.detach().clone()
     step = ragged_split_learning_step(

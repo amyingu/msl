@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from msl.d2d.formal import POLICIES, POLICY_LABELS
-from msl.protocol import ROUNDS, SEEDS, budgets_for, dataset_names
+from msl.protocol import ROUNDS, SEEDS, dataset_names, scheduling_multipliers
 from msl.results.excel import write_xlsx
 from msl.results.style import D2D_BAR_COLORS, D2D_STYLE, finish_line_figure, pyplot
 
@@ -73,7 +73,14 @@ def _plot_round_convergence(summary: dict, path: Path) -> None:
     ax.set_ylabel("Macro-F1")
     ax.set_xlim(0, ROUNDS)
     ax.margins(x=0)
-    finish_line_figure(fig, ax, f"{summary['dataset']} (B={summary['budget']})", handles, labels, 2)
+    finish_line_figure(
+        fig,
+        ax,
+        f"{summary['dataset']} (M={summary['multiplier']}, B={summary['budget']})",
+        handles,
+        labels,
+        2,
+    )
     fig.savefig(path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
@@ -114,7 +121,14 @@ def _plot_time_convergence(summary: dict, path: Path) -> None:
     ax.margins(x=0)
     ax.set_xlabel("Cumulative Simulated Time (s)")
     ax.set_ylabel("Macro-F1")
-    finish_line_figure(fig, ax, f"{summary['dataset']} (B={summary['budget']})", handles, labels, 2)
+    finish_line_figure(
+        fig,
+        ax,
+        f"{summary['dataset']} (M={summary['multiplier']}, B={summary['budget']})",
+        handles,
+        labels,
+        2,
+    )
     fig.savefig(path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
@@ -254,9 +268,9 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     plt.close(fig)
 
 
-def _round_time_seed_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
+def _round_time_seed_rows(trace_root: Path, dataset: str, multiplier: int) -> list[dict]:
     rows = []
-    source = Path(trace_root) / dataset / f"B{budget}" / "traces"
+    source = Path(trace_root) / dataset / f"M{multiplier}" / "traces"
     for path in sorted(source.glob("seed_*.jsonl")):
         seed_values = {policy: [] for policy in POLICIES}
         for row in _trace_rows(path):
@@ -265,13 +279,18 @@ def _round_time_seed_rows(trace_root: Path, dataset: str, budget: int) -> list[d
         for policy in POLICIES:
             samples = seed_values[policy]
             if not samples:
-                raise ValueError(f"missing round-time trace for {dataset} B{budget} seed={seed} {policy}")
+                raise ValueError(f"missing round-time trace for {dataset} M{multiplier} seed={seed} {policy}")
             ordered = sorted(samples)
             p95 = ordered[min(len(ordered) - 1, int(0.95 * len(ordered)))]
+            first_trace = next(
+                row for row in _trace_rows(path) if str(row["policy"]) == policy
+            )
             rows.append(
                 {
                     "dataset": dataset,
-                    "budget": int(budget),
+                    "multiplier": int(multiplier),
+                    "q_hat": int(first_trace["q_hat"]),
+                    "budget": int(first_trace["budget"]),
                     "seed": seed,
                     "method": POLICY_LABELS[policy],
                     "round_time_mean_s": statistics.mean(samples),
@@ -286,17 +305,17 @@ def _round_time_seed_rows(trace_root: Path, dataset: str, budget: int) -> list[d
     return rows
 
 
-def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
+def _round_time_rows(trace_root: Path, dataset: str, multiplier: int) -> list[dict]:
     rows = []
-    seed_rows = _round_time_seed_rows(trace_root, dataset, budget)
+    seed_rows = _round_time_seed_rows(trace_root, dataset, multiplier)
     for policy in POLICIES:
         policy_seed_rows = [row for row in seed_rows if row["policy"] == policy]
         if not policy_seed_rows:
-            raise ValueError(f"missing round-time trace for {dataset} B{budget} {policy}")
+            raise ValueError(f"missing round-time trace for {dataset} M{multiplier} {policy}")
         seed_means = [float(row["round_time_mean_s"]) for row in policy_seed_rows]
         samples = [
             float(row["round_s"])
-            for path in sorted((Path(trace_root) / dataset / f"B{budget}" / "traces").glob("seed_*.jsonl"))
+            for path in sorted((Path(trace_root) / dataset / f"M{multiplier}" / "traces").glob("seed_*.jsonl"))
             for row in _trace_rows(path)
             if str(row["policy"]) == policy
         ]
@@ -305,7 +324,9 @@ def _round_time_rows(trace_root: Path, dataset: str, budget: int) -> list[dict]:
         rows.append(
             {
                 "dataset": dataset,
-                "budget": int(budget),
+                "multiplier": int(multiplier),
+                "q_hat": int(policy_seed_rows[0]["q_hat"]),
+                "budget": int(policy_seed_rows[0]["budget"]),
                 "method": POLICY_LABELS[policy],
                 "round_time_mean_s": statistics.mean(seed_means),
                 "round_time_std_s": statistics.stdev(seed_means) if len(seed_means) > 1 else None,
@@ -409,8 +430,9 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
     handles = [Patch(facecolor=D2D_BAR_COLORS[policy], edgecolor="black", linewidth=0.35) for policy in legend_order]
     labels = [POLICY_LABELS[policy] for policy in legend_order]
     dataset = str(rows[0]["dataset"])
+    multiplier = int(rows[0]["multiplier"])
     budget = int(rows[0]["budget"])
-    fig.suptitle(f"{dataset} (B={budget})", y=0.985)
+    fig.suptitle(f"{dataset} (M={multiplier}, B={budget})", y=0.985)
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=2, frameon=False)
     fig.supylabel("Mean Online Round Time (s)", x=0.025, fontsize=9)
     fig.subplots_adjust(left=0.16, right=0.97, bottom=0.10, top=0.76)
@@ -418,10 +440,10 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
     plt.close(fig)
 
 
-def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: str, budget: int) -> None:
-    rows = _round_time_rows(Path(trace_root), dataset, budget)
-    seed_rows = _round_time_seed_rows(Path(trace_root), dataset, budget)
-    dest = Path(output_root) / dataset / f"B{budget}"
+def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: str, multiplier: int) -> None:
+    rows = _round_time_rows(Path(trace_root), dataset, multiplier)
+    seed_rows = _round_time_seed_rows(Path(trace_root), dataset, multiplier)
+    dest = Path(output_root) / dataset / f"M{multiplier}"
     figures = dest / "figures"
     figures.mkdir(parents=True, exist_ok=True)
     write_xlsx(
@@ -435,13 +457,13 @@ def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: s
     _plot_round_time_comparison(rows, figures / "round_time_comparison.pdf")
 
 
-def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int) -> None:
-    source = trace_root / dataset / f"B{budget}"
+def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multiplier: int) -> None:
+    source = trace_root / dataset / f"M{multiplier}"
     summary = json.loads((source / "summary.json").read_text(encoding="utf-8"))
-    dest = output_root / dataset / f"B{budget}"
+    dest = output_root / dataset / f"M{multiplier}"
     figures = dest / "figures"
     figures.mkdir(parents=True, exist_ok=True)
-    export_round_time_comparison(trace_root, output_root, dataset, budget)
+    export_round_time_comparison(trace_root, output_root, dataset, multiplier)
 
     target_rows = [
         {
@@ -516,6 +538,7 @@ def export_budget(trace_root: Path, output_root: Path, dataset: str, budget: int
             for row in summary["forward_sync"]
         ],
     )
+    write_xlsx(dest / "d2d_systems_by_seed.xlsx", summary["d2d_systems"]["per_seed"])
 
     trace = [row for seed in SEEDS for row in _trace_rows(source / "traces" / f"seed_{seed}.jsonl")]
     snapshot = _snapshot(trace)
@@ -550,5 +573,5 @@ def export_d2d_results(
     datasets: tuple[str, ...] | list[str] | None = None,
 ) -> None:
     for dataset in dataset_names() if datasets is None else datasets:
-        for budget in budgets_for(dataset):
-            export_budget(Path(trace_root), Path(output_root), dataset, budget)
+        for multiplier in scheduling_multipliers():
+            export_multiplier(Path(trace_root), Path(output_root), dataset, multiplier)

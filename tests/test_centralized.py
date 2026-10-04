@@ -1,7 +1,6 @@
 import torch
 from torch import nn
 
-from msl.protocol import NUM_SLOTS
 from msl.train.centralized import BalancedPairedSampler, WeakLabelSampler, centralized_paired_step
 from msl.train.models import Stage3Server
 
@@ -44,7 +43,8 @@ def test_weak_sampler_preserves_labels_but_draws_modality_rows_independently():
 def test_centralized_step_updates_every_encoder_and_server():
     torch.manual_seed(7)
     encoders = [TinyEncoder(), TinyEncoder()]
-    server = Stage3Server(num_classes=2, dropout=0.0, num_slots=NUM_SLOTS)
+    server = Stage3Server(num_classes=2, dropout=0.0, num_slots=len(encoders))
+    assert server.fusion.num_slots == len(encoders)
     encoder_optimizers = [torch.optim.SGD(encoder.parameters(), lr=0.1) for encoder in encoders]
     server_optimizer = torch.optim.SGD(server.parameters(), lr=0.1)
     encoder_before = [[parameter.detach().clone() for parameter in encoder.parameters()] for encoder in encoders]

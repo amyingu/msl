@@ -111,7 +111,7 @@ def profile_all_hdc(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source-root", type=Path, default=Path("local/runs/scheduling"))
+    parser.add_argument("--source-root", type=Path, default=Path("local/runs/scheduling/dynamic_cluster_slots"))
     parser.add_argument("--output", type=Path, default=HDC_PROFILE_CSV)
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)

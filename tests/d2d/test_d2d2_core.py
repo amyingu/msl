@@ -1,6 +1,10 @@
+from dataclasses import replace
+
 import torch
 
+from msl.d2d.config import load_config
 from msl.d2d.formal import plan_scheduled_help
+from msl.d2d.frozen_world import assign_physical_world
 from msl.d2d.costs import StageCost
 from msl.d2d.load_balancing import assign_n_k, interleaved_targets, token_coverage
 from msl.d2d.stages import legal_cuts, run_all_stages
@@ -50,12 +54,20 @@ def test_greedy_allows_scheduled_cross_cluster_helper():
     selected = ["slow", "fast"]
     freq = {"slow": 4e8, "fast": 2e9}
     stages_of = {"slow": stages, "fast": stages}
-    t, _bars, plans = plan_scheduled_help(
+    base = assign_physical_world(selected, 101, load_config(), dataset="toy")
+    world = replace(
+        base,
+        frequency_hz=freq,
+        positions_m={"slow": (1000.0, 0.0), "fast": (1001.0, 0.0)},
+        client_server_distance_m={"slow": 1000.0, "fast": 1001.0},
+        d2d_edges=(("fast", "slow"),),
+    )
+    t, _bars, plans, stats = plan_scheduled_help(
         selected,
         stages_of,
-        freq,
-        {"slow": 1e9, "fast": 1e9},
-        {("slow", "fast"): 1e9, ("fast", "slow"): 1e9},
         {"slow": 64, "fast": 64},
+        world,
+        1,
     )
     assert t > 0 and plans and plans[0].helper_id == "fast"
+    assert stats.accepted_pairs == 1

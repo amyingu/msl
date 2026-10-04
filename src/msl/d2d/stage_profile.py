@@ -17,7 +17,7 @@ from msl.encoders import create_encoder
 from msl.protocol import DATASETS
 
 OUTPUT = Path("local/runs/d2d/profiles/stage_profiles_formal.json")
-SOURCE_ROOT = Path("local/runs/scheduling")
+SOURCE_ROOT = Path("local/runs/scheduling/dynamic_cluster_slots")
 
 
 def _tensor_bytes(t: torch.Tensor) -> float:
@@ -197,6 +197,7 @@ def main() -> int:
         "monitor_cpu_id": args.monitor_cpu_id,
         "rows": rows,
     }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {args.output} rows={len(rows)}", flush=True)
     return 0

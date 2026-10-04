@@ -13,20 +13,22 @@ from torch import nn
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
 from msl.hdc.config import HD_DIM, sequence_layout
 from msl.hdc.models import ModalityHDCServer
-from msl.protocol import DATASETS, NUM_CLASSES, budgets_for
+from msl.protocol import DATASETS, NUM_CLASSES, scheduling_multipliers
+from msl.train.scheduling import canonicalize_groups
+from msl.train.trainer import _load_assignments, scheduling_plan
 from msl.train.models import Stage3Server
 
 OUTPUT = Path("local/runs/d2d/profiles/server_profiles_formal.json")
-SOURCE_ROOT = Path("local/runs/scheduling")
+SOURCE_ROOT = Path("local/runs/scheduling/dynamic_cluster_slots")
 
 
-def _one_neural(dataset: str, budget: int) -> float:
+def _one_neural(dataset: str, budget: int, num_slots: int) -> float:
     spec = DATASETS[dataset]
     batch = int(spec["batch_size"])
-    server = Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]))
+    server = Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]), num_slots=num_slots)
     tokens = torch.randn(batch, budget, 128, requires_grad=True)
     mask = torch.ones(batch, budget, dtype=torch.bool)
-    groups = torch.arange(budget)
+    groups = torch.arange(budget) % num_slots
     labels = torch.arange(batch) % NUM_CLASSES[dataset]
     logits = server(tokens, mask, groups)
     nn.functional.cross_entropy(logits, labels).backward()
@@ -50,13 +52,16 @@ def _hdc_channels(dataset: str, source_root: Path) -> list[int]:
     return channels
 
 
-def _one_hdc(dataset: str, channel_counts: list[int]) -> float:
+def _one_hdc(dataset: str, channel_counts: list[int], num_slots: int) -> float:
     spec = DATASETS[dataset]
     batch, budget = int(spec["batch_size"]), len(channel_counts)
-    server = ModalityHDCServer(Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"])), hd_dim=HD_DIM)
+    server = ModalityHDCServer(
+        Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]), num_slots=num_slots),
+        hd_dim=HD_DIM,
+    )
     payloads = [torch.randint(0, 256, (batch, channels, HD_DIM // 8), dtype=torch.uint8) for channels in channel_counts]
     mask = torch.ones(batch, budget, dtype=torch.bool)
-    groups = torch.arange(budget)
+    groups = torch.arange(budget) % num_slots
     labels = torch.arange(batch) % NUM_CLASSES[dataset]
     nn.functional.cross_entropy(server(payloads, mask, groups), labels).backward()
     server.zero_grad(set_to_none=True)
@@ -103,25 +108,36 @@ def main() -> int:
         print(f"server-profile {dataset}", flush=True)
         rows[dataset] = {}
         modality_channels = _hdc_channels(dataset, args.source_root)
-        for budget in budgets_for(dataset):
+        assignments = canonicalize_groups(
+            _load_assignments(
+                args.source_root / dataset / DATASETS[dataset]["unit"] / "discovery/isodata/assignments.csv"
+            )
+        )
+        for multiplier in scheduling_multipliers():
+            q_hat, budget = scheduling_plan("isodata", multiplier, assignments)
             hdc = {}
             for channel_counts in _budget_channel_configs(modality_channels, budget):
                 key = f"B{budget}_C{sum(channel_counts)}"
                 hdc[key] = _measure(
-                    lambda name=dataset, counts=channel_counts: _one_hdc(name, counts),
+                    lambda name=dataset, counts=channel_counts, slots=q_hat: _one_hdc(name, counts, slots),
                     args.warmup,
                     args.repeats,
                 )
-            rows[dataset][f"B{budget}"] = {
+            rows[dataset][f"M{multiplier}"] = {
+                "multiplier": multiplier,
+                "q_hat": q_hat,
+                "budget": budget,
                 "neural": _measure(
-                    lambda name=dataset, current_budget=budget: _one_neural(name, current_budget),
+                    lambda name=dataset, current_budget=budget, slots=q_hat: _one_neural(
+                        name, current_budget, slots
+                    ),
                     args.warmup,
                     args.repeats,
                 ),
                 "hdc": hdc,
             }
     payload = {
-        "protocol": "server-forward-loss-backward-budgeted-no-optimizer-v2",
+        "protocol": "server-forward-loss-backward-dynamic-slots-no-optimizer-v3",
         "benchmark_cpu_id": args.cpu_id,
         "rows": rows,
     }

@@ -22,8 +22,9 @@ SEEDS = (101, 202, 303)
 ROUNDS = 200
 STEPS_PER_ROUND = 1
 EVAL_EVERY = 20
-NUM_SLOTS = 8
 Q_MAX = 8
+FUSION_PROTOCOL = "dynamic-discovered-group-slots-v1"
+SCHEDULING_MULTIPLIERS = (1, 2, 3)
 CLIENTS_PER_MODALITY = 10
 PARTITION_SEED = 42
 NUM_CLASSES = {"uci_har": 6, "mhealth": 12, "pamap2": 12, "iemocap": 4}
@@ -128,11 +129,6 @@ def dataset_names() -> tuple[str, ...]:
     return tuple(DATASETS)
 
 
-def budgets_for(dataset: str) -> tuple[int, int, int]:
-    """Paper budgets: Q (main table), Q+1, and 2Q."""
-    q = int(DATASETS[dataset]["q"])
-    return (q, q + 1, 2 * q)
-
-
-def main_budget(dataset: str) -> int:
-    return int(DATASETS[dataset]["budget"])
+def scheduling_multipliers() -> tuple[int, int, int]:
+    """Clients requested per discovered group for the dynamic-slot experiment."""
+    return SCHEDULING_MULTIPLIERS

@@ -8,7 +8,6 @@ import json
 import random
 import statistics
 import time
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,7 +17,15 @@ import torch
 from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
 from msl.device import resolve_device
 from msl.encoders import create_encoder
-from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
+from msl.protocol import (
+    DATASETS,
+    EVAL_EVERY,
+    FUSION_PROTOCOL,
+    NUM_CLASSES,
+    ROUNDS,
+    TRAIN_DEFAULTS,
+    scheduling_multipliers,
+)
 from msl.train.binding import CommonLabelBinder
 from msl.train.evaluation import evaluate_panel
 from msl.train.models import Stage3Server
@@ -26,6 +33,7 @@ from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomSche
 from msl.train.split_learning import split_learning_step
 
 SERVER_INIT_TAG = "group_slot_concat"
+DYNAMIC_SERVER_INIT_TAG = "dynamic_group_slot_concat_v1"
 
 
 @dataclass
@@ -90,21 +98,85 @@ def _load_clients(dataset: str, dest: Path, method: str, device: torch.device, s
     return clients
 
 
-def _common_panels(truth: dict, budget: int, seed: int = 90210) -> list[list[str]]:
-    groups = {c: int(v[0]) for c, v in truth.items()}
+def fusion_slot_count(condition: str, budget: int, groups: dict[str, int]) -> int:
+    """Return the physical slot count implied by the method's logical groups."""
+    if condition == "random":
+        if int(budget) <= 0:
+            raise ValueError("random fusion requires a positive budget")
+        return int(budget)
+    group_ids = sorted({int(value) for value in groups.values()})
+    if group_ids != list(range(len(group_ids))):
+        raise ValueError("fusion groups must be canonical contiguous slot ids")
+    if not group_ids:
+        raise ValueError("clustered fusion requires at least one discovered group")
+    return len(group_ids)
+
+
+def scheduling_plan(
+    condition: str,
+    multiplier: int,
+    groups: dict[str, int],
+    random_reference_groups: dict[str, int] | None = None,
+) -> tuple[int, int]:
+    """Return (q_hat, B) for a clients-per-discovered-group multiplier."""
+    multiplier = int(multiplier)
+    if multiplier not in scheduling_multipliers():
+        raise ValueError(f"multiplier={multiplier} is not in {scheduling_multipliers()}")
+    source = random_reference_groups if condition == "random" else groups
+    if not source:
+        raise ValueError("scheduling plan requires discovered groups")
+    group_ids = sorted({int(value) for value in source.values()})
+    if group_ids != list(range(len(group_ids))):
+        raise ValueError("scheduling groups must be canonical contiguous ids")
+    q_hat = len(group_ids)
+    return q_hat, multiplier * q_hat
+
+
+def evaluation_panels(
+    condition: str,
+    client_ids: list[str],
+    groups: dict[str, int],
+    budget: int,
+    seed: int,
+) -> list[list[str]]:
+    """Build a deterministic deployment-style panel cycle covering every client."""
+    if condition == "random":
+        ordered = sorted(client_ids)
+        random.Random(int(seed)).shuffle(ordered)
+        panels = []
+        for start in range(0, len(ordered), int(budget)):
+            panel = ordered[start : start + int(budget)]
+            if len(panel) < int(budget):
+                panel.extend(client_id for client_id in ordered if client_id not in panel)
+                panel = panel[: int(budget)]
+            panels.append(panel)
+        return panels
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
-    n = max(Counter(groups.values()).values())
-    return [scheduler.sample_round() for _ in range(n)]
+    unseen = set(client_ids)
+    panels: list[list[str]] = []
+    max_panels = max(100, len(client_ids) * 100)
+    while unseen and len(panels) < max_panels:
+        panel = scheduler.sample_round()
+        panels.append(panel)
+        unseen.difference_update(panel)
+    if unseen:
+        raise RuntimeError(f"evaluation scheduler failed to cover {len(unseen)} clients")
+    return panels
 
 
-def train_one(dataset: str, condition: str, seed: int, output_root: Path, device: str = "auto", budget: int | None = None) -> dict:
+def train_one(
+    dataset: str,
+    condition: str,
+    seed: int,
+    output_root: Path,
+    device: str = "auto",
+    multiplier: int = 1,
+) -> dict:
     spec = DATASETS[dataset]
     dest = Path(output_root) / dataset / spec["unit"]
     method = "isodata" if condition == "random" else condition
-    budget = int(spec["budget"] if budget is None else budget)
-    if budget not in budgets_for(dataset):
-        raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
-    out = dest / "training" / f"B{budget}" / f"seed_{seed}" / condition
+    multiplier = int(multiplier)
+    out = dest / "training" / f"M{multiplier}" / f"seed_{seed}" / condition
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     device_t = resolve_device(device)
@@ -112,20 +184,40 @@ def train_one(dataset: str, condition: str, seed: int, output_root: Path, device
     clients = {c.client_id: c for c in clients_list}
     truth = read_true_modality(dest / "partition" / "true-modality.csv")
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
-    groups = {c.client_id: int(c.pred_cluster) for c in clients_list} if condition != "random" else {}
+    loaded_groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+    groups = loaded_groups if condition != "random" else {}
     if condition != "random":
-        groups = canonicalize_groups(groups)
-        scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
         fusion_name = "ours"
         fusion_groups = groups
     else:
-        scheduler = RandomScheduler(sorted(clients), budget, seed)
         fusion_name = "random"
         fusion_groups = {}
-    panels = _common_panels(truth, budget)
+    q_hat, budget = scheduling_plan(
+        condition,
+        multiplier,
+        groups,
+        random_reference_groups=loaded_groups if condition == "random" else None,
+    )
+    if budget > len(clients):
+        raise ValueError(f"B={budget} exceeds {len(clients)} clients for {dataset} {condition} M={multiplier}")
+    scheduler = (
+        RandomScheduler(sorted(clients), budget, seed)
+        if condition == "random"
+        else FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
+    )
+    num_slots = fusion_slot_count(condition, budget, fusion_groups)
+    panels = evaluation_panels(
+        condition,
+        sorted(clients),
+        fusion_groups,
+        budget,
+        int(TRAIN_DEFAULTS["panel_seed"]),
+    )
     binder = CommonLabelBinder(spec["batch_size"], seed)
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], SERVER_INIT_TAG, budget))
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
+    seed_all(
+        stable_seed(seed, "server", dataset, spec["unit"], DYNAMIC_SERVER_INIT_TAG, multiplier, budget, num_slots)
+    )
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)
     out.mkdir(parents=True)
@@ -156,7 +248,11 @@ def train_one(dataset: str, condition: str, seed: int, output_root: Path, device
             "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
         }
         curves.append(row)
-        print(f"{dataset} B{budget} {condition} seed={seed} round={round_index}: acc={row['accuracy']:.4f}", flush=True)
+        print(
+            f"{dataset} M{multiplier} B{budget} {condition} seed={seed} "
+            f"round={round_index}: acc={row['accuracy']:.4f}",
+            flush=True,
+        )
 
     evaluate(0)
     true_q = len({v[0] for v in truth.values()})
@@ -186,11 +282,34 @@ def train_one(dataset: str, condition: str, seed: int, output_root: Path, device
         "dataset": dataset,
         "seed": seed,
         "budget": budget,
+        "multiplier": multiplier,
+        "q_hat": q_hat,
+        "fusion_protocol": FUSION_PROTOCOL,
+        "fusion_slots": num_slots,
+        "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
+        "evaluation_panel_source": "random" if condition == "random" else "discovered_groups",
+        "evaluation_panels": len(panels),
+        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
     (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
     (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
     (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save({"server": server.state_dict(), "protocol": {"condition": condition, "seed": seed, "budget": budget}}, out / "checkpoint_final.pt")
+    torch.save(
+        {
+            "server": server.state_dict(),
+            "protocol": {
+                "condition": condition,
+                "seed": seed,
+                "budget": budget,
+                "multiplier": multiplier,
+                "q_hat": q_hat,
+                "fusion_protocol": FUSION_PROTOCOL,
+                "fusion_slots": num_slots,
+                "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
+            },
+        },
+        out / "checkpoint_final.pt",
+    )
     return final

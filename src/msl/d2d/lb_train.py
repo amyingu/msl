@@ -11,17 +11,24 @@ import torch
 
 from msl.d2d.binding_mask import apply_prefix_workload
 from msl.d2d.config import load_config
-from msl.d2d.frozen_world import assign_stratified_world
+from msl.d2d.frozen_world import assign_physical_world
 from msl.d2d.lb_bind import InterleavedCommonLabelBinder
 from msl.d2d.lb_step import ragged_split_learning_step
 from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset, token_coverage
 from msl.data.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
-from msl.protocol import DATASETS, EVAL_EVERY, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, budgets_for
+from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.train.evaluation import evaluate_panel
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
-from msl.train.trainer import SERVER_INIT_TAG, _common_panels, _load_clients, seed_all, stable_seed
+from msl.train.trainer import (
+    DYNAMIC_SERVER_INIT_TAG,
+    _load_clients,
+    evaluation_panels,
+    scheduling_plan,
+    seed_all,
+    stable_seed,
+)
 
 RUN_DIRNAME = "load_balance_stratified"
 
@@ -32,16 +39,11 @@ def train_lb(
     source_root: Path,
     run_root: Path,
     device: str = "auto",
-    budget: int | None = None,
+    multiplier: int = 1,
 ) -> dict:
     spec = DATASETS[dataset]
     dest = Path(source_root) / dataset / spec["unit"]
-    budget = int(spec["budget"] if budget is None else budget)
-    if budget not in budgets_for(dataset):
-        raise ValueError(f"budget={budget} is not in {budgets_for(dataset)} for {dataset}")
-    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / "isodata"
-    if out.exists() and any(out.iterdir()):
-        raise FileExistsError(out)
+    multiplier = int(multiplier)
     cfg = load_config()
     device_t = resolve_device(device)
     clients_list = _load_clients(dataset, dest, "isodata", device_t, spec)
@@ -49,28 +51,36 @@ def train_lb(
     truth = read_true_modality(dest / "partition" / "true-modality.csv")
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+    q_hat, budget = scheduling_plan("isodata", multiplier, groups)
+    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / "isodata"
+    if out.exists() and any(out.iterdir()):
+        raise FileExistsError(out)
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     fusion_groups = groups
-    panels = _common_panels(truth, budget)
+    panels = evaluation_panels(
+        "isodata", sorted(clients), groups, budget, int(TRAIN_DEFAULTS["panel_seed"])
+    )
     # HAR M=64, IEMOCAP M=32 from protocol spec; labels interleaved only in this binder.
     binder = InterleavedCommonLabelBinder(spec["batch_size"], seed)
-    freq, _, _ = assign_stratified_world(
-        sorted(clients),
-        groups,
-        seed,
-        float(cfg["f_hz"]["low"]),
-        float(cfg["f_hz"]["high"]),
-        float(cfg["r_cs_bps"]["low"]),
-        float(cfg["r_cs_bps"]["high"]),
-        float(cfg["r_d2d_bps"]["low"]),
-        float(cfg["r_d2d_bps"]["high"]),
-        dataset=dataset,
-    )
+    freq = assign_physical_world(
+        sorted(clients), seed, cfg, dataset=dataset
+    ).frequency_hz
     n_min = n_min_for_dataset(dataset)
     # Pair LB with Ours at round 0: same pretrained clients, server architecture,
-    # dataset, budget, and training seed must imply the same server weights.
-    seed_all(stable_seed(seed, "server", dataset, spec["unit"], SERVER_INIT_TAG, budget))
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"]).to(device_t)
+    # dataset, multiplier, budget, slot count, and training seed imply the same weights.
+    seed_all(
+        stable_seed(
+            seed,
+            "server",
+            dataset,
+            spec["unit"],
+            DYNAMIC_SERVER_INIT_TAG,
+            multiplier,
+            budget,
+            q_hat,
+        )
+    )
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=q_hat).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)
     out.mkdir(parents=True)
@@ -103,7 +113,8 @@ def train_lb(
         }
         curves.append(row)
         print(
-            f"lb {dataset} B{budget} isodata seed={seed} round={round_index}: acc={row['accuracy']:.4f}",
+            f"lb {dataset} M{multiplier} B{budget} isodata seed={seed} "
+            f"round={round_index}: acc={row['accuracy']:.4f}",
             flush=True,
         )
 
@@ -143,7 +154,15 @@ def train_lb(
         "dataset": dataset,
         "seed": seed,
         "budget": budget,
-        "protocol": "load_balance_interleaved_v1",
+        "multiplier": multiplier,
+        "q_hat": q_hat,
+        "protocol": "load_balance_interleaved_dynamic_slots_v2",
+        "fusion_protocol": FUSION_PROTOCOL,
+        "fusion_slots": q_hat,
+        "slot_source": "discovered_groups",
+        "evaluation_panel_source": "discovered_groups",
+        "evaluation_panels": len(panels),
+        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
         "batch_size": batch,
         "n_min": n_min,
         "mean_token_coverage": statistics.mean(coverages) if coverages else 0.0,
@@ -153,5 +172,15 @@ def train_lb(
     (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
     (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
     (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save({"server": server.state_dict(), "protocol": final["protocol"], "budget": budget}, out / "checkpoint_final.pt")
+    torch.save(
+        {
+            "server": server.state_dict(),
+            "protocol": final["protocol"],
+            "budget": budget,
+            "multiplier": multiplier,
+            "q_hat": q_hat,
+            "fusion_slots": q_hat,
+        },
+        out / "checkpoint_final.pt",
+    )
     return final

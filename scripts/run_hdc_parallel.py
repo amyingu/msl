@@ -17,39 +17,39 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from msl.hdc.config import RUN_DIRNAME
-from msl.protocol import DATASETS, SEEDS, budgets_for, dataset_names
+from msl.protocol import DATASETS, SEEDS, dataset_names, scheduling_multipliers
 
-DEFAULT_SOURCE = Path("local/runs/scheduling")
+DEFAULT_SOURCE = Path("local/runs/scheduling/dynamic_cluster_slots")
 DEFAULT_RUNS = Path("local/runs/d2d")
 
 
-def _run_dir(root: Path, dataset: str, budget: int, seed: int) -> Path:
-    return root / dataset / DATASETS[dataset]["unit"] / RUN_DIRNAME / f"B{budget}" / f"seed_{seed}" / "isodata"
+def _run_dir(root: Path, dataset: str, multiplier: int, seed: int) -> Path:
+    return root / dataset / DATASETS[dataset]["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / "isodata"
 
 
 def _jobs(run_root: Path) -> tuple[list[tuple[str, int, int]], list[Path]]:
     pending, expected = [], []
     for dataset in dataset_names():
-        for budget in budgets_for(dataset):
+        for multiplier in scheduling_multipliers():
             for seed in SEEDS:
-                metrics = _run_dir(run_root, dataset, budget, int(seed)) / "metrics_final.json"
+                metrics = _run_dir(run_root, dataset, multiplier, int(seed)) / "metrics_final.json"
                 expected.append(metrics)
                 if not metrics.is_file():
-                    pending.append((dataset, budget, int(seed)))
+                    pending.append((dataset, multiplier, int(seed)))
     return pending, expected
 
 
-def _run_one(dataset: str, budget: int, seed: int, source_root: str, run_root: str, device: str) -> str:
+def _run_one(dataset: str, multiplier: int, seed: int, source_root: str, run_root: str, device: str) -> str:
     from msl.hdc.train import train_hdc
 
-    output = _run_dir(Path(run_root), dataset, budget, seed)
+    output = _run_dir(Path(run_root), dataset, multiplier, seed)
     if (output / "metrics_final.json").is_file():
-        return f"skip HDC {dataset} B={budget} seed={seed}"
+        return f"skip HDC {dataset} M={multiplier} seed={seed}"
     if output.exists():
         shutil.rmtree(output)
-    label = f"HDC {dataset} B={budget} seed={seed}"
+    label = f"HDC {dataset} M={multiplier} seed={seed}"
     print(f"start {label}", flush=True)
-    train_hdc(dataset, "isodata", seed, Path(source_root), Path(run_root), device=device, budget=budget)
+    train_hdc(dataset, "isodata", seed, Path(source_root), Path(run_root), device=device, multiplier=multiplier)
     if not (output / "metrics_final.json").is_file():
         raise RuntimeError(f"missing metrics after {label}")
     return f"done {label}"
@@ -109,13 +109,13 @@ def main() -> int:
                 pool.submit(
                     _run_one,
                     dataset,
-                    budget,
+                    multiplier,
                     seed,
                     str(args.source_root),
                     str(args.run_root),
                     args.device,
-                ): (dataset, budget, seed)
-                for dataset, budget, seed in pending
+                ): (dataset, multiplier, seed)
+                for dataset, multiplier, seed in pending
             }
             for future in as_completed(futures):
                 job = futures[future]
