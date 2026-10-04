@@ -2,7 +2,7 @@ import torch
 from torch import nn
 
 from msl.protocol import NUM_SLOTS
-from msl.train.centralized import BalancedPairedSampler, centralized_paired_step
+from msl.train.centralized import BalancedPairedSampler, WeakLabelSampler, centralized_paired_step
 from msl.train.models import Stage3Server
 
 
@@ -26,6 +26,19 @@ def test_balanced_paired_sampler_is_deterministic_and_balanced():
     counts = torch.bincount(labels[left_indices], minlength=3)
     assert int(counts.max() - counts.min()) <= 1
     assert len(left_indices) == 8
+
+
+def test_weak_sampler_preserves_labels_but_draws_modality_rows_independently():
+    labels = torch.tensor([0, 0, 0, 1, 1, 1, 2, 2, 2])
+    left = WeakLabelSampler(labels, batch_size=9, seed=101)
+    right = WeakLabelSampler(labels, batch_size=9, seed=101)
+    left_indices, left_targets = left.sample(num_modalities=3)
+    right_indices, right_targets = right.sample(num_modalities=3)
+    assert torch.equal(left_targets, right_targets)
+    assert all(torch.equal(a, b) for a, b in zip(left_indices, right_indices))
+    assert all(torch.equal(labels[indices], left_targets) for indices in left_indices)
+    assert any(not torch.equal(left_indices[0], indices) for indices in left_indices[1:])
+    assert torch.equal(torch.bincount(left_targets, minlength=3), torch.tensor([3, 3, 3]))
 
 
 def test_centralized_step_updates_every_encoder_and_server():

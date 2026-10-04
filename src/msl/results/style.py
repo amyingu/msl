@@ -15,6 +15,7 @@ SCHEDULING_STYLE = {
     "kmeans_4": ("KMeans-4", "#E69F00", "-", "X"),
     "gmm_bic": ("GMM+BIC", "#000000", "-.", "h"),
     "isodata": ("Ours-ISODATA", "#0072B2", "-", "s"),
+    "centralized_weak": ("Centralized-Weak", "#9467BD", "--", "v"),
     "centralized_paired": ("Centralized-Paired", "#D55E00", ":", "^"),
 }
 

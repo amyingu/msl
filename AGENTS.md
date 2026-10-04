@@ -18,5 +18,4 @@
 
 ## Git
 
-禁止自动执行 `git commit`、`git push`、`git reset`、`git checkout`。
-允许查看 `git status`、`git diff`、`git log`。
+除了发出明确命令同意你提交同步仓库，否则禁止自动执行 `git commit`、`git push`、`git reset`、`git checkout`，允许查看 `git status`、`git diff`、`git log`。

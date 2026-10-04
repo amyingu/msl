@@ -11,7 +11,7 @@ import numpy as np
 from sklearn.decomposition import PCA
 
 from msl.protocol import (
-    CENTRALIZED_CONDITION,
+    CENTRALIZED_CONDITIONS,
     DATASETS,
     ROUNDS,
     SCHEDULING_METHODS,
@@ -35,8 +35,8 @@ def _runs(source: Path, dataset: str, budget: int, method: str) -> list[tuple[in
     unit = DATASETS[dataset]["unit"]
     rows = []
     for seed in SEEDS:
-        if method == CENTRALIZED_CONDITION:
-            root = source / dataset / unit / CENTRALIZED_CONDITION / f"seed_{seed}"
+        if method in CENTRALIZED_CONDITIONS:
+            root = source / dataset / unit / method / f"seed_{seed}"
         else:
             root = source / dataset / unit / "training" / f"B{budget}" / f"seed_{seed}" / method
         final, curve = root / "metrics_final.json", root / "convergence.json"
@@ -136,7 +136,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                     "budget": budget,
                     "method": SCHEDULING_STYLE[method][0],
                     "seed": seed,
-                    "budget_applicable": method != CENTRALIZED_CONDITION,
+                    "budget_applicable": method not in CENTRALIZED_CONDITIONS,
                     "accuracy": final["accuracy"],
                     "macro_f1": final["macro_f1"],
                     "weighted_f1": final["weighted_f1"],
@@ -148,7 +148,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                     "budget": budget,
                     "method": SCHEDULING_STYLE[method][0],
                     "seed": seed,
-                    "budget_applicable": method != CENTRALIZED_CONDITION,
+                    "budget_applicable": method not in CENTRALIZED_CONDITIONS,
                     "full_modality_coverage": final.get("full_modality_coverage_rate"),
                 }
             )
@@ -201,7 +201,7 @@ def _export_budget(source: Path, dataset: str, budget: int, dest: Path) -> None:
                 "budget": budget,
                 "method": label,
                 "n_seeds": len(method_coverage),
-                "budget_applicable": method != CENTRALIZED_CONDITION,
+                "budget_applicable": method not in CENTRALIZED_CONDITIONS,
                 "full_modality_coverage_mean": coverage_mean,
                 "full_modality_coverage_sd": coverage_sd,
             }
@@ -352,7 +352,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
                         "budget": current_budget,
                         "method": SCHEDULING_STYLE[method][0],
                         "seed": seed,
-                        "budget_applicable": method != CENTRALIZED_CONDITION,
+                        "budget_applicable": method not in CENTRALIZED_CONDITIONS,
                         "macro_f1": final["macro_f1"],
                         "accuracy": final["accuracy"],
                     }
@@ -372,7 +372,7 @@ def export_dataset(source: Path, output: Path, dataset: str) -> None:
                 "budget": current_budget,
                 "method": label,
                 "n_seeds": len(subset),
-                "budget_applicable": method != CENTRALIZED_CONDITION,
+                "budget_applicable": method not in CENTRALIZED_CONDITIONS,
             }
             for metric in ("macro_f1", "accuracy"):
                 mean, sample_sd = _mean_std([float(item[metric]) for item in subset])

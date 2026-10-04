@@ -83,6 +83,7 @@ local/runs/scheduling/DISCOVERY_ALL_DONE.json
 ```bash
 python scripts/run_scheduling_parallel.py --workers 4 --device cuda
 python scripts/run_centralized_parallel.py --workers 4 --device cuda
+python scripts/run_centralized_parallel.py --condition centralized_weak --workers 4 --device cuda
 python scripts/run_scheduling.py
 ```
 
@@ -95,6 +96,8 @@ local/runs/scheduling/TRAINING_ALL_DONE.json
 其中必须有 `"status": "complete"`，且 `completed_runs` 与 `expected_runs` 都为 `216`。
 
 集中式配对基线另包含 `4 数据集 × 3 个种子 = 12` 组预算无关的运行，成功标志为 `local/runs/scheduling/CENTRALIZED_ALL_DONE.json`。该方法为每个真实模态使用一个在完整训练 split 上预训练 5 轮的 encoder，正式训练时按同一行索引读取严格配对的全部模态，并与原 `Stage3Server` 联合训练 200 轮。其同一组 seed 结果复用到三个预算页面，只作为集中式性能上界，不参与模态发现、调度覆盖率或 D2D 比较。
+
+`Centralized-Weak` 复用上述预训练 encoder、服务器初始化和训练参数，但每个模态从同一目标标签中独立抽取样本，不保留事件级对应关系，用于隔离严格配对本身的收益。其 12 组运行成功标志为 `local/runs/scheduling/CENTRALIZED_WEAK_ALL_DONE.json`，同样不受预算 B 影响。
 
 ### 3. D2D 的 HDC 与 LB 学习曲线
 

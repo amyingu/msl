@@ -15,6 +15,8 @@ from msl.discovery.pretrain import PRETRAIN_CONFIGS, checkpoint_payload, pretrai
 from msl.encoders import create_encoder
 from msl.protocol import (
     CENTRALIZED_CONDITION,
+    CENTRALIZED_CONDITIONS,
+    CENTRALIZED_WEAK_CONDITION,
     DATASETS,
     EVAL_EVERY,
     NUM_CLASSES,
@@ -29,6 +31,7 @@ from msl.train.trainer import seed_all, stable_seed
 RUN_DIRNAME = CENTRALIZED_CONDITION
 PRETRAIN_VERSION = "centralized-paired-pretrain-v1"
 TRAIN_PROTOCOL = "centralized-paired-v1"
+WEAK_TRAIN_PROTOCOL = "centralized-weak-v1"
 
 
 class BalancedPairedSampler:
@@ -69,6 +72,54 @@ class BalancedPairedSampler:
         return indices[order]
 
 
+class WeakLabelSampler:
+    """Draw independent modality rows while keeping the target label aligned."""
+
+    def __init__(self, labels: torch.Tensor, batch_size: int, seed: int):
+        self.labels = labels.detach().cpu().long()
+        self.batch_size = int(batch_size)
+        if self.batch_size <= 0:
+            raise ValueError("batch_size must be positive")
+        self.classes = sorted(int(value) for value in self.labels.unique().tolist())
+        if not self.classes:
+            raise ValueError("weak sampler requires at least one class")
+        self.pools = {label: torch.where(self.labels == label)[0] for label in self.classes}
+        self.generator = torch.Generator(device="cpu").manual_seed(int(seed))
+        self.remainder_cursor = 0
+
+    def _counts(self) -> dict[int, int]:
+        base, remainder = divmod(self.batch_size, len(self.classes))
+        counts = {label: base for label in self.classes}
+        if remainder:
+            rotated = self.classes[self.remainder_cursor :] + self.classes[: self.remainder_cursor]
+            for label in rotated[:remainder]:
+                counts[label] += 1
+            self.remainder_cursor = (self.remainder_cursor + remainder) % len(self.classes)
+        return counts
+
+    def _draw(self, pool: torch.Tensor, count: int) -> torch.Tensor:
+        if count <= int(pool.numel()):
+            order = torch.randperm(int(pool.numel()), generator=self.generator)[:count]
+            return pool[order]
+        offsets = torch.randint(0, int(pool.numel()), (count,), generator=self.generator)
+        return pool[offsets]
+
+    def sample(self, num_modalities: int) -> tuple[list[torch.Tensor], torch.Tensor]:
+        if int(num_modalities) <= 0:
+            raise ValueError("num_modalities must be positive")
+        counts = self._counts()
+        targets = torch.tensor(
+            [label for label in self.classes for _ in range(counts[label])],
+            dtype=torch.long,
+        )
+        indices = [
+            torch.cat([self._draw(self.pools[label], counts[label]) for label in self.classes])
+            for _ in range(int(num_modalities))
+        ]
+        order = torch.randperm(int(targets.numel()), generator=self.generator)
+        return [values[order] for values in indices], targets[order]
+
+
 def _source_signature(dest: Path) -> dict[str, dict[str, int]]:
     signature = {}
     for relative in (Path("dataset.pt"), Path("partition/partition.json")):
@@ -81,8 +132,16 @@ def centralized_root(source_root: Path, dataset: str) -> Path:
     return Path(source_root) / dataset / DATASETS[dataset]["unit"] / RUN_DIRNAME
 
 
-def centralized_run_dir(source_root: Path, dataset: str, seed: int) -> Path:
-    return centralized_root(source_root, dataset) / f"seed_{int(seed)}"
+def centralized_run_dir(
+    source_root: Path,
+    dataset: str,
+    seed: int,
+    condition: str = CENTRALIZED_CONDITION,
+) -> Path:
+    if condition not in CENTRALIZED_CONDITIONS:
+        raise ValueError(f"unsupported centralized condition: {condition}")
+    base = Path(source_root) / dataset / DATASETS[dataset]["unit"]
+    return base / condition / f"seed_{int(seed)}"
 
 
 def prepare_centralized_pretraining(
@@ -224,15 +283,18 @@ def evaluate_centralized(
     return _metrics(y_true, y_pred)
 
 
-def train_centralized_paired(
+def train_centralized(
     dataset: str,
     seed: int,
     source_root: Path,
+    condition: str,
     device: str = "auto",
 ) -> dict:
+    if condition not in CENTRALIZED_CONDITIONS:
+        raise ValueError(f"unsupported centralized condition: {condition}")
     spec = DATASETS[dataset]
     dest = Path(source_root) / dataset / spec["unit"]
-    out = centralized_run_dir(source_root, dataset, seed)
+    out = centralized_run_dir(source_root, dataset, seed, condition)
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(out)
     device_t = resolve_device(device)
@@ -255,7 +317,11 @@ def train_centralized_paired(
         lr=spec["server_lr"],
         weight_decay=TRAIN_DEFAULTS["weight_decay"],
     )
-    sampler = BalancedPairedSampler(train["labels"], spec["batch_size"], seed)
+    sampler = (
+        BalancedPairedSampler(train["labels"], spec["batch_size"], seed)
+        if condition == CENTRALIZED_CONDITION
+        else WeakLabelSampler(train["labels"], spec["batch_size"], seed)
+    )
     out.mkdir(parents=True)
     curves, steps = [], []
     training_seconds, updates = 0.0, 0
@@ -270,7 +336,7 @@ def train_centralized_paired(
         }
         curves.append(row)
         print(
-            f"centralized {dataset} seed={seed} round={round_index}: acc={row['accuracy']:.4f}",
+            f"{condition} {dataset} seed={seed} round={round_index}: acc={row['accuracy']:.4f}",
             flush=True,
         )
 
@@ -280,11 +346,22 @@ def train_centralized_paired(
         if device_t.type == "cuda":
             torch.cuda.synchronize(device_t)
         started = time.perf_counter()
-        indices = sampler.sample()
-        modality_batches = [values.index_select(0, indices).to(device_t) for values in train["modalities"]]
+        if condition == CENTRALIZED_CONDITION:
+            shared_indices = sampler.sample()
+            modality_indices = [shared_indices] * len(encoders)
+            labels = train["labels"].index_select(0, shared_indices).long()
+        else:
+            modality_indices, labels = sampler.sample(len(encoders))
+        modality_batches = [
+            values.index_select(0, indices).to(device_t)
+            for values, indices in zip(train["modalities"], modality_indices)
+        ]
         length_batches = [
             None if train_lengths is None else values.index_select(0, indices).long().to(device_t)
-            for values in ([None] * len(encoders) if train_lengths is None else train_lengths)
+            for values, indices in zip(
+                [None] * len(encoders) if train_lengths is None else train_lengths,
+                modality_indices,
+            )
         ]
         for encoder in encoders:
             encoder.train()
@@ -296,7 +373,7 @@ def train_centralized_paired(
             encoder_optimizers,
             modality_batches,
             length_batches,
-            train["labels"].index_select(0, indices).long().to(device_t),
+            labels.to(device_t),
             TRAIN_DEFAULTS["max_grad_norm"],
         )
         if device_t.type == "cuda":
@@ -309,14 +386,15 @@ def train_centralized_paired(
 
     final = {
         **curves[-1],
-        "condition": CENTRALIZED_CONDITION,
+        "condition": condition,
         "dataset": dataset,
         "seed": int(seed),
         "budget": None,
         "budget_applicable": False,
-        "paired_training": True,
+        "paired_training": condition == CENTRALIZED_CONDITION,
+        "alignment": "event_paired" if condition == CENTRALIZED_CONDITION else "label_weak",
         "modalities_per_batch": len(encoders),
-        "protocol": TRAIN_PROTOCOL,
+        "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
         "completed": True,
     }
     (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n", encoding="utf-8")
@@ -326,9 +404,27 @@ def train_centralized_paired(
         {
             "server": server.state_dict(),
             "encoders": [encoder.state_dict() for encoder in encoders],
-            "protocol": TRAIN_PROTOCOL,
+            "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
             "seed": int(seed),
         },
         out / "checkpoint_final.pt",
     )
     return final
+
+
+def train_centralized_paired(
+    dataset: str,
+    seed: int,
+    source_root: Path,
+    device: str = "auto",
+) -> dict:
+    return train_centralized(dataset, seed, source_root, CENTRALIZED_CONDITION, device)
+
+
+def train_centralized_weak(
+    dataset: str,
+    seed: int,
+    source_root: Path,
+    device: str = "auto",
+) -> dict:
+    return train_centralized(dataset, seed, source_root, CENTRALIZED_WEAK_CONDITION, device)
