@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from msl.protocol import CLIENTS_PER_MODALITY, DATASETS, NUM_CLASSES, PARTITION_SEED
+from msl.protocol import DATASETS, NUM_CLASSES
 
 PAMAP2_ACTIVITY_IDS = [1, 2, 3, 4, 5, 6, 7, 12, 13, 16, 17, 24]
 PLACEMENT_COLUMNS = {
@@ -266,7 +266,11 @@ def _iemocap(spec: dict) -> dict:
     sessions = torch.tensor([int(row["session_id"]) for row in rows], dtype=torch.long)
     payloads = []
     for name in spec["modalities"]:
-        payload = torch.load(processed / f"{name}.pt", map_location="cpu")
+        payload = torch.load(
+            processed / f"{name}.pt",
+            map_location="cpu",
+            weights_only=False,
+        )
         payload["features"] = payload["features"].to(dtype=torch.float32)
         payload["lengths"] = payload["lengths"].to(dtype=torch.long)
         payloads.append(payload)
@@ -301,14 +305,24 @@ def write_partition(out_dir: Path, dataset: str, payload: dict) -> None:
     names = payload["modality_names"]
     types = payload["modality_encoder_types"]
     shapes = payload["modality_input_shapes"]
+    clients_per_modality = int(spec["clients_per_modality"])
+    partition_seed = int(spec["partition_seed"])
     clients, truth = [], []
     n = 0
     for modality_id, name in enumerate(names):
-        for indices in split_clients(train["labels"], CLIENTS_PER_MODALITY, PARTITION_SEED + modality_id):
+        for indices in split_clients(train["labels"], clients_per_modality, partition_seed + modality_id):
             client_id = f"client_{n:03d}"
             clients.append({"client_id": client_id, "sample_indices": [int(v) for v in indices.tolist()]})
             truth.append({"client_id": client_id, "true_modality_id": modality_id, "true_modality_name": name})
             n += 1
+    expected = {
+        client_id: name
+        for name, client_ids in spec["client_assignments"].items()
+        for client_id in client_ids
+    }
+    actual = {row["client_id"]: row["true_modality_name"] for row in truth}
+    if actual != expected:
+        raise ValueError(f"generated client assignment does not match the frozen manifest for {dataset}")
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "partition.json").write_text(
         json.dumps(
@@ -316,9 +330,9 @@ def write_partition(out_dir: Path, dataset: str, payload: dict) -> None:
                 "dataset": dataset,
                 "unit": spec["unit"],
                 "split_protocol": "paper_holdout_v1",
-                "partition_seed": PARTITION_SEED,
+                "partition_seed": partition_seed,
                 "num_classes": NUM_CLASSES[dataset],
-                "clients_per_modality": CLIENTS_PER_MODALITY,
+                "clients_per_modality": clients_per_modality,
                 "modalities": [
                     {
                         "modality_id": i,
@@ -368,8 +382,9 @@ def reconstruct_clients(partition: dict, dataset_payload: dict) -> list[dict]:
 
 
 def _truth_rows(partition: dict) -> list[dict]:
+    clients_per_modality = int(partition["clients_per_modality"])
     return [
-        {"client_id": client["client_id"], "true_modality_id": i // CLIENTS_PER_MODALITY, "true_modality_name": partition["modalities"][i // CLIENTS_PER_MODALITY]["modality_name"]}
+        {"client_id": client["client_id"], "true_modality_id": i // clients_per_modality, "true_modality_name": partition["modalities"][i // clients_per_modality]["modality_name"]}
         for i, client in enumerate(partition["clients"])
     ]
 
@@ -395,9 +410,8 @@ def test_payload(dataset_payload: dict) -> dict:
 def build_holdout(dataset: str, output_root: Path) -> Path:
     spec = DATASETS[dataset]
     payload = LOADERS[dataset](spec)
-    artifact = output_root / dataset / spec["unit"]
+    artifact = output_root / dataset
     artifact.mkdir(parents=True, exist_ok=True)
     torch.save(payload, artifact / "dataset.pt")
     write_partition(artifact / "partition", dataset, payload)
-    (artifact / "prepared.json").write_text(json.dumps({"dataset": dataset, "unit": spec["unit"]}, indent=2) + "\n")
     return artifact

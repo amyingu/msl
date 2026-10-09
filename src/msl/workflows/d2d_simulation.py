@@ -4,12 +4,10 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
-import json
 from pathlib import Path
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
 
 from msl.d2d.formal import (
@@ -33,16 +31,13 @@ def main() -> None:
     parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
     parser.add_argument("--run-root", type=Path, default=RUN_ROOT)
     parser.add_argument("--trace-root", type=Path, default=FORMAL_ROOT)
-    parser.add_argument("--output-root", type=Path, default=Path("output/d2d/dynamic_cluster_slots"))
+    parser.add_argument("--output-root", type=Path, default=Path("local/results/output/d2d"))
     parser.add_argument("--stage-profile", type=Path, default=STAGE_PROFILE)
     parser.add_argument("--server-profile", type=Path, default=SERVER_PROFILE)
     parser.add_argument("--hdc-profile", type=Path, default=HDC_PROFILE)
     args = parser.parse_args()
     datasets = dataset_names() if args.dataset == "all" else (args.dataset,)
-    final_marker = args.run_root / "ALL_EXPERIMENTS_DONE.json"
     is_complete_matrix = args.dataset == "all" and args.multiplier is None and args.phase == "all"
-    if is_complete_matrix:
-        final_marker.unlink(missing_ok=True)
     if args.phase in ("all", "trace"):
         for dataset in datasets:
             multipliers = scheduling_multipliers() if args.multiplier is None else (args.multiplier,)
@@ -67,29 +62,12 @@ def main() -> None:
             for multiplier in scheduling_multipliers()
         ]
         expected_outputs = [
-            args.output_root / dataset / f"M{multiplier}" / "final_metrics.xlsx"
+            args.output_root / dataset / "final_metrics.xlsx"
             for dataset in datasets
-            for multiplier in scheduling_multipliers()
         ]
-        prerequisites = [args.run_root / "HDC_ALL_DONE.json", args.run_root / "LB_ALL_DONE.json"]
-        missing = [str(path) for path in (*prerequisites, *expected_summaries, *expected_outputs) if not path.is_file()]
+        missing = [str(path) for path in (*expected_summaries, *expected_outputs) if not path.is_file()]
         if missing:
             raise RuntimeError(f"cannot mark complete; missing {len(missing)} artifacts: {missing}")
-        final_marker.write_text(
-            json.dumps(
-                {
-                    "status": "complete",
-                    "hdc_runs": 36,
-                    "lb_runs": 36,
-                    "trace_summaries": len(expected_summaries),
-                    "output_groups": len(expected_outputs),
-                    "completed_at": datetime.now(timezone.utc).isoformat(),
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
         print(f"ALL_EXPERIMENTS_DONE summaries={len(expected_summaries)} outputs={len(expected_outputs)}", flush=True)
 
 

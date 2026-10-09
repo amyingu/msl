@@ -14,7 +14,7 @@ from torch import nn
 
 from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
 from msl.device import resolve_device
-from msl.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, RUN_DIRNAME, sequence_layout
+from msl.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, sequence_layout
 from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
 from msl.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
@@ -153,7 +153,7 @@ def _encode_all(
 
 
 def hdc_cache_path(run_root: Path, dataset: str) -> Path:
-    return Path(run_root) / "cache" / "hdc" / dataset / DATASETS[dataset]["unit"] / "encoded.pt"
+    return Path(run_root) / "cache" / "hdc" / dataset / "encoded.pt"
 
 
 def prepare_hdc_cache(
@@ -164,7 +164,7 @@ def prepare_hdc_cache(
 ) -> Path:
     """Encode every fixed train/test sample once and persist packed uint8 payloads."""
     spec = DATASETS[dataset]
-    dest = Path(source_root) / dataset / spec["unit"]
+    dest = Path(source_root) / dataset
     cache_path = hdc_cache_path(run_root, dataset)
     manifest_path = cache_path.with_suffix(".json")
     signature = _source_signature(dest)
@@ -254,7 +254,7 @@ def _load_hdc_clients(
     cached = torch.load(cache_path, map_location="cpu", weights_only=False)
     if cached.get("cache_version") != CACHE_VERSION or cached.get("dataset") != dataset:
         raise ValueError(f"stale HDC cache: {cache_path}")
-    assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
+    assignments = None if method == "random" else _load_assignments(dest / "clustering" / "assignments.csv", method)
     clients = []
     for client_id, item in sorted(cached["clients"].items()):
         name = str(item["true_modality_name"])
@@ -282,7 +282,7 @@ def train_hdc(
     multiplier: int = 1,
 ) -> dict:
     spec = DATASETS[dataset]
-    dest = Path(source_root) / dataset / spec["unit"]
+    dest = Path(source_root) / dataset
     method = "isodata" if condition == "random" else condition
     multiplier = int(multiplier)
     device_t = resolve_device(device)
@@ -301,8 +301,8 @@ def train_hdc(
         groups,
         random_reference_groups=loaded_groups if condition == "random" else None,
     )
-    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / condition
-    if out.exists() and any(out.iterdir()):
+    out = Path(run_root) / dataset / f"M{multiplier}" / f"seed_{seed}" / "hdc.json"
+    if out.exists():
         raise FileExistsError(out)
     if condition != "random":
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
@@ -323,7 +323,7 @@ def train_hdc(
     core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     server = ModalityHDCServer(core, hd_dim=HD_DIM).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    out.mkdir(parents=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
 
@@ -399,18 +399,8 @@ def train_hdc(
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
-    (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
-    (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
-    (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save(
-        {
-            "server": server.state_dict(),
-            "protocol": PROTOCOL_NAME,
-            "budget": budget,
-            "multiplier": multiplier,
-            "q_hat": q_hat,
-            "fusion_slots": num_slots,
-        },
-        out / "checkpoint_final.pt",
+    out.write_text(
+        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return final

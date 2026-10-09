@@ -5,26 +5,22 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import datetime, timezone
-import json
 import multiprocessing as mp
 from pathlib import Path
-import shutil
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
 
-from msl.hdc.config import RUN_DIRNAME
-from msl.protocol import DATASETS, SEEDS, dataset_names, scheduling_multipliers
+from msl.protocol import SEEDS, dataset_names, scheduling_multipliers
 
-DEFAULT_SOURCE = Path("local/runs/scheduling/dynamic_cluster_slots")
-DEFAULT_RUNS = Path("local/runs/d2d")
+DEFAULT_SOURCE = Path("local/results/runs/scheduling")
+DEFAULT_RUNS = Path("local/results/runs/d2d")
 
 
 def _run_dir(root: Path, dataset: str, multiplier: int, seed: int) -> Path:
-    return root / dataset / DATASETS[dataset]["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / "isodata"
+    return root / dataset / f"M{multiplier}" / f"seed_{seed}" / "hdc.json"
 
 
 def _jobs(run_root: Path) -> tuple[list[tuple[str, int, int]], list[Path]]:
@@ -32,7 +28,7 @@ def _jobs(run_root: Path) -> tuple[list[tuple[str, int, int]], list[Path]]:
     for dataset in dataset_names():
         for multiplier in scheduling_multipliers():
             for seed in SEEDS:
-                metrics = _run_dir(run_root, dataset, multiplier, int(seed)) / "metrics_final.json"
+                metrics = _run_dir(run_root, dataset, multiplier, int(seed))
                 expected.append(metrics)
                 if not metrics.is_file():
                     pending.append((dataset, multiplier, int(seed)))
@@ -43,14 +39,13 @@ def _run_one(dataset: str, multiplier: int, seed: int, source_root: str, run_roo
     from msl.hdc.train import train_hdc
 
     output = _run_dir(Path(run_root), dataset, multiplier, seed)
-    if (output / "metrics_final.json").is_file():
+    if output.is_file():
         return f"skip HDC {dataset} M={multiplier} seed={seed}"
-    if output.exists():
-        shutil.rmtree(output)
+    output.unlink(missing_ok=True)
     label = f"HDC {dataset} M={multiplier} seed={seed}"
     print(f"start {label}", flush=True)
     train_hdc(dataset, "isodata", seed, Path(source_root), Path(run_root), device=device, multiplier=multiplier)
-    if not (output / "metrics_final.json").is_file():
+    if not output.is_file():
         raise RuntimeError(f"missing metrics after {label}")
     return f"done {label}"
 
@@ -71,11 +66,8 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         raise ValueError("workers must be between 1 and 4")
-    marker = args.run_root / "HDC_ALL_DONE.json"
-    marker.unlink(missing_ok=True)
     initial_pending, expected = _jobs(args.run_root)
     workers = min(args.workers, max(1, len(initial_pending)))
-    attempts = []
     context = mp.get_context("spawn")
     pending_datasets = sorted({dataset for dataset, _, _ in initial_pending})
     for dataset in pending_datasets:
@@ -126,14 +118,6 @@ def main() -> int:
                     print(f"FAILED HDC {job}: {exc!r}", flush=True)
                     traceback.print_exc()
         remaining, _ = _jobs(args.run_root)
-        attempts.append(
-            {
-                "workers": active_workers,
-                "started_pending": len(pending),
-                "remaining": len(remaining),
-                "errors": errors,
-            }
-        )
         if not remaining:
             break
         if not errors:
@@ -146,22 +130,6 @@ def main() -> int:
     missing = [str(path) for path in expected if not path.is_file()]
     if missing:
         raise RuntimeError(f"HDC incomplete after queue: {len(missing)} missing")
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(
-        json.dumps(
-            {
-                "status": "complete",
-                "completed_runs": len(expected),
-                "expected_runs": len(expected),
-                "initially_pending": len(initial_pending),
-                "attempts": attempts,
-                "completed_at": datetime.now(timezone.utc).isoformat(),
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
     print(f"HDC_ALL_DONE completed={len(expected)}/{len(expected)}", flush=True)
     return 0
 

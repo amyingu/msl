@@ -1,13 +1,13 @@
 from torch import nn
 
-from msl.train.fusion import GroupSlotConcatFusion
+from msl.train.fusion import DynamicGroupConcatFusion
 
 
 class Stage3Server(nn.Module):
     def __init__(self, num_classes: int, dropout: float, num_slots: int):
         super().__init__()
         self.projection = nn.Sequential(nn.Linear(128, 128), nn.LayerNorm(128), nn.GELU())
-        self.fusion = GroupSlotConcatFusion(num_slots=int(num_slots))
+        self.fusion = DynamicGroupConcatFusion(num_slots=int(num_slots))
         self.backbone = nn.Sequential(nn.Linear(128, 128), nn.GELU(), nn.Dropout(float(dropout)))
         self.classifier = nn.Linear(128, int(num_classes))
 

@@ -19,9 +19,9 @@ def test_forward_sync_broken_axis_uses_largest_scale_gap():
 
 def test_round_time_rows_summarize_complete_trace(tmp_path):
     policies = tuple(POLICIES)
-    trace_dir = tmp_path / "uci_har" / "M1" / "traces"
+    trace_dir = tmp_path / "uci_har" / "M1" / "seed_101"
     trace_dir.mkdir(parents=True)
-    with (trace_dir / "seed_101.jsonl").open("w") as handle:
+    with (trace_dir / "trace.jsonl").open("w") as handle:
         for round_index in (1, 2):
             for policy_index, policy in enumerate(policies):
                 handle.write(
@@ -64,7 +64,7 @@ def test_budget_channel_configs_cover_rotating_extra_modality():
 def test_d2d_export_is_multiplier_scoped_and_one_table_per_workbook(tmp_path):
     trace_root = tmp_path / "traces"
     source = trace_root / "uci_har" / "M1"
-    (source / "traces").mkdir(parents=True)
+    source.mkdir(parents=True)
     convergence = {
         policy: [
             {"round": 0, "time_mean_s": 0.0, "time_std_s": 0.0, "macro_f1_mean": 0.1, "macro_f1_std": 0.0},
@@ -118,7 +118,9 @@ def test_d2d_export_is_multiplier_scoped_and_one_table_per_workbook(tmp_path):
     }
     (source / "summary.json").write_text(json.dumps(summary))
     for seed in (101, 202, 303):
-        with (source / "traces" / f"seed_{seed}.jsonl").open("w") as handle:
+        seed_root = source / f"seed_{seed}"
+        seed_root.mkdir(parents=True)
+        with (seed_root / "trace.jsonl").open("w") as handle:
             for policy in POLICIES:
                 arrival = 10.0 if policy == "hdc" else 1.0
                 row = {
@@ -140,21 +142,19 @@ def test_d2d_export_is_multiplier_scoped_and_one_table_per_workbook(tmp_path):
                 handle.write(json.dumps(row) + "\n")
     output = tmp_path / "output"
     export_multiplier(trace_root, output, "uci_har", 1)
-    dest = output / "uci_har" / "M1"
+    dest = output / "uci_har"
     assert {path.name for path in dest.glob("*.xlsx")} == {
         "time_to_target.xlsx",
-        "convergence_round.xlsx",
+        "convergence.xlsx",
         "final_metrics.xlsx",
-        "forward_sync_summary.xlsx",
-        "forward_sync_clients.xlsx",
-        "round_time_comparison.xlsx",
-        "round_time_by_seed.xlsx",
-        "final_metrics_summary.xlsx",
-        "d2d_systems_by_seed.xlsx",
+        "forward_sync.xlsx",
+        "round_time.xlsx",
+        "summary.xlsx",
+        "system_metrics.xlsx",
     }
     for path in dest.glob("*.xlsx"):
         assert load_workbook(path, read_only=True).sheetnames == ["data"]
-    assert (dest / "figures/macro_f1_vs_round.pdf").is_file()
-    assert (dest / "figures/macro_f1_vs_time.pdf").is_file()
-    assert (dest / "figures/forward_sync_clients.pdf").is_file()
-    assert (dest / "figures/round_time_comparison.pdf").is_file()
+    assert (dest / "figures/M1_macro_f1_round.pdf").is_file()
+    assert (dest / "figures/M1_macro_f1_time.pdf").is_file()
+    assert (dest / "figures/M1_forward_sync.pdf").is_file()
+    assert (dest / "figures/M1_round_time.pdf").is_file()

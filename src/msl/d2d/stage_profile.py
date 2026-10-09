@@ -16,8 +16,8 @@ from msl.d2d.stages import run_all_stages, run_stage, stage_specs
 from msl.encoders import create_encoder
 from msl.protocol import DATASETS
 
-OUTPUT = Path("local/runs/d2d/profiles/stage_profiles_formal.json")
-SOURCE_ROOT = Path("local/runs/scheduling/dynamic_cluster_slots")
+OUTPUT = Path("local/results/runs/d2d/profiles/client_stages.json")
+SOURCE_ROOT = Path("local/results/runs/scheduling")
 
 
 def _tensor_bytes(t: torch.Tensor) -> float:
@@ -141,7 +141,7 @@ def profile_dataset(
     repeats: int = 8,
 ) -> list[dict]:
     spec = DATASETS[dataset]
-    dataset_path = source_root / dataset / str(spec["unit"]) / "dataset.pt"
+    dataset_path = source_root / dataset / "dataset.pt"
     if not dataset_path.is_file():
         raise FileNotFoundError(f"missing fresh scheduling dataset: {dataset_path}")
     payload = torch.load(dataset_path, map_location="cpu", weights_only=False)

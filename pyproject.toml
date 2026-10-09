@@ -6,7 +6,10 @@ build-backend = "setuptools.build_meta"
 name = "msl"
 version = "1.0.0"
 description = "Unimodal-client multimodal split learning with unknown-Q cluster discovery"
+readme = "README.md"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
+authors = [{name = "haoshuang"}]
 dependencies = [
     "torch>=2.0.0",
     "torchaudio>=2.0.0",
@@ -21,6 +24,7 @@ dependencies = [
     "timm>=0.9.0",
     "opencv-python>=4.8.0",
     "Pillow>=9.5.0",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]

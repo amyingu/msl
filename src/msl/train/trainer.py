@@ -32,7 +32,6 @@ from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
 from msl.train.split_learning import split_learning_step
 
-SERVER_INIT_TAG = "group_slot_concat"
 DYNAMIC_SERVER_INIT_TAG = "dynamic_group_slot_concat_v1"
 
 
@@ -67,16 +66,20 @@ def seed_all(seed: int) -> None:
         torch.cuda.manual_seed_all(int(seed))
 
 
-def _load_assignments(path: Path) -> dict[str, int]:
+def _load_assignments(path: Path, method: str) -> dict[str, int]:
     with path.open(newline="", encoding="utf-8") as handle:
-        return {row["client_id"]: int(row["pred_cluster"]) for row in csv.DictReader(handle)}
+        return {
+            row["client_id"]: int(row["pred_cluster"])
+            for row in csv.DictReader(handle)
+            if row["method"] == method
+        }
 
 
 def _load_clients(dataset: str, dest: Path, method: str, device: torch.device, spec: dict) -> list[ClientState]:
     partition = json.loads((dest / "partition" / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     raw = reconstruct_clients(partition, payload)
-    assignments = None if method == "random" else _load_assignments(dest / "discovery" / method / "assignments.csv")
+    assignments = None if method == "random" else _load_assignments(dest / "clustering" / "assignments.csv", method)
     clients = []
     for item in raw:
         ckpt = torch.load(dest / "fingerprints" / "client_encoders" / f"{item['client_id']}.pt", map_location=device, weights_only=False)
@@ -173,11 +176,11 @@ def train_one(
     multiplier: int = 1,
 ) -> dict:
     spec = DATASETS[dataset]
-    dest = Path(output_root) / dataset / spec["unit"]
+    dest = Path(output_root) / dataset
     method = "isodata" if condition == "random" else condition
     multiplier = int(multiplier)
-    out = dest / "training" / f"M{multiplier}" / f"seed_{seed}" / condition
-    if out.exists() and any(out.iterdir()):
+    out = dest / "training" / f"M{multiplier}" / f"seed_{seed}" / f"{condition}.json"
+    if out.exists():
         raise FileExistsError(out)
     device_t = resolve_device(device)
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
@@ -220,7 +223,7 @@ def train_one(
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)
-    out.mkdir(parents=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
 
@@ -293,23 +296,8 @@ def train_one(
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
-    (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
-    (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
-    (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save(
-        {
-            "server": server.state_dict(),
-            "protocol": {
-                "condition": condition,
-                "seed": seed,
-                "budget": budget,
-                "multiplier": multiplier,
-                "q_hat": q_hat,
-                "fusion_protocol": FUSION_PROTOCOL,
-                "fusion_slots": num_slots,
-                "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
-            },
-        },
-        out / "checkpoint_final.pt",
+    out.write_text(
+        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return final

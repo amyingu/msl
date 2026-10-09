@@ -7,29 +7,6 @@ from dataclasses import dataclass
 import numpy as np
 from sklearn.cluster import KMeans
 
-FROZEN_ISODATA_THRESHOLDS: dict[str, dict[str, float]] = {
-    "uci_har": {
-        "split_std_threshold": 1.3166753135621547,
-        "merge_center_distance_threshold": 0.46232569217681885,
-        "split_gamma": 0.25,
-    },
-    "mhealth": {
-        "split_std_threshold": 1.016839660704136,
-        "merge_center_distance_threshold": 0.9094382375478745,
-        "split_gamma": 0.5,
-    },
-    "pamap2": {
-        "split_std_threshold": 0.6249999701976776,
-        "merge_center_distance_threshold": 8.970573133230209,
-        "split_gamma": 0.5,
-    },
-    "iemocap": {
-        "split_std_threshold": 0.5953902108594775,
-        "merge_center_distance_threshold": 2.0853008441627026,
-        "split_gamma": 0.5,
-    },
-}
-
 @dataclass(frozen=True)
 class ISODATAParams:
     split_std_threshold: float
@@ -43,24 +20,6 @@ class ISODATAParams:
     schedule: str = "alternate_split_merge"
     random_state: int = 42
     n_init: int = 10
-
-
-def frozen_params_for_dataset(dataset: str) -> ISODATAParams:
-    if dataset not in FROZEN_ISODATA_THRESHOLDS:
-        raise RuntimeError(
-            f"ISODATA thresholds for dataset={dataset!r} are not frozen. "
-            "Run development search and obtain approval before formal ISODATA discovery."
-        )
-    config = FROZEN_ISODATA_THRESHOLDS[dataset]
-    required = {"split_std_threshold", "merge_center_distance_threshold", "split_gamma"}
-    if set(config) != required:
-        raise RuntimeError(f"Invalid frozen ISODATA config fields for dataset={dataset!r}: {sorted(config)}")
-    return ISODATAParams(
-        split_std_threshold=float(config["split_std_threshold"]),
-        merge_center_distance_threshold=float(config["merge_center_distance_threshold"]),
-        split_gamma=float(config["split_gamma"]),
-    )
-
 
 def relabel_contiguous(labels: np.ndarray) -> np.ndarray:
     labels = np.asarray(labels, dtype=int)

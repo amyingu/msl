@@ -20,19 +20,18 @@ from msl.d2d.frozen_world import (
 )
 from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset
 from msl.d2d.costs import StageCost
-from msl.hdc.config import RUN_DIRNAME as HDC_RUN_DIRNAME
 from msl.hdc.config import HD_DIM
 from msl.quality_targets import TARGET_LEVELS, dataset_thresholds, load_quality_targets
 from msl.protocol import DATASETS, EVAL_EVERY, ROUNDS, SEEDS, scheduling_multipliers
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.trainer import scheduling_plan
 
-SOURCE_ROOT = Path("local/runs/scheduling/dynamic_cluster_slots")
-RUN_ROOT = Path("local/runs/d2d")
-STAGE_PROFILE = RUN_ROOT / "profiles/stage_profiles_formal.json"
-SERVER_PROFILE = RUN_ROOT / "profiles/server_profiles_formal.json"
-HDC_PROFILE = RUN_ROOT / "profiles/hdc_encoder_profiles.csv"
-FORMAL_ROOT = RUN_ROOT / "traces"
+SOURCE_ROOT = Path("local/results/runs/scheduling")
+RUN_ROOT = Path("local/results/runs/d2d")
+STAGE_PROFILE = RUN_ROOT / "profiles/client_stages.json"
+SERVER_PROFILE = RUN_ROOT / "profiles/server.json"
+HDC_PROFILE = RUN_ROOT / "profiles/hdc.csv"
+FORMAL_ROOT = RUN_ROOT
 POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 POLICY_LABELS = {
     "ours_no_d2d": "Ours-no-D2D",
@@ -60,9 +59,13 @@ def compute_seconds(cycles_per_sample: float, n_samples: int, frequency_hz: floa
     return float(cycles_per_sample) * int(n_samples) / float(frequency_hz)
 
 
-def _read_csv_map(path: Path, value_key: str) -> dict[str, int]:
+def _read_csv_map(path: Path, value_key: str, method: str | None = None) -> dict[str, int]:
     with path.open(newline="", encoding="utf-8") as handle:
-        return {str(row["client_id"]): int(row[value_key]) for row in csv.DictReader(handle)}
+        return {
+            str(row["client_id"]): int(row[value_key])
+            for row in csv.DictReader(handle)
+            if method is None or row.get("method") == method
+        }
 
 
 def _read_truth(path: Path) -> dict[str, str]:
@@ -555,16 +558,14 @@ def _round_trace(
 
 
 def _curve_path(output_root: Path, dataset: str, multiplier: int, seed: int, policy: str) -> Path:
-    unit = DATASETS[dataset]["unit"]
     if policy in ("ours_no_d2d", "ours_d2d"):
-        dirname = "training"
+        return output_root / dataset / "training" / f"M{multiplier}" / f"seed_{seed}" / "isodata.json"
     elif policy == "load_balance":
-        dirname = "load_balance_stratified"
+        return output_root / dataset / f"M{multiplier}" / f"seed_{seed}" / "load_balance.json"
     elif policy == "hdc":
-        dirname = HDC_RUN_DIRNAME
+        return output_root / dataset / f"M{multiplier}" / f"seed_{seed}" / "hdc.json"
     else:  # pragma: no cover
         raise KeyError(policy)
-    return output_root / dataset / unit / dirname / f"M{multiplier}" / f"seed_{seed}" / "isodata" / "convergence.json"
 
 
 def _first_hit(curve: list[dict], threshold: float) -> int | None:
@@ -627,9 +628,10 @@ def simulate_dataset(
     profiles = load_stage_profiles(stage_profile)
     hdc_profiles = load_hdc_profiles(hdc_profile)
     server_profiles = json.loads(server_profile.read_text(encoding="utf-8"))["rows"]
-    unit = DATASETS[dataset]["unit"]
-    source = source_root / dataset / unit
-    groups = canonicalize_groups(_read_csv_map(source / "discovery" / "isodata" / "assignments.csv", "pred_cluster"))
+    source = source_root / dataset
+    groups = canonicalize_groups(
+        _read_csv_map(source / "clustering" / "assignments.csv", "pred_cluster", method="isodata")
+    )
     q_hat, budget = scheduling_plan("isodata", multiplier, groups)
     truth = _read_truth(source / "partition" / "true-modality.csv")
     clients = sorted(groups)
@@ -638,8 +640,7 @@ def simulate_dataset(
     partition = json.loads((source / "partition" / "partition.json").read_text())
     client_samples = {str(row["client_id"]): len(row["sample_indices"]) for row in partition["clients"]}
     dest = formal_root / dataset / f"M{multiplier}"
-    (dest / "traces").mkdir(parents=True, exist_ok=True)
-    (dest / "world").mkdir(parents=True, exist_ok=True)
+    dest.mkdir(parents=True, exist_ok=True)
     all_traces: dict[int, dict[str, list[dict]]] = {}
     hdc_preprocessing_by_seed: dict[int, float] = {}
     topology_by_seed: dict[int, dict[str, float]] = {}
@@ -669,9 +670,9 @@ def simulate_dataset(
                 "hdc_preprocessing_s": hdc_preprocessing_by_seed[int(seed)],
             }
         )
-        (dest / "world" / f"seed_{seed}.json").write_text(
-            json.dumps(world_payload, indent=2) + "\n"
-        )
+        seed_root = dest / f"seed_{seed}"
+        seed_root.mkdir(parents=True, exist_ok=True)
+        (seed_root / "world.json").write_text(json.dumps(world_payload, indent=2) + "\n")
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, int(seed))
         by_policy = {policy: [] for policy in POLICIES}
         for round_index in range(1, ROUNDS + 1):
@@ -692,7 +693,7 @@ def simulate_dataset(
                 by_policy[policy].append(rows[policy])
         _audit_seed_trace(by_policy)
         all_traces[int(seed)] = by_policy
-        trace_path = dest / "traces" / f"seed_{seed}.jsonl"
+        trace_path = seed_root / "trace.jsonl"
         with trace_path.open("w", encoding="utf-8") as handle:
             for round_index in range(ROUNDS):
                 for policy in POLICIES:
@@ -741,7 +742,7 @@ def summarize_dataset(
             curve_path = next((path for path in candidates if path.is_file()), None)
             if curve_path is None:
                 raise FileNotFoundError(f"missing {policy} curve: {candidates}")
-            curve = json.loads(curve_path.read_text())
+            curve = json.loads(curve_path.read_text())["convergence"]
             round_times = [float(row["round_s"]) for row in traces[seed][policy]]
             preprocessing_s = float(hdc_preprocessing_by_seed[seed]) if policy == "hdc" else 0.0
             cumulative = [preprocessing_s]

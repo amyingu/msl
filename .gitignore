@@ -1,10 +1,5 @@
 /local/
-/results/
-/results-*/
-/results_*/
-/outputs/
-/output/
-/logs/
+/paper/
 .agents/
 .codex/
 
@@ -14,6 +9,13 @@ __pycache__/
 
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+build/
+dist/
+*.egg-info/
 
 .venv/
 venv/
@@ -30,6 +32,3 @@ Thumbs.db
 *.pth
 *.ckpt
 *.npy
-
-/nature-skills/
-/paper/

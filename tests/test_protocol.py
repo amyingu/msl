@@ -10,7 +10,7 @@ from msl.protocol import (
     TRAIN_CONDITIONS,
     scheduling_multipliers,
 )
-from msl.train.fusion import GroupSlotConcatFusion, slot_mean_pool
+from msl.train.fusion import DynamicGroupConcatFusion, slot_mean_pool
 from msl.train.trainer import evaluation_panels, fusion_slot_count, scheduling_plan
 import torch
 
@@ -33,7 +33,7 @@ def test_methods_and_discovery_q_max():
     assert SCHEDULING_METHODS == (*expected, "centralized_weak", "centralized_paired")
     assert Q_MAX == 8
     assert ISODATAParams(1.0, 1.0).q_max == 8
-    fusion = GroupSlotConcatFusion(num_slots=8)
+    fusion = DynamicGroupConcatFusion(num_slots=8)
     assert fusion.proj.in_features == 8 * 128
 
 
@@ -81,7 +81,7 @@ def test_slot_out_of_range():
     try:
         slot_mean_pool(x, mask, groups, 8)
     except ValueError as exc:
-        assert "outside the fixed slot range" in str(exc)
+        assert "outside the configured dynamic group range" in str(exc)
     else:
         raise AssertionError("expected out-of-range error")
 
@@ -102,7 +102,8 @@ def test_dynamic_fusion_rejects_noncanonical_group_ids():
         raise AssertionError("expected noncanonical group ids to fail")
 
 
-def test_isodata_pamap2_uses_placement_thresholds():
-    from msl.discovery.isodata import FROZEN_ISODATA_THRESHOLDS
+def test_isodata_has_no_dataset_specific_frozen_thresholds():
+    import msl.discovery.isodata as isodata
 
-    assert abs(FROZEN_ISODATA_THRESHOLDS["pamap2"]["split_std_threshold"] - 0.6249999701976776) < 1e-6
+    assert not hasattr(isodata, "FROZEN_ISODATA_THRESHOLDS")
+    assert not hasattr(isodata, "frozen_params_for_dataset")

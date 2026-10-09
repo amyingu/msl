@@ -18,8 +18,8 @@ from msl.train.scheduling import canonicalize_groups
 from msl.train.trainer import _load_assignments, scheduling_plan
 from msl.train.models import Stage3Server
 
-OUTPUT = Path("local/runs/d2d/profiles/server_profiles_formal.json")
-SOURCE_ROOT = Path("local/runs/scheduling/dynamic_cluster_slots")
+OUTPUT = Path("local/results/runs/d2d/profiles/server.json")
+SOURCE_ROOT = Path("local/results/runs/scheduling")
 
 
 def _one_neural(dataset: str, budget: int, num_slots: int) -> float:
@@ -43,7 +43,7 @@ def _one_neural(dataset: str, budget: int, num_slots: int) -> float:
 
 def _hdc_channels(dataset: str, source_root: Path) -> list[int]:
     spec = DATASETS[dataset]
-    payload = torch.load(source_root / dataset / spec["unit"] / "dataset.pt", map_location="cpu", weights_only=False)
+    payload = torch.load(source_root / dataset / "dataset.pt", map_location="cpu", weights_only=False)
     types = payload.get("modality_encoder_types") or ["time_series"] * len(payload["modality_names"])
     channels = []
     for values, encoder_type in zip(payload["train"]["modalities"], types):
@@ -110,7 +110,8 @@ def main() -> int:
         modality_channels = _hdc_channels(dataset, args.source_root)
         assignments = canonicalize_groups(
             _load_assignments(
-                args.source_root / dataset / DATASETS[dataset]["unit"] / "discovery/isodata/assignments.csv"
+                args.source_root / dataset / "clustering/assignments.csv",
+                "isodata",
             )
         )
         for multiplier in scheduling_multipliers():

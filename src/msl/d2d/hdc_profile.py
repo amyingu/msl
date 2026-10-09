@@ -16,7 +16,7 @@ from msl.hdc.encoder import MultimodalHDEncoder
 from msl.hdc.train import _encoder_metadata
 from msl.protocol import DATASETS
 
-HDC_PROFILE_CSV = Path("local/runs/d2d/profiles/hdc_encoder_profiles.csv")
+HDC_PROFILE_CSV = Path("local/results/runs/d2d/profiles/hdc.csv")
 
 
 def _time_encoder(
@@ -49,7 +49,7 @@ def profile_hdc_dataset(
     repeats: int = 3,
 ) -> list[dict]:
     spec = DATASETS[dataset]
-    dest = output_root / dataset / spec["unit"]
+    dest = output_root / dataset
     partition = json.loads((dest / "partition" / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     metadata = _encoder_metadata(dataset, payload, partition)
@@ -96,7 +96,7 @@ def profile_hdc_dataset(
 
 
 def profile_all_hdc(
-    output_root: Path = Path("local/runs/scheduling"),
+    output_root: Path = Path("local/results/runs/scheduling"),
     output: Path = HDC_PROFILE_CSV,
     cpu_id: int = 0,
     monitor_cpu_id: int = 1,
@@ -111,7 +111,7 @@ def profile_all_hdc(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source-root", type=Path, default=Path("local/runs/scheduling/dynamic_cluster_slots"))
+    parser.add_argument("--source-root", type=Path, default=Path("local/results/runs/scheduling"))
     parser.add_argument("--output", type=Path, default=HDC_PROFILE_CSV)
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)

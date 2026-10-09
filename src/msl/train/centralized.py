@@ -28,7 +28,6 @@ from msl.train.models import Stage3Server
 from msl.train.rng import preserve_rng_if_changed
 from msl.train.trainer import seed_all, stable_seed
 
-RUN_DIRNAME = CENTRALIZED_CONDITION
 PRETRAIN_VERSION = "centralized-paired-pretrain-v1"
 TRAIN_PROTOCOL = "centralized-paired-dynamic-q-slots-v2"
 WEAK_TRAIN_PROTOCOL = "centralized-weak-dynamic-q-slots-v2"
@@ -130,10 +129,10 @@ def _source_signature(dest: Path) -> dict[str, dict[str, int]]:
 
 
 def centralized_root(source_root: Path, dataset: str) -> Path:
-    return Path(source_root) / dataset / DATASETS[dataset]["unit"] / RUN_DIRNAME
+    return Path(source_root) / dataset / "_cache" / "centralized"
 
 
-def centralized_run_dir(
+def centralized_run_path(
     source_root: Path,
     dataset: str,
     seed: int,
@@ -141,8 +140,8 @@ def centralized_run_dir(
 ) -> Path:
     if condition not in CENTRALIZED_CONDITIONS:
         raise ValueError(f"unsupported centralized condition: {condition}")
-    base = Path(source_root) / dataset / DATASETS[dataset]["unit"]
-    return base / condition / f"seed_{int(seed)}"
+    label = "paired" if condition == CENTRALIZED_CONDITION else "weak"
+    return Path(source_root) / dataset / "training" / "centralized" / f"seed_{int(seed)}" / f"{label}.json"
 
 
 def prepare_centralized_pretraining(
@@ -152,7 +151,7 @@ def prepare_centralized_pretraining(
 ) -> Path:
     """Pretrain one full-split unimodal encoder per true modality and cache it."""
     spec = DATASETS[dataset]
-    dest = Path(source_root) / dataset / spec["unit"]
+    dest = Path(source_root) / dataset
     root = centralized_root(source_root, dataset) / "pretrained"
     manifest_path = root / "manifest.json"
     expected = {
@@ -294,9 +293,9 @@ def train_centralized(
     if condition not in CENTRALIZED_CONDITIONS:
         raise ValueError(f"unsupported centralized condition: {condition}")
     spec = DATASETS[dataset]
-    dest = Path(source_root) / dataset / spec["unit"]
-    out = centralized_run_dir(source_root, dataset, seed, condition)
-    if out.exists() and any(out.iterdir()):
+    dest = Path(source_root) / dataset
+    out = centralized_run_path(source_root, dataset, seed, condition)
+    if out.exists():
         raise FileExistsError(out)
     device_t = resolve_device(device)
     pretrained_root = prepare_centralized_pretraining(dataset, source_root, device_t)
@@ -324,7 +323,7 @@ def train_centralized(
         if condition == CENTRALIZED_CONDITION
         else WeakLabelSampler(train["labels"], spec["batch_size"], seed)
     )
-    out.mkdir(parents=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     curves, steps = [], []
     training_seconds, updates = 0.0, 0
 
@@ -401,19 +400,9 @@ def train_centralized(
         "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
         "completed": True,
     }
-    (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n", encoding="utf-8")
-    (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n", encoding="utf-8")
-    (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n", encoding="utf-8")
-    torch.save(
-        {
-            "server": server.state_dict(),
-            "encoders": [encoder.state_dict() for encoder in encoders],
-            "protocol": TRAIN_PROTOCOL if condition == CENTRALIZED_CONDITION else WEAK_TRAIN_PROTOCOL,
-            "fusion_slots": num_slots,
-            "slot_source": "true_modalities",
-            "seed": int(seed),
-        },
-        out / "checkpoint_final.pt",
+    out.write_text(
+        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return final
 

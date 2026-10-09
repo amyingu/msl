@@ -6,10 +6,16 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 
-from msl.protocol import CENTRALIZED_WEAK_CONDITION, DATASETS, SEEDS, dataset_names
+from msl.protocol import (
+    CENTRALIZED_WEAK_CONDITION,
+    DATASETS,
+    QUALITY_TARGET_LEVELS,
+    SEEDS,
+    dataset_names,
+)
 
 
-TARGET_LEVELS = (0.60, 0.75, 0.90)
+TARGET_LEVELS = QUALITY_TARGET_LEVELS
 TARGET_FILENAME = "QUALITY_TARGETS.json"
 
 
@@ -18,17 +24,11 @@ def build_quality_targets(run_root: Path) -> dict:
     for dataset in dataset_names():
         seed_references = {}
         for seed in SEEDS:
-            curve_path = (
-                run_root
-                / dataset
-                / DATASETS[dataset]["unit"]
-                / CENTRALIZED_WEAK_CONDITION
-                / f"seed_{seed}"
-                / "convergence.json"
-            )
+            curve_path = run_root / dataset / "training" / "centralized" / f"seed_{seed}" / "weak.json"
             if not curve_path.is_file():
                 raise FileNotFoundError(f"missing Centralized-Weak curve: {curve_path}")
-            curve = sorted(json.loads(curve_path.read_text(encoding="utf-8")), key=lambda row: int(row["round"]))
+            run = json.loads(curve_path.read_text(encoding="utf-8"))
+            curve = sorted(run["convergence"], key=lambda row: int(row["round"]))
             if len(curve) < 5:
                 raise ValueError(f"Centralized-Weak curve has fewer than five evaluations: {curve_path}")
             final_five = [float(row["macro_f1"]) for row in curve[-5:]]

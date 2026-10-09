@@ -1,0 +1,13 @@
+config_version: scheduling-dynamic-groups-1.0
+datasets: [uci_har, mhealth, pamap2, iemocap]
+formal_discovery_methods: [isodata, kmeans_2, kmeans_3, kmeans_4, gmm_bic]
+training_conditions: [random, kmeans_2, kmeans_3, kmeans_4, gmm_bic, isodata]
+centralized_conditions: [centralized_weak, centralized_paired]
+seeds: [101, 202, 303]
+rounds: 200
+eval_every: 20
+q_max: 8
+fusion_protocol: dynamic-discovered-group-slots-v1
+scheduling_multipliers: [1, 2, 3]
+quality_target_levels: [0.60, 0.75, 0.80, 0.90]
+training_defaults: {weight_decay: 0.0001, max_grad_norm: 5.0, panel_seed: 90210}

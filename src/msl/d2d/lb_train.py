@@ -30,9 +30,6 @@ from msl.train.trainer import (
     stable_seed,
 )
 
-RUN_DIRNAME = "load_balance_stratified"
-
-
 def train_lb(
     dataset: str,
     seed: int,
@@ -42,7 +39,7 @@ def train_lb(
     multiplier: int = 1,
 ) -> dict:
     spec = DATASETS[dataset]
-    dest = Path(source_root) / dataset / spec["unit"]
+    dest = Path(source_root) / dataset
     multiplier = int(multiplier)
     cfg = load_config()
     device_t = resolve_device(device)
@@ -52,8 +49,8 @@ def train_lb(
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
     q_hat, budget = scheduling_plan("isodata", multiplier, groups)
-    out = Path(run_root) / dataset / spec["unit"] / RUN_DIRNAME / f"M{multiplier}" / f"seed_{seed}" / "isodata"
-    if out.exists() and any(out.iterdir()):
+    out = Path(run_root) / dataset / f"M{multiplier}" / f"seed_{seed}" / "load_balance.json"
+    if out.exists():
         raise FileExistsError(out)
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     fusion_groups = groups
@@ -83,7 +80,7 @@ def train_lb(
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=q_hat).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
     test = test_payload(payload)
-    out.mkdir(parents=True)
+    out.parent.mkdir(parents=True, exist_ok=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
     coverages = []
@@ -169,18 +166,8 @@ def train_lb(
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
-    (out / "metrics_final.json").write_text(json.dumps(final, indent=2) + "\n")
-    (out / "convergence.json").write_text(json.dumps(curves, indent=2) + "\n")
-    (out / "rounds.json").write_text(json.dumps(steps, indent=2) + "\n")
-    torch.save(
-        {
-            "server": server.state_dict(),
-            "protocol": final["protocol"],
-            "budget": budget,
-            "multiplier": multiplier,
-            "q_hat": q_hat,
-            "fusion_slots": q_hat,
-        },
-        out / "checkpoint_final.pt",
+    out.write_text(
+        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+        encoding="utf-8",
     )
     return final

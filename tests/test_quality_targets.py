@@ -17,19 +17,19 @@ def _write_curves(root):
             path = (
                 root
                 / dataset
-                / DATASETS[dataset]["unit"]
-                / "centralized_weak"
+                / "training"
+                / "centralized"
                 / f"seed_{seed}"
-                / "convergence.json"
+                / "weak.json"
             )
             path.parent.mkdir(parents=True, exist_ok=True)
             values = [0.01 * index for index in range(6)] + [0.5 + 0.1 * seed_index + 0.01 * dataset_index] * 5
             path.write_text(
                 json.dumps(
-                    [
+                    {"convergence": [
                         {"round": 20 * index, "macro_f1": value}
                         for index, value in enumerate(values)
-                    ]
+                    ]}
                 ),
                 encoding="utf-8",
             )
@@ -51,10 +51,10 @@ def test_targets_require_all_centralized_weak_seeds(tmp_path):
     missing = (
         tmp_path
         / "uci_har"
-        / DATASETS["uci_har"]["unit"]
-        / "centralized_weak"
+        / "training"
+        / "centralized"
         / f"seed_{SEEDS[0]}"
-        / "convergence.json"
+        / "weak.json"
     )
     missing.unlink()
     with pytest.raises(FileNotFoundError, match="Centralized-Weak"):

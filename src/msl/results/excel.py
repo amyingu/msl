@@ -1,4 +1,4 @@
-"""One-result-per-workbook Excel output."""
+"""Write each result table as matching XLSX and CSV files."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ def write_xlsx(path: Path, rows: list[dict], columns: list[str] | None = None) -
     frame = pd.DataFrame(rows)
     if columns is not None:
         frame = frame.reindex(columns=columns)
+    frame.to_csv(path.with_suffix(".csv"), index=False, encoding="utf-8")
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         frame.to_excel(writer, sheet_name="data", index=False)
         sheet = writer.book["data"]

@@ -58,6 +58,14 @@ def pyplot():
     return plt
 
 
+def save_figure_formats(fig, path: Path, **kwargs) -> None:
+    """Save one canonical figure as vector PDF and preview PNG."""
+    pdf_path = Path(path).with_suffix(".pdf")
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(pdf_path, **kwargs)
+    fig.savefig(pdf_path.with_suffix(".png"), dpi=220, **kwargs)
+
+
 def finish_line_figure(fig, ax, title: str, handles, labels, ncol: int) -> None:
     ax.grid(True, linewidth=0.4, alpha=0.28)
     ax.set_axisbelow(True)

@@ -11,7 +11,7 @@ import numpy as np
 from msl.d2d.formal import POLICIES, POLICY_LABELS
 from msl.protocol import ROUNDS, SEEDS, dataset_names, scheduling_multipliers
 from msl.results.excel import write_xlsx
-from msl.results.style import D2D_BAR_COLORS, D2D_STYLE, finish_line_figure, pyplot
+from msl.results.style import D2D_BAR_COLORS, D2D_STYLE, finish_line_figure, pyplot, save_figure_formats
 
 ROUND_TIME_BAR_ORDER = ("ours_no_d2d", "ours_d2d", "load_balance", "hdc")
 
@@ -81,7 +81,7 @@ def _plot_round_convergence(summary: dict, path: Path) -> None:
         labels,
         2,
     )
-    fig.savefig(path, facecolor="white", bbox_inches="tight")
+    save_figure_formats(fig, path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
 
@@ -129,7 +129,7 @@ def _plot_time_convergence(summary: dict, path: Path) -> None:
         labels,
         2,
     )
-    fig.savefig(path, facecolor="white", bbox_inches="tight")
+    save_figure_formats(fig, path, facecolor="white", bbox_inches="tight")
     plt.close(fig)
 
 
@@ -264,18 +264,18 @@ def _plot_snapshot(rows: dict[str, dict], path: Path) -> None:
     labels = [D2D_STYLE[policy][0] for policy in POLICIES]
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.94), ncol=4, frameon=False)
     fig.subplots_adjust(left=0.12, right=0.985, bottom=0.14, top=0.80)
-    fig.savefig(path, facecolor="white")
+    save_figure_formats(fig, path, facecolor="white")
     plt.close(fig)
 
 
 def _round_time_seed_rows(trace_root: Path, dataset: str, multiplier: int) -> list[dict]:
     rows = []
-    source = Path(trace_root) / dataset / f"M{multiplier}" / "traces"
-    for path in sorted(source.glob("seed_*.jsonl")):
+    source = Path(trace_root) / dataset / f"M{multiplier}"
+    for path in sorted(source.glob("seed_*/trace.jsonl")):
         seed_values = {policy: [] for policy in POLICIES}
         for row in _trace_rows(path):
             seed_values[str(row["policy"])].append(float(row["round_s"]))
-        seed = int(path.stem.split("_")[-1])
+        seed = int(path.parent.name.split("_")[-1])
         for policy in POLICIES:
             samples = seed_values[policy]
             if not samples:
@@ -315,7 +315,7 @@ def _round_time_rows(trace_root: Path, dataset: str, multiplier: int) -> list[di
         seed_means = [float(row["round_time_mean_s"]) for row in policy_seed_rows]
         samples = [
             float(row["round_s"])
-            for path in sorted((Path(trace_root) / dataset / f"M{multiplier}" / "traces").glob("seed_*.jsonl"))
+            for path in sorted((Path(trace_root) / dataset / f"M{multiplier}").glob("seed_*/trace.jsonl"))
             for row in _trace_rows(path)
             if str(row["policy"]) == policy
         ]
@@ -436,37 +436,17 @@ def _plot_round_time_comparison(rows: list[dict], path: Path) -> None:
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=2, frameon=False)
     fig.supylabel("Mean Online Round Time (s)", x=0.025, fontsize=9)
     fig.subplots_adjust(left=0.16, right=0.97, bottom=0.10, top=0.76)
-    fig.savefig(path, facecolor="white")
+    save_figure_formats(fig, path, facecolor="white")
     plt.close(fig)
 
 
-def export_round_time_comparison(trace_root: Path, output_root: Path, dataset: str, multiplier: int) -> None:
-    rows = _round_time_rows(Path(trace_root), dataset, multiplier)
-    seed_rows = _round_time_seed_rows(Path(trace_root), dataset, multiplier)
-    dest = Path(output_root) / dataset / f"M{multiplier}"
-    figures = dest / "figures"
-    figures.mkdir(parents=True, exist_ok=True)
-    write_xlsx(
-        dest / "round_time_comparison.xlsx",
-        [{key: value for key, value in row.items() if key != "policy"} for row in rows],
-    )
-    write_xlsx(
-        dest / "round_time_by_seed.xlsx",
-        [{key: value for key, value in row.items() if key != "policy"} for row in seed_rows],
-    )
-    _plot_round_time_comparison(rows, figures / "round_time_comparison.pdf")
-
-
-def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multiplier: int) -> None:
+def _multiplier_rows(trace_root: Path, dataset: str, multiplier: int, figures: Path) -> dict[str, list[dict]]:
     source = trace_root / dataset / f"M{multiplier}"
     summary = json.loads((source / "summary.json").read_text(encoding="utf-8"))
-    dest = output_root / dataset / f"M{multiplier}"
-    figures = dest / "figures"
-    figures.mkdir(parents=True, exist_ok=True)
-    export_round_time_comparison(trace_root, output_root, dataset, multiplier)
-
     target_rows = [
         {
+            "dataset": dataset,
+            "multiplier": multiplier,
             "method": row["label"],
             "target_ratio": row["target"],
             "hits": row["hits"],
@@ -480,8 +460,6 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
         }
         for row in summary["time_to_target"]
     ]
-    write_xlsx(dest / "time_to_target.xlsx", target_rows)
-
     convergence = []
     final_metrics = []
     final_metrics_summary = []
@@ -489,6 +467,8 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
         for row in summary["convergence"][policy]:
             convergence.append(
                 {
+                    "dataset": dataset,
+                    "multiplier": multiplier,
                     "method": POLICY_LABELS[policy],
                     "round": row["round"],
                     "cumulative_time_mean_s": row["time_mean_s"],
@@ -501,6 +481,8 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
             point = summary["per_seed"][str(seed)]["policies"][policy]["points"][-1]
             final_metrics.append(
                 {
+                    "dataset": dataset,
+                    "multiplier": multiplier,
                     "seed": int(seed),
                     "method": POLICY_LABELS[policy],
                     "round": point["round"],
@@ -511,6 +493,8 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
         policy_finals = [row for row in final_metrics if row["method"] == POLICY_LABELS[policy]]
         final_metrics_summary.append(
             {
+                "dataset": dataset,
+                "multiplier": multiplier,
                 "method": POLICY_LABELS[policy],
                 "n_seeds": len(policy_finals),
                 "round": policy_finals[0]["round"],
@@ -520,27 +504,16 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
                 "macro_f1_sd": statistics.stdev(float(row["macro_f1"]) for row in policy_finals),
             }
         )
-    write_xlsx(dest / "convergence_round.xlsx", convergence)
-    write_xlsx(dest / "final_metrics.xlsx", final_metrics)
-    write_xlsx(dest / "final_metrics_summary.xlsx", final_metrics_summary)
-    write_xlsx(
-        dest / "forward_sync_summary.xlsx",
-        [
-            {
-                "method": row["label"],
-                "mean_s": row["mean_s"],
-                "std_s": row.get("std_s"),
-                "p95_s": row["p95_s"],
-                "max_s": row["max_s"],
-                "seeds": row.get("seeds"),
-                "distribution_observations": row.get("distribution_observations"),
-            }
-            for row in summary["forward_sync"]
-        ],
-    )
-    write_xlsx(dest / "d2d_systems_by_seed.xlsx", summary["d2d_systems"]["per_seed"])
-
-    trace = [row for seed in SEEDS for row in _trace_rows(source / "traces" / f"seed_{seed}.jsonl")]
+    forward_sync = [
+        {
+            "record_type": "summary", "dataset": dataset, "multiplier": multiplier,
+            "method": row["label"], "mean_s": row["mean_s"], "std_s": row.get("std_s"),
+            "p95_s": row["p95_s"], "max_s": row["max_s"], "seeds": row.get("seeds"),
+            "distribution_observations": row.get("distribution_observations"),
+        }
+        for row in summary["forward_sync"]
+    ]
+    trace = [row for seed in SEEDS for row in _trace_rows(source / f"seed_{seed}" / "trace.jsonl")]
     snapshot = _snapshot(trace)
     selected = sorted(snapshot["ours_no_d2d"]["selected"])
     snapshot_rows = []
@@ -549,6 +522,9 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
             bar = snapshot[policy]["forward_bars"][client_id]
             snapshot_rows.append(
                 {
+                    "record_type": "client_snapshot",
+                    "dataset": dataset,
+                    "multiplier": multiplier,
                     "seed": snapshot[policy]["seed"],
                     "round": snapshot[policy]["round"],
                     "client_id": client_id,
@@ -561,10 +537,41 @@ def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multipl
                     "cut": bar.get("cut"),
                 }
             )
-    write_xlsx(dest / "forward_sync_clients.xlsx", snapshot_rows)
-    _plot_round_convergence(summary, figures / "macro_f1_vs_round.pdf")
-    _plot_time_convergence(summary, figures / "macro_f1_vs_time.pdf")
-    _plot_snapshot(snapshot, figures / "forward_sync_clients.pdf")
+    forward_sync.extend(snapshot_rows)
+    round_summary = [
+        {"scope": "summary", **{key: value for key, value in row.items() if key != "policy"}}
+        for row in _round_time_rows(trace_root, dataset, multiplier)
+    ]
+    round_seed = [
+        {"scope": "seed", **{key: value for key, value in row.items() if key != "policy"}}
+        for row in _round_time_seed_rows(trace_root, dataset, multiplier)
+    ]
+    system_rows = [
+        {"dataset": dataset, "multiplier": multiplier, **row}
+        for row in summary["d2d_systems"]["per_seed"]
+    ]
+    _plot_round_time_comparison(_round_time_rows(trace_root, dataset, multiplier), figures / f"M{multiplier}_round_time.pdf")
+    _plot_round_convergence(summary, figures / f"M{multiplier}_macro_f1_round.pdf")
+    _plot_time_convergence(summary, figures / f"M{multiplier}_macro_f1_time.pdf")
+    _plot_snapshot(snapshot, figures / f"M{multiplier}_forward_sync.pdf")
+    return {
+        "final_metrics": final_metrics,
+        "summary": final_metrics_summary,
+        "convergence": convergence,
+        "time_to_target": target_rows,
+        "round_time": [*round_summary, *round_seed],
+        "forward_sync": forward_sync,
+        "system_metrics": system_rows,
+    }
+
+
+def export_multiplier(trace_root: Path, output_root: Path, dataset: str, multiplier: int) -> None:
+    """Export one multiplier into the same flat dataset-level schema."""
+    dest = Path(output_root) / dataset
+    figures = dest / "figures"
+    figures.mkdir(parents=True, exist_ok=True)
+    for name, rows in _multiplier_rows(Path(trace_root), dataset, int(multiplier), figures).items():
+        write_xlsx(dest / f"{name}.xlsx", rows)
 
 
 def export_d2d_results(
@@ -573,5 +580,16 @@ def export_d2d_results(
     datasets: tuple[str, ...] | list[str] | None = None,
 ) -> None:
     for dataset in dataset_names() if datasets is None else datasets:
+        dest = Path(output_root) / dataset
+        figures = dest / "figures"
+        figures.mkdir(parents=True, exist_ok=True)
+        combined = {
+            name: []
+            for name in ("final_metrics", "summary", "convergence", "time_to_target", "round_time", "forward_sync", "system_metrics")
+        }
         for multiplier in scheduling_multipliers():
-            export_multiplier(Path(trace_root), Path(output_root), dataset, multiplier)
+            rows = _multiplier_rows(Path(trace_root), dataset, multiplier, figures)
+            for name, values in rows.items():
+                combined[name].extend(values)
+        for name, values in combined.items():
+            write_xlsx(dest / f"{name}.xlsx", values)

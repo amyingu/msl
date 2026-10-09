@@ -5,24 +5,21 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import datetime, timezone
-import json
 import multiprocessing as mp
 from pathlib import Path
-import shutil
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
 
-from msl.protocol import DATASETS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers
+from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers
 
-DEFAULT_RUNS = Path("local/runs/scheduling")
+DEFAULT_RUNS = Path("local/results/runs/scheduling")
 
 
 def _run_dir(root: Path, dataset: str, multiplier: int, seed: int, condition: str) -> Path:
-    return root / dataset / DATASETS[dataset]["unit"] / "training" / f"M{multiplier}" / f"seed_{seed}" / condition
+    return root / dataset / "training" / f"M{multiplier}" / f"seed_{seed}" / f"{condition}.json"
 
 
 def _jobs(run_root: Path) -> tuple[list[tuple[str, int, int, str]], list[Path]]:
@@ -31,7 +28,7 @@ def _jobs(run_root: Path) -> tuple[list[tuple[str, int, int, str]], list[Path]]:
         for multiplier in scheduling_multipliers():
             for seed in SEEDS:
                 for condition in TRAIN_CONDITIONS:
-                    metrics = _run_dir(run_root, dataset, multiplier, int(seed), condition) / "metrics_final.json"
+                    metrics = _run_dir(run_root, dataset, multiplier, int(seed), condition)
                     expected.append(metrics)
                     if not metrics.is_file():
                         pending.append((dataset, multiplier, int(seed), condition))
@@ -43,14 +40,13 @@ def _run_one(dataset: str, multiplier: int, seed: int, condition: str, run_root:
 
     root = Path(run_root)
     output = _run_dir(root, dataset, multiplier, seed, condition)
-    if (output / "metrics_final.json").is_file():
+    if output.is_file():
         return f"skip scheduling {dataset} M={multiplier} seed={seed} {condition}"
-    if output.exists():
-        shutil.rmtree(output)
+    output.unlink(missing_ok=True)
     label = f"scheduling {dataset} M={multiplier} seed={seed} {condition}"
     print(f"start {label}", flush=True)
     train_one(dataset, condition, seed, root, device=device, multiplier=multiplier)
-    if not (output / "metrics_final.json").is_file():
+    if not output.is_file():
         raise RuntimeError(f"missing metrics after {label}")
     return f"done {label}"
 
@@ -63,11 +59,8 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         raise ValueError("workers must be between 1 and 4")
-    marker = args.run_root / "TRAINING_ALL_DONE.json"
-    marker.unlink(missing_ok=True)
     initial_pending, expected = _jobs(args.run_root)
     workers = min(args.workers, max(1, len(initial_pending)))
-    attempts = []
     context = mp.get_context("spawn")
     while True:
         pending, _ = _jobs(args.run_root)
@@ -95,14 +88,6 @@ def main() -> int:
                     print(f"FAILED scheduling {job}: {exc!r}", flush=True)
                     traceback.print_exc()
         remaining, _ = _jobs(args.run_root)
-        attempts.append(
-            {
-                "workers": active_workers,
-                "started_pending": len(pending),
-                "remaining": len(remaining),
-                "errors": errors,
-            }
-        )
         if not remaining:
             break
         if not errors:
@@ -115,21 +100,6 @@ def main() -> int:
     missing = [str(path) for path in expected if not path.is_file()]
     if missing:
         raise RuntimeError(f"scheduling incomplete after queue: {len(missing)} missing")
-    marker.write_text(
-        json.dumps(
-            {
-                "status": "complete",
-                "completed_runs": len(expected),
-                "expected_runs": len(expected),
-                "initially_pending": len(initial_pending),
-                "attempts": attempts,
-                "completed_at": datetime.now(timezone.utc).isoformat(),
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
     print(f"SCHEDULING_ALL_DONE completed={len(expected)}/{len(expected)}", flush=True)
     return 0
 

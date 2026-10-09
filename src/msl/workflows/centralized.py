@@ -5,15 +5,12 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from datetime import datetime, timezone
-import json
 import multiprocessing as mp
 from pathlib import Path
-import shutil
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src"))
 
 from msl.protocol import (
@@ -22,16 +19,16 @@ from msl.protocol import (
     SEEDS,
     dataset_names,
 )
-from msl.train.centralized import centralized_run_dir
+from msl.train.centralized import centralized_run_path
 
-DEFAULT_RUNS = Path("local/runs/scheduling")
+DEFAULT_RUNS = Path("local/results/runs/scheduling")
 
 
 def _jobs(run_root: Path, condition: str) -> tuple[list[tuple[str, int]], list[Path]]:
     pending, expected = [], []
     for dataset in dataset_names():
         for seed in SEEDS:
-            metrics = centralized_run_dir(run_root, dataset, int(seed), condition) / "metrics_final.json"
+            metrics = centralized_run_path(run_root, dataset, int(seed), condition)
             expected.append(metrics)
             if not metrics.is_file():
                 pending.append((dataset, int(seed)))
@@ -49,14 +46,13 @@ def _run_one(dataset: str, seed: int, run_root: str, device: str, condition: str
     from msl.train.centralized import train_centralized
 
     root = Path(run_root)
-    output = centralized_run_dir(root, dataset, seed, condition)
-    if (output / "metrics_final.json").is_file():
+    output = centralized_run_path(root, dataset, seed, condition)
+    if output.is_file():
         return f"skip {condition} {dataset} seed={seed}"
-    if output.exists():
-        shutil.rmtree(output)
+    output.unlink(missing_ok=True)
     print(f"start {condition} {dataset} seed={seed}", flush=True)
     train_centralized(dataset, seed, root, condition=condition, device=device)
-    if not (output / "metrics_final.json").is_file():
+    if not output.is_file():
         raise RuntimeError(f"missing centralized metrics for {dataset} seed={seed}")
     return f"done {condition} {dataset} seed={seed}"
 
@@ -71,13 +67,7 @@ def main() -> int:
     args = parser.parse_args()
     if not 1 <= args.workers <= 4:
         raise ValueError("workers must be between 1 and 4")
-    marker_name = (
-        "CENTRALIZED_ALL_DONE.json"
-        if args.condition == CENTRALIZED_CONDITION
-        else "CENTRALIZED_WEAK_ALL_DONE.json"
-    )
-    marker = args.run_root / marker_name
-    marker.unlink(missing_ok=True)
+    marker_name = "CENTRALIZED_ALL_DONE" if args.condition == CENTRALIZED_CONDITION else "CENTRALIZED_WEAK_ALL_DONE"
 
     for dataset in dataset_names():
         print(f"prepare centralized pretraining {dataset}", flush=True)
@@ -85,7 +75,6 @@ def main() -> int:
 
     initial_pending, expected = _jobs(args.run_root, args.condition)
     workers = min(args.workers, max(1, len(initial_pending)))
-    attempts = []
     context = mp.get_context("spawn")
     while True:
         pending, _ = _jobs(args.run_root, args.condition)
@@ -108,9 +97,6 @@ def main() -> int:
                     print(f"FAILED {args.condition} {job}: {exc!r}", flush=True)
                     traceback.print_exc()
         remaining, _ = _jobs(args.run_root, args.condition)
-        attempts.append(
-            {"workers": active_workers, "started_pending": len(pending), "remaining": len(remaining), "errors": errors}
-        )
         if not remaining:
             break
         if not errors:
@@ -127,23 +113,6 @@ def main() -> int:
         from msl.results.scheduling import export_all
 
         export_all(args.run_root, args.export_output_root)
-    marker.write_text(
-        json.dumps(
-            {
-                "status": "complete",
-                "completed_runs": len(expected),
-                "expected_runs": len(expected),
-                "condition": args.condition,
-                "output_root": None if args.export_output_root is None else str(args.export_output_root),
-                "initially_pending": len(initial_pending),
-                "attempts": attempts,
-                "completed_at": datetime.now(timezone.utc).isoformat(),
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
     print(f"{marker_name} completed={len(expected)}/{len(expected)}", flush=True)
     return 0
 

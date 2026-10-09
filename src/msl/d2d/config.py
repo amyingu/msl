@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import json
 import math
 from pathlib import Path
 
-from msl.protocol import ROUNDS, SEEDS, scheduling_multipliers
+from msl.config import DEFAULT_D2D_CONFIG, d2d_config
+from msl.protocol import D2D_POLICIES, ROUNDS, SEEDS, scheduling_multipliers
 
 
-CONFIG_PATH = Path("configs/d2d.json")
+CONFIG_PATH = DEFAULT_D2D_CONFIG
 
 
 def _positive(mapping: dict, key: str, owner: str) -> float:
@@ -35,6 +35,8 @@ def validate_config(config: dict) -> dict:
         raise ValueError(f"D2D seeds must be {SEEDS}")
     if int(config.get("rounds", -1)) != ROUNDS:
         raise ValueError(f"D2D rounds must be {ROUNDS}")
+    if tuple(config.get("policies", ())) != D2D_POLICIES:
+        raise ValueError(f"D2D policies must be {D2D_POLICIES}")
 
     frequency = config.get("f_hz", {})
     low = _positive(frequency, "low", "f_hz")
@@ -82,5 +84,5 @@ def validate_config(config: dict) -> dict:
     return config
 
 
-def load_config(path: str | Path = CONFIG_PATH) -> dict:
-    return validate_config(json.loads(Path(path).read_text(encoding="utf-8")))
+def load_config(path: str | Path | None = None) -> dict:
+    return validate_config(d2d_config(path))
