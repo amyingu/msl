@@ -3,6 +3,9 @@
 from __future__ import annotations
 import argparse
 from pathlib import Path
+import sys
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import dataset_names, TRAIN_CONDITIONS
 from msl.train.formal_trainer import train_formal
 
