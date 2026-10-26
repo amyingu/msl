@@ -27,13 +27,15 @@ def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_p
                     x = batch[index].to(device)
                     length = batch[len(names) + index].to(device) if lengths else None
                     h = client.encoder(x, length)
-                    if getattr(client.encoder, "packed_channel_output", False):
-                        raise ValueError("packed outputs require a dedicated full-model evaluation adapter")
-                    tokens.append(server.project(h))
+                    packed = bool(getattr(client.encoder, "packed_channel_output", False))
+                    tokens.append(h if packed else server.project(h))
                     gids.append(int(group_map[cid]))
                 group_ids = torch.tensor(gids, dtype=torch.long, device=device)
                 mask = torch.ones((len(batch[-1]), len(tokens)), dtype=torch.bool, device=device)
-                logits = server.forward_projected(torch.stack(tokens, dim=1), mask, group_ids)
+                if bool(getattr(clients_by_id[representative_ids[0]].encoder, "packed_channel_output", False)):
+                    logits = server(tokens, mask, group_ids)
+                else:
+                    logits = server.forward_projected(torch.stack(tokens, dim=1), mask, group_ids)
                 y_true.extend(batch[-1].tolist())
                 y_pred.extend(logits.argmax(dim=1).cpu().tolist())
     finally:
