@@ -1,0 +1,88 @@
+"""Formal MSL training: discovered groups, ten-round aggregation, paired testing."""
+from __future__ import annotations
+import csv
+from pathlib import Path
+import torch
+
+from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
+from msl.device import resolve_device
+from msl.data.pipeline import read_true_modality, test_payload
+from msl.train.trainer import _load_clients, stable_seed, seed_all, scheduling_plan
+from msl.train.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
+from msl.train.binding import CommonLabelBinder
+from msl.train.models import Stage3Server
+from msl.train.split_learning import split_learning_step
+from msl.train.aggregation import aggregate_predicted_clusters
+from msl.train.formal_evaluation import evaluate_complete_model
+
+EVAL_EVERY = 10
+FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1")
+
+def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
+                 results_root: Path, device: str = "auto") -> Path:
+    spec = DATASETS[dataset]
+    dest = Path(source_root) / dataset
+    output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if output.exists():
+        raise FileExistsError(output)
+    device_t = resolve_device(device)
+    method = "isodata" if condition == "random" else condition
+    clients_list = _load_clients(dataset, dest, method, device_t, spec)
+    clients = {c.client_id: c for c in clients_list}
+    truth = read_true_modality(dest / "partition" / "true-modality.csv")
+    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    test = test_payload(payload)
+    names = list(test["modality_names"])
+    # Truth is used only in the evaluation harness and explicitly for Random.
+    # Clustered methods never use this information for grouping or aggregation.
+    modality_to_index = {name: index for index, name in enumerate(names)}
+    representative_ids = []
+    for name in names:
+        matching = sorted(cid for cid in clients if str(truth[cid][1]) == str(name))
+        if not matching:
+            raise RuntimeError(f"No test representative for {name}")
+        representative_ids.append(matching[0])
+    discovered = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+    if condition == "random":
+        q_hat, budget = scheduling_plan("random", 1, {}, random_reference_groups=discovered)
+        groups = {cid: modality_to_index[str(truth[cid][1])] for cid in clients}
+        slot_count = len(names)
+        scheduler = RandomScheduler(sorted(clients), budget, seed)
+    else:
+        groups = discovered
+        _, budget = scheduling_plan(condition, 1, groups)
+        slot_count = len(set(groups.values()))
+        scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
+    seed_all(stable_seed(seed, "formal", dataset, condition, slot_count))
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count).to(device_t)
+    optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
+                                 weight_decay=TRAIN_DEFAULTS["weight_decay"])
+    binder = CommonLabelBinder(spec["batch_size"], seed)
+
+    def measure(index):
+        values = evaluate_complete_model(server=server, clients_by_id=clients,
+                                         representative_ids=representative_ids,
+                                         test_payload=test, group_map=groups,
+                                         batch_size=spec["batch_size"], device=device_t)
+        return {"round": index, **values}
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Streaming CSV: only metrics are persisted, never model checkpoints.
+    with output.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=FIELDS)
+        writer.writeheader()
+        writer.writerow(measure(0))
+        handle.flush()
+        for round_index in range(1, ROUNDS + 1):
+            ids = scheduler.sample_round()
+            weak = binder.bind([clients[cid] for cid in ids])
+            gids = torch.tensor([groups[cid] for cid in ids],
+                                device=device_t, dtype=torch.long)
+            split_learning_step(server, optimizer, clients, weak, None,
+                                TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
+            if round_index % EVAL_EVERY == 0:
+                if condition != "random":
+                    aggregate_predicted_clusters(clients, groups)
+                writer.writerow(measure(round_index))
+                handle.flush()
+    return output
