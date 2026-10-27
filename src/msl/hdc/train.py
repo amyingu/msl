@@ -19,7 +19,7 @@ from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
 from msl.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.train.binding import CommonLabelBinder
-from msl.train.evaluation import evaluate_panel
+from msl.train.formal_evaluation import evaluate_complete_model
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
 from msl.train.split_learning import SplitStepResult
@@ -310,13 +310,8 @@ def train_hdc(
     else:
         scheduler = RandomScheduler(sorted(clients), budget, seed)
         fusion_name, fusion_groups = "random", {}
-    panels = evaluation_panels(
-        condition,
-        sorted(clients),
-        fusion_groups,
-        budget,
-        int(TRAIN_DEFAULTS["panel_seed"]),
-    )
+    names = list(test["modality_names"])
+    representatives = [min(cid for cid in clients if truth[cid][1] == name) for name in names]
     binder = CommonLabelBinder(spec["batch_size"], seed)
     num_slots = budget if condition == "random" else q_hat
     seed_all(stable_seed(seed, "server", dataset, spec["unit"], "hdc_dynamic_slot_concat_v1", multiplier, budget, num_slots))
@@ -328,27 +323,15 @@ def train_hdc(
     training_seconds, updates = 0.0, 0
 
     def evaluate(round_index: int) -> None:
-        metrics = [
-            evaluate_panel(
-                server=server,
-                clients_by_id=clients,
-                panel_client_ids=panel,
-                true_modality=truth,
-                fusion_name=fusion_name,
-                fusion_groups=fusion_groups,
-                test_payload=test,
-                batch_size=spec["batch_size"],
-                device=device_t,
-            )
-            for panel in panels
-        ]
+        group_map = ({cid: int(truth[cid][0]) for cid in clients} if condition == "random" else groups)
+        metrics = [evaluate_complete_model(server=server, clients_by_id=clients,
+                  representative_ids=representatives, test_payload=test, group_map=group_map,
+                  batch_size=spec["batch_size"], device=device_t)]
         row = {
             "round": round_index,
             "updates": updates,
             "training_seconds": training_seconds,
-            "accuracy": statistics.mean(m["accuracy"] for m in metrics),
-            "macro_f1": statistics.mean(m["macro_f1"] for m in metrics),
-            "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
+            "accuracy": metrics[0]["accuracy"], "macro_f1": metrics[0]["macro_f1"], "weighted_f1": metrics[0]["weighted_f1"],
         }
         curves.append(row)
         print(
@@ -391,8 +374,8 @@ def train_hdc(
         "fusion_slots": num_slots,
         "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
         "evaluation_panel_source": "random" if condition == "random" else "discovered_groups",
-        "evaluation_panels": len(panels),
-        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
+        "evaluation_panels": 1,
+        "evaluation_client_coverage": len(representatives) / len(clients),
         "payload_bytes_per_sample": {
             client.client_id: client.encoder.payload_bytes_per_sample for client in clients_list
         },

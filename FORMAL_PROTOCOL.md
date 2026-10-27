@@ -10,7 +10,7 @@ Train multimodal models from unimodal edge clients without providing the propose
 - Methods: isodata (ours), random, kmeans_2/3/4, gmm_bic.
 - Seeds: 101, 202, 303; rounds: 200; multiplier: 1; test at rounds 0, 10, ..., 200.
 - Cluster methods: one client per predicted cluster per round; slot count = predicted cluster count; within-slot averaging for multiple inputs.
-- Every ten rounds: average compatible state tensors within each predicted cluster and write them back to clients; do not correct membership using ground truth. Incompatible groups are skipped (no fabricated tensor averaging).
+- Every ten rounds: average each floating state tensor only among clients in its predicted cluster that share its name, shape and dtype, then write it back to those clients. Modal-specific/incompatible tensors and integer buffers remain local; affected optimizer state is cleared. Do not correct membership using ground truth.
 - Random: random client selection, budget set by ISODATA's count; no encoder aggregation. **Stronger-information baseline**: fixed fusion slots are assigned using true modality identities.
 - Paired held-out evaluation: choose the lexicographically first client of each real modality, route its paired modality test inputs to the corresponding *trained* slot (predicted group for clustered methods, true modality for Random). No clustering or round-robin resampling during evaluation. Empty slots use the existing zero-fill behavior; merged input branches use within-slot mean.
 - Encode model weights only in live memory. Each dataset/method/seed writes one CSV with round, accuracy, macro_f1, weighted_f1. Final performance can be reported as best observed test Macro-F1, labeled as such rather than independently selected generalization performance.
@@ -27,8 +27,7 @@ Train multimodal models from unimodal edge clients without providing the propose
 - No model checkpoints, extra validation split or required charts.
 
 ## Known caveats before full runs
-- Different encoder shapes within a predicted cluster cannot be completely averaged. The current implementation skips that cluster, instead of secretly consulting true modalities.
-- The currently inherited encoders have not been redesigned into a universal shared-body architecture; therefore these runs implement compatible full-model averaging, not a new architecture.
+- Different encoder shapes within a predicted cluster are handled by compatible-tensor aggregation; no universal encoder redesign or true-modality consultation is used.
 - The complete paired test selects only one representative client per true modality; split clusters can consequently leave empty slots.
 - Random's known-modality slots provide more information than the proposed method. Interpret comparisons accordingly.
 - The new formal training path requires smoke testing with local datasets and dependencies before 72 full training runs.

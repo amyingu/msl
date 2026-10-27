@@ -32,7 +32,10 @@ def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_p
                     gids.append(int(group_map[cid]))
                 group_ids = torch.tensor(gids, dtype=torch.long, device=device)
                 mask = torch.ones((len(batch[-1]), len(tokens)), dtype=torch.bool, device=device)
-                if bool(getattr(clients_by_id[representative_ids[0]].encoder, "packed_channel_output", False)):
+                packed_flags = [bool(getattr(clients_by_id[cid].encoder, "packed_channel_output", False)) for cid in representative_ids]
+                if any(packed_flags) and not all(packed_flags):
+                    raise ValueError("mixed packed and dense encoders cannot share one formal evaluation")
+                if all(packed_flags):
                     logits = server(tokens, mask, group_ids)
                 else:
                     logits = server.forward_projected(torch.stack(tokens, dim=1), mask, group_ids)

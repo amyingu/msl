@@ -22,3 +22,20 @@ def test_incompatible_group_is_skipped():
     result = aggregate_predicted_clusters(clients, {"a": 0, "b": 0})
     assert result["incompatible"] == [0]
     assert torch.allclose(clients["a"].encoder.weight, torch.full((2, 3), 1.0))
+
+def test_heterogeneous_cluster_aggregates_compatible_submodule_only():
+    class Encoder(torch.nn.Module):
+        def __init__(self, width, shared):
+            super().__init__()
+            self.adapter = torch.nn.Linear(width, 2, bias=False)
+            self.shared = torch.nn.Linear(2, 2, bias=False)
+            self.register_buffer("counter", torch.tensor(3, dtype=torch.long))
+            with torch.no_grad(): self.shared.weight.fill_(shared)
+    left, right = Encoder(3, 1), Encoder(4, 3)
+    clients = {"a": SimpleNamespace(encoder=left, optimizer=torch.optim.AdamW(left.parameters())), "b": SimpleNamespace(encoder=right, optimizer=torch.optim.AdamW(right.parameters()))}
+    result = aggregate_predicted_clusters(clients, {"a": 0, "b": 0})
+    assert result["aggregated"] == [0]
+    assert result["clusters"][0]["averaged_tensors"] == 1
+    assert torch.allclose(left.shared.weight, torch.full((2, 2), 2.0))
+    assert torch.allclose(right.shared.weight, torch.full((2, 2), 2.0))
+    assert left.counter.item() == right.counter.item() == 3

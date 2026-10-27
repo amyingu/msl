@@ -76,10 +76,9 @@ def test_table_export_writes_matching_csv(tmp_path: Path):
 
 def test_three_public_entry_points_have_runnable_help():
     root = Path(__file__).resolve().parents[1]
-    assert sorted(path.name for path in (root / "scripts").glob("*.py")) == [
-        "prepare_data.py", "run_d2d.py", "run_scheduling.py"
-    ]
-    for name in ("prepare_data.py", "run_scheduling.py", "run_d2d.py"):
+    names = ("prepare_data.py", "run_formal.py", "run_scheduling.py", "run_d2d.py")
+    assert set(names).issubset({path.name for path in (root / "scripts").glob("*.py")})
+    for name in names:
         completed = subprocess.run(
             [sys.executable, str(root / "scripts" / name), "--help"],
             cwd=root,

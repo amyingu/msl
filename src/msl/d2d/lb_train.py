@@ -18,7 +18,7 @@ from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset, token_coverage
 from msl.data.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
-from msl.train.evaluation import evaluate_panel
+from msl.train.formal_evaluation import evaluate_complete_model
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.trainer import (
@@ -54,9 +54,8 @@ def train_lb(
         raise FileExistsError(out)
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     fusion_groups = groups
-    panels = evaluation_panels(
-        "isodata", sorted(clients), groups, budget, int(TRAIN_DEFAULTS["panel_seed"])
-    )
+    names = list(test_payload(payload)["modality_names"])
+    representatives = [min(cid for cid in clients if truth[cid][1] == name) for name in names]
     # HAR M=64, IEMOCAP M=32 from protocol spec; labels interleaved only in this binder.
     binder = InterleavedCommonLabelBinder(spec["batch_size"], seed)
     freq = assign_physical_world(
@@ -86,27 +85,14 @@ def train_lb(
     coverages = []
 
     def evaluate(round_index: int) -> None:
-        metrics = [
-            evaluate_panel(
-                server=server,
-                clients_by_id=clients,
-                panel_client_ids=panel,
-                true_modality=truth,
-                fusion_name="ours",
-                fusion_groups=fusion_groups,
-                test_payload=test,
-                batch_size=spec["batch_size"],
-                device=device_t,
-            )
-            for panel in panels
-        ]
+        metrics = [evaluate_complete_model(server=server, clients_by_id=clients,
+                  representative_ids=representatives, test_payload=test, group_map=groups,
+                  batch_size=spec["batch_size"], device=device_t)]
         row = {
             "round": round_index,
             "updates": updates,
             "training_seconds": training_seconds,
-            "accuracy": statistics.mean(m["accuracy"] for m in metrics),
-            "macro_f1": statistics.mean(m["macro_f1"] for m in metrics),
-            "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
+            "accuracy": metrics[0]["accuracy"], "macro_f1": metrics[0]["macro_f1"], "weighted_f1": metrics[0]["weighted_f1"],
         }
         curves.append(row)
         print(
@@ -158,8 +144,8 @@ def train_lb(
         "fusion_slots": q_hat,
         "slot_source": "discovered_groups",
         "evaluation_panel_source": "discovered_groups",
-        "evaluation_panels": len(panels),
-        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
+        "evaluation_panels": 1,
+        "evaluation_client_coverage": len(representatives) / len(clients),
         "batch_size": batch,
         "n_min": n_min,
         "mean_token_coverage": statistics.mean(coverages) if coverages else 0.0,
