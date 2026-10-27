@@ -21,6 +21,7 @@ from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROU
 from msl.train.binding import CommonLabelBinder
 from msl.train.formal_evaluation import evaluate_complete_model
 from msl.train.models import Stage3Server
+from msl.train.formal_results import existing_complete, write_formal_csv_atomic
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
 from msl.train.split_learning import SplitStepResult
 from msl.train.trainer import evaluation_panels, scheduling_plan, seed_all, stable_seed, _load_assignments
@@ -280,6 +281,9 @@ def train_hdc(
     run_root: Path,
     device: str = "auto",
     multiplier: int = 1,
+    results_root: Path | None = None,
+    rounds: int = ROUNDS,
+    eval_every: int = EVAL_EVERY,
 ) -> dict:
     spec = DATASETS[dataset]
     dest = Path(source_root) / dataset
@@ -302,7 +306,12 @@ def train_hdc(
         random_reference_groups=loaded_groups if condition == "random" else None,
     )
     out = Path(run_root) / dataset / f"M{multiplier}" / f"seed_{seed}" / "hdc.json"
-    if out.exists():
+    formal_csv = None if results_root is None else Path(results_root) / dataset / "hdc" / f"seed_{seed}.csv"
+    if formal_csv is not None and formal_csv.exists():
+        if existing_complete(formal_csv, int(rounds), int(eval_every)):
+            return {"csv": str(formal_csv), "completed": True}
+        raise ValueError(f"incomplete or invalid result exists: {formal_csv}")
+    if formal_csv is None and out.exists():
         raise FileExistsError(out)
     if condition != "random":
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
@@ -342,7 +351,7 @@ def train_hdc(
 
     evaluate(0)
     true_q = len({v[0] for v in truth.values()})
-    for round_index in range(1, ROUNDS + 1):
+    for round_index in range(1, int(rounds) + 1):
         _sync(device_t)
         started = time.perf_counter()
         ids = scheduler.sample_round()
@@ -354,7 +363,7 @@ def train_hdc(
         updates += int(step is not None)
         covered = len({truth[c][0] for c in ids})
         steps.append({"round": round_index, "full_modality_coverage": int(covered == true_q), "updates": int(step is not None)})
-        if round_index % EVAL_EVERY == 0 or round_index == ROUNDS:
+        if round_index % int(eval_every) == 0:
             evaluate(round_index)
     final = {
         **curves[-1],
@@ -382,8 +391,24 @@ def train_hdc(
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
-    out.write_text(
-        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if formal_csv is not None:
+        write_formal_csv_atomic(
+            formal_csv,
+            [{key: row[key] for key in ("round", "accuracy", "macro_f1", "weighted_f1")} for row in curves],
+            int(rounds),
+            int(eval_every),
+        )
+        # CachedPackedHDCEncoder is parameter-free; D reference copying and
+        # neural encoder aggregation are explicitly not applicable.
+        formal_csv.with_suffix(".state_sync.json").write_text(
+            json.dumps({"encoder_state": "static_packed_hdc", "d_initialization": "not_applicable", "periodic_encoder_aggregation": "not_applicable", "server_optimizer": "AdamW"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        formal_csv.with_suffix(".audit.json").write_text(json.dumps({"rounds": steps, "cache_manifest": cache_manifest}, indent=2) + "\n", encoding="utf-8")
+        final["csv"] = str(formal_csv)
+    else:
+        out.write_text(
+            json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+            encoding="utf-8",
+        )
     return final

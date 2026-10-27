@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
 import time
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
 from msl.d2d.stages import run_all_stages, run_stage, stage_specs
 from msl.encoders import create_encoder
 from msl.protocol import DATASETS
+from msl.data.pipeline import read_true_modality
 
 OUTPUT = Path("local/results/runs/d2d/profiles/client_stages.json")
 SOURCE_ROOT = Path("local/results/runs/scheduling")
@@ -30,6 +33,14 @@ def _param_bytes(module: nn.Module) -> float:
 
 def _buffer_bytes(module: nn.Module) -> float:
     return float(sum(b.numel() * b.element_size() for b in module.buffers()))
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int]:
@@ -150,6 +161,7 @@ def profile_dataset(
     if not dataset_path.is_file():
         raise FileNotFoundError(f"missing fresh scheduling dataset: {dataset_path}")
     payload = torch.load(dataset_path, map_location="cpu", weights_only=False)
+    truth = read_true_modality(source_root / dataset / "partition" / "true-modality.csv")
     batch = int(spec["batch_size"])
     names = list(payload["modality_names"])
     types = payload.get("modality_encoder_types") or ["time_series"] * len(names)
@@ -159,6 +171,10 @@ def profile_dataset(
         x = train["modalities"][mid][:batch]
         lengths = None if train.get("modality_lengths") is None else train["modality_lengths"][mid][:batch]
         encoder = create_encoder(dataset, str(types[mid]), list(x.shape[1:]))
+        representative = min(client_id for client_id, (_mid, modality_name) in truth.items() if modality_name == name)
+        checkpoint_path = source_root / dataset / "fingerprints" / "client_encoders" / f"{representative}.pt"
+        checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+        encoder.load_state_dict(checkpoint["state_dict"])
         encoder.eval()
         with torch.no_grad():
             ref = encoder(x, lengths)
@@ -166,7 +182,12 @@ def profile_dataset(
         if not torch.allclose(ref, staged, atol=1e-4, rtol=1e-4):
             raise RuntimeError(f"stage mismatch {dataset}/{name} max={(ref - staged).abs().max().item()}")
         encoder.train()
-        rows.extend(profile_encoder(dataset, name, encoder, x, lengths, batch, cpu_id, monitor_cpu_id, repeats))
+        modality_rows = profile_encoder(dataset, name, encoder, x, lengths, batch, cpu_id, monitor_cpu_id, repeats)
+        for row in modality_rows:
+            row["representative_client_id"] = representative
+            row["checkpoint_sha256"] = _sha256(checkpoint_path)
+            row["dataset_sha256"] = _sha256(dataset_path)
+        rows.extend(modality_rows)
     return rows
 
 
@@ -179,8 +200,8 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
     args = parser.parse_args()
-    configure_single_thread()
-    pin_current_process(args.cpu_id)
+    threading = configure_single_thread()
+    affinity = sorted(pin_current_process(args.cpu_id))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rows = []
     for dataset in ((args.dataset,) if args.dataset else DATASETS):
@@ -198,9 +219,13 @@ def main() -> int:
     if len(keys) != len(set(keys)):
         raise RuntimeError("formal stage profile contains duplicate keys")
     payload = {
-        "protocol": "safe-stage-forward-backward-v1",
+        "protocol": "safe-stage-forward-backward-v2",
         "benchmark_cpu_id": args.cpu_id,
         "monitor_cpu_id": args.monitor_cpu_id,
+        "benchmark_affinity": affinity,
+        "threading": threading,
+        "environment": {"platform": platform.platform(), "torch": torch.__version__},
+        "source_root": str(args.source_root),
         "rows": rows,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)

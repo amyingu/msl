@@ -19,10 +19,13 @@ from msl.data.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.train.formal_evaluation import evaluate_complete_model
+from msl.train.formal_results import existing_complete, write_formal_csv_atomic
+from msl.train.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
 from msl.train.models import Stage3Server
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.trainer import (
     DYNAMIC_SERVER_INIT_TAG,
+    clustered_server_seed,
     _load_clients,
     evaluation_panels,
     scheduling_plan,
@@ -37,6 +40,9 @@ def train_lb(
     run_root: Path,
     device: str = "auto",
     multiplier: int = 1,
+    results_root: Path | None = None,
+    rounds: int = ROUNDS,
+    eval_every: int = EVAL_EVERY,
 ) -> dict:
     spec = DATASETS[dataset]
     dest = Path(source_root) / dataset
@@ -49,8 +55,13 @@ def train_lb(
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
     q_hat, budget = scheduling_plan("isodata", multiplier, groups)
+    formal_csv = None if results_root is None else Path(results_root) / dataset / "load_balance" / f"seed_{seed}.csv"
     out = Path(run_root) / dataset / f"M{multiplier}" / f"seed_{seed}" / "load_balance.json"
-    if out.exists():
+    if formal_csv is not None and formal_csv.exists():
+        if existing_complete(formal_csv, int(rounds), int(eval_every)):
+            return {"csv": str(formal_csv), "completed": True}
+        raise ValueError(f"incomplete or invalid result exists: {formal_csv}")
+    if formal_csv is None and out.exists():
         raise FileExistsError(out)
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     fusion_groups = groups
@@ -62,22 +73,12 @@ def train_lb(
         sorted(clients), seed, cfg, dataset=dataset
     ).frequency_hz
     n_min = n_min_for_dataset(dataset)
-    # Pair LB with Ours at round 0: same pretrained clients, server architecture,
-    # dataset, multiplier, budget, slot count, and training seed imply the same weights.
-    seed_all(
-        stable_seed(
-            seed,
-            "server",
-            dataset,
-            spec["unit"],
-            DYNAMIC_SERVER_INIT_TAG,
-            multiplier,
-            budget,
-            q_hat,
-        )
-    )
+    # Clustered policies with equivalent canonical groups share this server and
+    # Dropout RNG rule. LB changes only its n_k workload allocation.
+    seed_all(clustered_server_seed(seed, dataset, q_hat))
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=q_hat).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
+    initialization_audit = initialize_reference_encoders(clients, groups)
     test = test_payload(payload)
     out.parent.mkdir(parents=True, exist_ok=True)
     steps, curves = [], []
@@ -104,7 +105,8 @@ def train_lb(
     evaluate(0)
     true_q = len({v[0] for v in truth.values()})
     batch = int(spec["batch_size"])
-    for round_index in range(1, ROUNDS + 1):
+    aggregation_audit = []
+    for round_index in range(1, int(rounds) + 1):
         if device_t.type == "cuda":
             torch.cuda.synchronize(device_t)
         started = time.perf_counter()
@@ -127,9 +129,11 @@ def train_lb(
                 "updates": int(step is not None),
                 "n_k": n_of,
                 "token_coverage": coverages[-1],
+                "loss": None if step is None else float(step.loss),
             }
         )
-        if round_index % EVAL_EVERY == 0 or round_index == ROUNDS:
+        if round_index % int(eval_every) == 0:
+            aggregation_audit.append({"round": round_index, **aggregate_predicted_clusters(clients, groups)})
             evaluate(round_index)
     final = {
         **curves[-1],
@@ -152,8 +156,20 @@ def train_lb(
         "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
         "completed": True,
     }
-    out.write_text(
-        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if formal_csv is not None:
+        write_formal_csv_atomic(
+            formal_csv,
+            [{key: row[key] for key in ("round", "accuracy", "macro_f1", "weighted_f1")} for row in curves],
+            int(rounds),
+            int(eval_every),
+        )
+        formal_csv.with_suffix(".initialization.json").write_text(json.dumps(initialization_audit, indent=2) + "\n", encoding="utf-8")
+        formal_csv.with_suffix(".aggregation.json").write_text(json.dumps(aggregation_audit, indent=2) + "\n", encoding="utf-8")
+        formal_csv.with_suffix(".audit.json").write_text(json.dumps({"rounds": steps, "initialization": initialization_audit, "aggregation": aggregation_audit}, indent=2) + "\n", encoding="utf-8")
+        final["csv"] = str(formal_csv)
+    else:
+        out.write_text(
+            json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
+            encoding="utf-8",
+        )
     return final
