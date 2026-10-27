@@ -40,8 +40,17 @@ def suffix_buffer_bytes(encoder: nn.Module, cut: int) -> int:
 
 
 def make_helper_replica(owner_encoder: nn.Module, cut: int) -> nn.Module:
-    """Create an isolated helper replica and explicitly load current suffix state."""
-    helper = copy.deepcopy(owner_encoder)
+    """Create a transient executor with independent suffix modules only.
+
+    ``run_suffix`` needs the encoder's concrete type and suffix attributes.
+    A shallow shell preserves that dispatch surface, while replacing only the
+    suffix modules avoids representing a free transfer of the owner's prefix.
+    """
+    helper = copy.copy(owner_encoder)
+    helper._modules = helper._modules.copy()
+    for spec in stage_specs(owner_encoder):
+        if spec.stage_id > int(cut):
+            setattr(helper, spec.name, copy.deepcopy(spec.module))
     sync_suffix_state(owner_encoder, helper, cut)
     return helper
 
