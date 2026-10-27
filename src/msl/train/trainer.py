@@ -58,6 +58,16 @@ def stable_seed(*parts) -> int:
     return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "big") % (2**31)
 
 
+def clustered_server_seed(seed: int, dataset: str, slot_count: int) -> int:
+    """Method-label-invariant RNG seed for all clustered formal methods.
+
+    The predicted partition controls scheduling and fusion slots; a method name
+    must not inject unrelated server-initialization or Dropout variation when
+    two methods induce the same canonical partition.
+    """
+    return stable_seed(int(seed), "formal_clustered_server", str(dataset), int(slot_count))
+
+
 def seed_all(seed: int) -> None:
     random.seed(int(seed))
     np.random.seed(int(seed))

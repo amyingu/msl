@@ -11,7 +11,7 @@ from msl.protocol import (
     scheduling_multipliers,
 )
 from msl.train.fusion import DynamicGroupConcatFusion, UniformMeanFusion, slot_mean_pool
-from msl.train.trainer import evaluation_panels, fusion_slot_count, scheduling_plan
+from msl.train.trainer import clustered_server_seed, evaluation_panels, fusion_slot_count, scheduling_plan
 import torch
 
 
@@ -107,6 +107,11 @@ def test_random_uniform_mean_fusion_has_no_slots_or_group_input():
     values = torch.tensor([[[1.0], [3.0], [999.0]]])
     mask = torch.tensor([[True, True, False]])
     assert torch.equal(fusion(values, mask), torch.tensor([[2.0]]))
+
+
+def test_clustered_server_seed_is_method_label_invariant_by_construction():
+    assert clustered_server_seed(101, "pamap2", 3) == clustered_server_seed(101, "pamap2", 3)
+    assert clustered_server_seed(101, "pamap2", 3) != clustered_server_seed(202, "pamap2", 3)
 
 
 def test_isodata_has_no_dataset_specific_frozen_thresholds():

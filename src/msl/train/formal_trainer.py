@@ -7,7 +7,7 @@ import json
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.device import resolve_device
 from msl.data.pipeline import read_true_modality, test_payload
-from msl.train.trainer import _load_assignments, _load_clients, stable_seed, seed_all, scheduling_plan
+from msl.train.trainer import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
 from msl.train.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.binding import CommonLabelBinder
 from msl.train.models import Stage3Server
@@ -64,7 +64,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         _, budget = scheduling_plan(condition, 1, groups)
         slot_count = len(set(groups.values()))
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
-    seed_all(stable_seed(seed, "formal", dataset, condition, slot_count))
+    # Random retains its separately defined protocol. Clustered methods share
+    # a method-label-invariant server/Dropout seed when dataset, seed and K match.
+    seed_all(stable_seed(seed, "formal", dataset, condition, slot_count)
+             if condition == "random" else clustered_server_seed(seed, dataset, slot_count))
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count,
                           fusion_mode="uniform_mean" if condition == "random" else "group_slots").to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
