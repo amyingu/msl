@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 import torch
+import json
 
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.device import resolve_device
@@ -72,7 +73,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                                          batch_size=spec["batch_size"], device=device_t)
         return {"round": index, **values}
 
-    rows = [measure(0)]
+    rows, aggregation_audit = [measure(0)], []
     for round_index in range(1, int(rounds) + 1):
         ids = scheduler.sample_round()
         weak = binder.bind([clients[cid] for cid in ids])
@@ -81,6 +82,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                             TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
         if round_index % int(eval_every) == 0:
             if condition != "random":
-                aggregate_predicted_clusters(clients, groups)
+                aggregation_audit.append({"round": round_index, **aggregate_predicted_clusters(clients, groups)})
             rows.append(measure(round_index))
-    return write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
+    result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
+    if condition != "random":
+        audit_path = output.with_suffix(".aggregation.json")
+        audit_path.write_text(json.dumps(aggregation_audit, indent=2) + "\n", encoding="utf-8")
+    return result
