@@ -36,12 +36,12 @@ def reference_copy(clients, groups):
     return audit
 
 def run(a):
- spec=DATASETS['pamap2']; device=resolve_device(a.device); dest=a.source_root/'pamap2'
- clients_list=_load_clients('pamap2',dest,'isodata',device,spec); clients={c.client_id:c for c in clients_list}; groups=canonicalize_groups({c.client_id:int(c.pred_cluster) for c in clients_list})
- seed_all(stable_seed(a.seed,'formal','pamap2','isodata',len(set(groups.values())))); server=Stage3Server(NUM_CLASSES['pamap2'],spec['dropout'],num_slots=len(set(groups.values()))).to(device); optimizer=torch.optim.AdamW(server.parameters(),lr=spec['server_lr'],weight_decay=TRAIN_DEFAULTS['weight_decay'])
+ spec=DATASETS[a.dataset]; device=resolve_device(a.device); dest=a.source_root/a.dataset
+ clients_list=_load_clients(a.dataset,dest,a.method,device,spec); clients={c.client_id:c for c in clients_list}; groups=canonicalize_groups({c.client_id:int(c.pred_cluster) for c in clients_list})
+ seed_all(stable_seed(a.seed,'formal',a.dataset,a.method,len(set(groups.values())))); server=Stage3Server(NUM_CLASSES[a.dataset],spec['dropout'],num_slots=len(set(groups.values()))).to(device); optimizer=torch.optim.AdamW(server.parameters(),lr=spec['server_lr'],weight_decay=TRAIN_DEFAULTS['weight_decay'])
  scheduler=FixedBudgetGroupRoundRobinScheduler(groups,len(set(groups.values())),a.seed); binder=CommonLabelBinder(spec['batch_size'],a.seed)
  truth=read_true_modality(dest/'partition/true-modality.csv'); payload=torch.load(dest/'dataset.pt',map_location='cpu',weights_only=False); test=test_payload(payload); reps=[min(c for c in clients if truth[c][1]==n) for n in test['modality_names']]
- report={'scheme':'D_reference_encoder','seed':a.seed,'rounds':a.rounds,'initial_spread':_cluster_spread(clients,groups),'reference_initialization':reference_copy(clients,groups),'losses':[],'rounds':[],'aggregations':[],'anomalies':[]}
+ report={'scheme':'D_reference_encoder','dataset':a.dataset,'method':a.method,'seed':a.seed,'rounds':a.rounds,'predicted_clusters':len(set(groups.values())),'initial_spread':_cluster_spread(clients,groups),'reference_initialization':reference_copy(clients,groups),'losses':[],'rounds':[],'aggregations':[],'anomalies':[]}
  def observe(label):
   metric=evaluate_complete_model(server=server,clients_by_id=clients,representative_ids=reps,test_payload=test,group_map=groups,batch_size=spec['batch_size'],device=device)
   report['rounds'].append({'label':label,**metric,'prediction_histogram':_histogram(server,clients,reps,test,groups,spec['batch_size'],device)})
@@ -61,6 +61,6 @@ def run(a):
  return report
 
 def main():
- p=argparse.ArgumentParser(); p.add_argument('--source-root',type=Path,required=True); p.add_argument('--output-dir',type=Path,required=True); p.add_argument('--seed',type=int,required=True); p.add_argument('--rounds',type=int,default=50); p.add_argument('--device',default='cuda'); a=p.parse_args(); a.output_dir.mkdir(parents=True,exist_ok=True)
- out=a.output_dir/f'D_reference_seed_{a.seed}.json'; out.write_text(json.dumps(run(a),indent=2)+'\n'); print(out)
+ p=argparse.ArgumentParser(); p.add_argument('--source-root',type=Path,required=True); p.add_argument('--output-dir',type=Path,required=True); p.add_argument('--dataset',choices=tuple(DATASETS),required=True); p.add_argument('--method',choices=('isodata','kmeans_2','kmeans_3','kmeans_4','gmm_bic'),required=True); p.add_argument('--seed',type=int,required=True); p.add_argument('--rounds',type=int,default=50); p.add_argument('--device',default='cuda'); a=p.parse_args(); a.output_dir.mkdir(parents=True,exist_ok=True)
+ out=a.output_dir/f'{a.dataset}_{a.method}_seed_{a.seed}.json'; out.write_text(json.dumps(run(a),indent=2)+'\n'); print(out)
 if __name__=='__main__': main()

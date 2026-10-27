@@ -48,7 +48,9 @@ def _cluster_spread(clients, groups):
       for key in set().union(*(set(s) for s in states)):
        values=[s[key] for s in states if key in s]
        if len(values)==len(states) and torch.is_floating_point(values[0]) and all(v.shape==values[0].shape and v.dtype==values[0].dtype for v in values):
-        compatible += 1; max_diff=max(max_diff,max(float((v-values[0]).abs().max()) for v in values[1:]))
+        compatible += 1
+        if len(values) > 1:
+            max_diff=max(max_diff,max(float((v-values[0]).abs().max()) for v in values[1:]))
       result[str(group)]={'compatible_tensors':compatible,'max_pairwise_abs_diff':max_diff}
     return result
 
