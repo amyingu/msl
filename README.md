@@ -2,6 +2,12 @@
 
 [中文](#中文) | [English](#english)
 
+> Formal-paper experiments on `exp/formal-msl` are governed by
+> [`FORMAL_PROTOCOL.md`](FORMAL_PROTOCOL.md). The README commands for
+> `run_scheduling.py` / `run_d2d.py` describe the historical JSON workflow;
+> `run_d2d.py` requires explicit legacy acknowledgement and is not a formal CSV
+> publication entrypoint.
+
 ## 中文
 
 ### 项目简介

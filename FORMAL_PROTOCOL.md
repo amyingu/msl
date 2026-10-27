@@ -1,34 +1,93 @@
-# Formal MSL experiment protocol
+# Frozen formal MSL protocol
 
-Base: `feat/dynamic-cluster-slots` at `044e33a`. The exploratory branches remain untouched.
+This is the sole normative protocol for the `exp/formal-msl` branch. Historical
+snapshots and development diagnostics are read-only evidence, not experiment
+inputs unless an entrypoint explicitly accepts them.
 
-## Objective
-Train multimodal models from unimodal edge clients without providing the proposed clustering/scheduling method with true modality identity or count. Discovery -> one client per predicted group per round -> common-label split learning -> predicted-cluster encoder aggregation every ten rounds -> paired held-out evaluation. Computational D2D is evaluated separately on this learning trajectory.
+## Data and discovery
 
-## Main training
-- Data: UCI-HAR, PAMAP2, IEMOCAP, MHEALTH. Keep existing preprocessing and ten clients per modality.
-- Methods: isodata (ours), random, kmeans_2/3/4, gmm_bic.
-- Seeds: 101, 202, 303; rounds: 200; multiplier: 1; test at rounds 0, 10, ..., 200.
-- Cluster methods: one client per predicted cluster per round; slot count = predicted cluster count; within-slot averaging for multiple inputs.
-- Every ten rounds: average each floating state tensor only among clients in its predicted cluster that share its name, shape and dtype, then write it back to those clients. Modal-specific/incompatible tensors and integer buffers remain local; affected optimizer state is cleared. Do not correct membership using ground truth.
-- Clustered methods: before round 1, select the lexicographically first client in each predicted cluster as a reference and copy its complete, structurally compatible encoder state (parameters and buffers) to compatible cluster members. Incompatible encoders remain local. This rule uses only predicted membership and state-dict compatibility; it never reads a true modality label.
-- Random: random client selection, with B equal to ISODATA's discovered-cluster count but without consuming the ISODATA client assignments. It has no reference initialization and no encoder aggregation. Projected client representations use a single slot-free masked mean in both training and paired testing.
-- Paired held-out evaluation: choose the lexicographically first client of each real modality solely to obtain each paired test-input branch. Clustered methods route each representation to its trained predicted slot. Random uses the same slot-free mean as training. No clustering or round-robin resampling occurs during evaluation. Clustered-method empty slots use the existing zero-fill behavior; merged input branches use within-slot mean.
-- Encode model weights only in live memory. Each dataset/method/seed writes one CSV with round, accuracy, macro_f1, weighted_f1. Final performance can be reported as best observed test Macro-F1, labeled as such rather than independently selected generalization performance.
-- Persist only source preprocessing, client partition, fingerprints, assignments, necessary profiling/configuration, and CSV results.
+- Datasets: UCI-HAR (2 modalities/20 clients), PAMAP2 (3/30), IEMOCAP
+  (3/30), MHEALTH (4/40). Every real modality has ten clients.
+- Cached fingerprints and assignments are reused. Methods are ISODATA, KMeans-2,
+  KMeans-3, KMeans-4, GMM+BIC, and Random.
+- The server never receives real modality identity or count. Real modality is
+  used only to construct paired test inputs, choose the fixed lowest-ID test
+  representative, and development auditing.
 
-## D2D
-- Keep the physical-link communication model; prefer high-capacity links so computational heterogeneity (0.3–2.0 GHz) is salient. Retain realistic transfer bytes/rates.
-- Compare no D2D, continuation by eligible fast clients, load balancing and HDC. D2D and no-D2D should share a learning trajectory.
-- D2D output requires an additional cumulative simulated time field per evaluated round; implementation alignment with new formal results is a distinct pending task.
+## Split learning
 
-## Implementation constraints
-- No branch merges from exploratory exp branches.
-- New training path: `src/msl/train/formal_trainer.py`, CLI `scripts/run_formal.py`.
-- No model checkpoints, extra validation split or required charts.
+- Formal runs use seeds 101/202/303, 200 rounds, and tests at R0, R10, …, R200.
+  Each result is one atomic CSV with
+  `round,accuracy,macro_f1,weighted_f1`.
+- Clustered methods choose one client from every predicted cluster per round.
+  Canonical slot indices may relabel cluster numbers but never memberships.
+  Slots are stable; multiple inputs in a slot use the established mean fusion.
+- Before R1, D initialization copies the complete state dict of the lowest-ID
+  predicted-cluster member to structurally compatible members. Every ten rounds,
+  compatible floating encoder tensors are averaged within predicted clusters and
+  synchronized. No true modality is used for either operation.
+- Clustered server initialization and global training randomness depend only on
+  dataset, seed, and slot count, not the clustering-method label.
+- Random uses the ISODATA cluster count only as its uniform scheduling budget.
+  It has no predicted assignment map, D initialization, aggregation, or modality
+  slots: projected inputs use a single slot-free mean in training and testing.
+- Testing always uses the fixed lowest-ID client per real modality solely to
+  encode that paired input. Clustered representations enter their trained
+  predicted slot; Random uses the slot-free mean. No validation split exists.
 
-## Known caveats before full runs
-- Different encoder shapes within a predicted cluster are handled by compatible-tensor aggregation; no universal encoder redesign or true-modality consultation is used.
-- The complete paired test selects only one representative client per true modality; split clusters can consequently leave empty slots.
-- Random does not receive true-modality labels, true-modality grouping, or a true-modality fusion routing map.
-- The new formal training path requires smoke testing with local datasets and dependencies before 72 full training runs.
+## D2D comparison
+
+All policies use ISODATA assignments, the same round-robin selected clients,
+and the same complete paired test protocol.
+
+- **Ours-no-D2D / Ours-D2D:** share exactly one ISODATA metric CSV; only their
+  event-clock durations differ.
+- **LB:** retains the neural SL chain, ISODATA slots, D initialization and
+  ten-round aggregation, while `assign_n_k` changes the actual ragged training
+  batch and its matching event clock. It never offloads computation.
+- **HDC:** retains static packed-HDC client encoders, ISODATA slots, the shared
+  schedule, and its own trainable server projection/classifier. D neural
+  initialization and neural encoder aggregation are not applicable because the
+  client HDC encoders have no parameters.
+- **D2D:** a scheduled helper first completes its own forward/upload, then
+  receives owner suffix state, metadata, and a cut activation. It runs the
+  owner suffix forward/backward and returns cut gradient, suffix parameter
+  gradients and changed buffers. The owner alone retains AdamW state and takes
+  the sole update. All bytes use the event clock; help is accepted only when
+  complete-round time strictly decreases. CPU frequencies remain 0.3–2.0 GHz
+  and the checked-in PHY configuration is unchanged.
+
+Timed CSVs add `cumulative_time_s`. They are emitted only by
+`msl.d2d.formal_results.write_four_policy_timed_curves`, which rejects missing
+formal metric CSVs and nonidentical Ours rows. HDC R0 includes required offline
+encoding time; the summary must distinguish it from online time.
+
+## Official entrypoints
+
+1. `scripts/run_formal.py` / `scripts/run_formal_batch.py`: main six-method SL
+   metric CSVs.
+2. `scripts/run_formal_baseline.py`: LB or HDC metric CSVs.
+3. `python -m msl.d2d.stage_profile`, `python -m msl.d2d.server_profile`, and
+   `python -m msl.d2d.hdc_profile`: new, independently versioned profiles.
+4. `scripts/validate_d2d_timed_csv.py`: development validation of four real
+   metric CSVs against frozen event clocks. A formal matrix additionally
+   requires traceable v2 profiles for all datasets and server/HDC profiling.
+5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
+
+Every command must use a distinct result root and preserves a complete valid CSV
+on safe retry. No model checkpoints are required by the formal protocol.
+
+## Historical compatibility
+
+`scripts/run_d2d.py`, `msl.d2d.formal.simulate_dataset`, and
+`msl.workflows.d2d_simulation` consume historical JSON convergence files. They
+are retained solely to reproduce old artifacts and are **not formal result
+publication entrypoints**. They must never fill a missing CSV or be mixed with
+the frozen CSV path.
+
+## Blocking requirements before a formal D2D matrix
+
+New traceable profiles are required for all four datasets. They must record
+single-thread/affinity settings, frequency sampling, source/checkpoint digest,
+model/version metadata, tensor bytes including buffers, and must be stored
+outside historical snapshots. Existing legacy profiles are development-only.

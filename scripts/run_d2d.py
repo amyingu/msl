@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the latest four-policy D2D experiment from the current scheduling results."""
+"""Historical JSON D2D workflow; not a frozen formal CSV publisher."""
 
 from __future__ import annotations
 
@@ -23,7 +23,18 @@ def main() -> int:
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)
     parser.add_argument("--report-only", action="store_true")
+    parser.add_argument(
+        "--legacy-json-workflow",
+        action="store_true",
+        help="required acknowledgement: this reproduces historical JSON artifacts, not formal CSV results",
+    )
     args = parser.parse_args()
+    if not args.legacy_json_workflow:
+        parser.error(
+            "this is the historical JSON workflow. Use run_formal.py, "
+            "run_formal_baseline.py and validate_d2d_timed_csv.py for the frozen protocol; "
+            "pass --legacy-json-workflow only to reproduce archived artifacts."
+        )
     if not 1 <= args.workers <= 4:
         parser.error("--workers must be between 1 and 4")
 
