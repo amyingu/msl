@@ -170,6 +170,7 @@ def main() -> int:
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=8)
+    parser.add_argument("--dataset", choices=tuple(DATASETS), help="profile one dataset for development validation")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
     args = parser.parse_args()
@@ -177,7 +178,7 @@ def main() -> int:
     pin_current_process(args.cpu_id)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     rows = []
-    for dataset in DATASETS:
+    for dataset in ((args.dataset,) if args.dataset else DATASETS):
         print(f"stage-profile {dataset}", flush=True)
         rows.extend(
             profile_dataset(
