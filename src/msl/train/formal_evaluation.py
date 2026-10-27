@@ -29,8 +29,9 @@ def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_p
                     h = client.encoder(x, length)
                     packed = bool(getattr(client.encoder, "packed_channel_output", False))
                     tokens.append(h if packed else server.project(h))
-                    gids.append(int(group_map[cid]))
-                group_ids = torch.tensor(gids, dtype=torch.long, device=device)
+                    if group_map is not None:
+                        gids.append(int(group_map[cid]))
+                group_ids = None if group_map is None else torch.tensor(gids, dtype=torch.long, device=device)
                 mask = torch.ones((len(batch[-1]), len(tokens)), dtype=torch.bool, device=device)
                 packed_flags = [bool(getattr(clients_by_id[cid].encoder, "packed_channel_output", False)) for cid in representative_ids]
                 if any(packed_flags) and not all(packed_flags):

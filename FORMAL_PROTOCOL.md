@@ -11,8 +11,9 @@ Train multimodal models from unimodal edge clients without providing the propose
 - Seeds: 101, 202, 303; rounds: 200; multiplier: 1; test at rounds 0, 10, ..., 200.
 - Cluster methods: one client per predicted cluster per round; slot count = predicted cluster count; within-slot averaging for multiple inputs.
 - Every ten rounds: average each floating state tensor only among clients in its predicted cluster that share its name, shape and dtype, then write it back to those clients. Modal-specific/incompatible tensors and integer buffers remain local; affected optimizer state is cleared. Do not correct membership using ground truth.
-- Random: random client selection, budget set by ISODATA's count; no encoder aggregation. **Stronger-information baseline**: fixed fusion slots are assigned using true modality identities.
-- Paired held-out evaluation: choose the lexicographically first client of each real modality, route its paired modality test inputs to the corresponding *trained* slot (predicted group for clustered methods, true modality for Random). No clustering or round-robin resampling during evaluation. Empty slots use the existing zero-fill behavior; merged input branches use within-slot mean.
+- Clustered methods: before round 1, select the lexicographically first client in each predicted cluster as a reference and copy its complete, structurally compatible encoder state (parameters and buffers) to compatible cluster members. Incompatible encoders remain local. This rule uses only predicted membership and state-dict compatibility; it never reads a true modality label.
+- Random: random client selection, with B equal to ISODATA's discovered-cluster count but without consuming the ISODATA client assignments. It has no reference initialization and no encoder aggregation. Projected client representations use a single slot-free masked mean in both training and paired testing.
+- Paired held-out evaluation: choose the lexicographically first client of each real modality solely to obtain each paired test-input branch. Clustered methods route each representation to its trained predicted slot. Random uses the same slot-free mean as training. No clustering or round-robin resampling occurs during evaluation. Clustered-method empty slots use the existing zero-fill behavior; merged input branches use within-slot mean.
 - Encode model weights only in live memory. Each dataset/method/seed writes one CSV with round, accuracy, macro_f1, weighted_f1. Final performance can be reported as best observed test Macro-F1, labeled as such rather than independently selected generalization performance.
 - Persist only source preprocessing, client partition, fingerprints, assignments, necessary profiling/configuration, and CSV results.
 
@@ -29,5 +30,5 @@ Train multimodal models from unimodal edge clients without providing the propose
 ## Known caveats before full runs
 - Different encoder shapes within a predicted cluster are handled by compatible-tensor aggregation; no universal encoder redesign or true-modality consultation is used.
 - The complete paired test selects only one representative client per true modality; split clusters can consequently leave empty slots.
-- Random's known-modality slots provide more information than the proposed method. Interpret comparisons accordingly.
+- Random does not receive true-modality labels, true-modality grouping, or a true-modality fusion routing map.
 - The new formal training path requires smoke testing with local datasets and dependencies before 72 full training runs.

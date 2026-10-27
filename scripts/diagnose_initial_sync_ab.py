@@ -32,7 +32,7 @@ def _histogram(server, clients, reps, test, groups, batch_size, device):
         for i,cid in enumerate(reps):
          x=batch[i].to(device); length=batch[len(names)+i].to(device) if lengths else None
          tokens.append(server.project(clients[cid].encoder(x,length)))
-        gids=torch.tensor([groups[c] for c in reps],device=device)
+        gids=None if groups is None else torch.tensor([groups[c] for c in reps],device=device)
         pred=server.forward_projected(torch.stack(tokens,1),torch.ones((len(batch[-1]),len(tokens)),dtype=torch.bool,device=device),gids).argmax(1).cpu()
         counts += torch.bincount(pred,minlength=len(counts))
     finally:

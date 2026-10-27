@@ -3,6 +3,51 @@ from __future__ import annotations
 from collections import defaultdict
 import torch
 
+
+def initialize_reference_encoders(clients_by_id, assignments):
+    """Copy each predicted cluster's lowest-ID compatible reference encoder.
+
+    Compatibility is deliberately structural only: full state-dict key, shape,
+    and dtype equality.  No true-modality label is read or inferred here.
+    """
+    buckets = defaultdict(list)
+    for client_id, cluster in assignments.items():
+        buckets[int(cluster)].append(str(client_id))
+    audit = {"clusters": {}}
+    with torch.no_grad():
+        for cluster, member_ids in sorted(buckets.items()):
+            member_ids = sorted(member_ids)
+            reference_id = member_ids[0]
+            reference = clients_by_id[reference_id].encoder.state_dict()
+            copied_clients, incompatible_clients, writes = [], [], 0
+            for client_id in member_ids[1:]:
+                target_client = clients_by_id[client_id]
+                target = target_client.encoder.state_dict()
+                compatible = (
+                    set(target) == set(reference)
+                    and all(target[name].shape == reference[name].shape
+                            and target[name].dtype == reference[name].dtype
+                            for name in reference)
+                )
+                if not compatible:
+                    incompatible_clients.append(client_id)
+                    continue
+                for name, value in reference.items():
+                    target[name].copy_(value.to(target[name].device))
+                if target_client.optimizer is not None:
+                    target_client.optimizer.state.clear()
+                copied_clients.append(client_id)
+                writes += len(reference)
+            audit["clusters"][cluster] = {
+                "reference_client_id": reference_id,
+                "members": member_ids,
+                "fully_copied_clients": copied_clients,
+                "incompatible_clients": incompatible_clients,
+                "state_tensors_per_complete_copy": len(reference),
+                "copied_tensor_writes": writes,
+            }
+    return audit
+
 def aggregate_predicted_clusters(clients_by_id, assignments):
     """Average only same-name, same-shape floating tensors per predicted group.
 

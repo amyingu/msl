@@ -40,3 +40,11 @@ class DynamicGroupConcatFusion(nn.Module):
             raise ValueError("dynamic_group_concat requires group_ids")
         slots = slot_mean_pool(x, mask, group_ids, self.num_slots)
         return self.proj(slots.reshape(x.shape[0], -1))
+
+
+class UniformMeanFusion(nn.Module):
+    """Slot-free masked mean used only by the Random control."""
+    def forward(self, x, mask, group_ids=None, group_prototypes=None):
+        del group_ids, group_prototypes
+        valid = mask.unsqueeze(-1).to(dtype=x.dtype)
+        return (x * valid).sum(dim=1) / valid.sum(dim=1).clamp_min(1.0)

@@ -7,12 +7,12 @@ import json
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.device import resolve_device
 from msl.data.pipeline import read_true_modality, test_payload
-from msl.train.trainer import _load_clients, stable_seed, seed_all, scheduling_plan
+from msl.train.trainer import _load_assignments, _load_clients, stable_seed, seed_all, scheduling_plan
 from msl.train.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.binding import CommonLabelBinder
 from msl.train.models import Stage3Server
 from msl.train.split_learning import split_learning_step
-from msl.train.aggregation import aggregate_predicted_clusters
+from msl.train.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
 from msl.train.formal_evaluation import evaluate_complete_model
 from msl.train.formal_results import existing_complete, write_formal_csv_atomic
 
@@ -32,28 +32,32 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             return output
         raise ValueError(f"incomplete or invalid result exists: {output}")
     device_t = resolve_device(device)
-    method = "isodata" if condition == "random" else condition
+    method = "random" if condition == "random" else condition
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
     clients = {c.client_id: c for c in clients_list}
     truth = read_true_modality(dest / "partition" / "true-modality.csv")
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     test = test_payload(payload)
     names = list(test["modality_names"])
-    # Truth is used only in the evaluation harness and explicitly for Random.
-    # Clustered methods never use this information for grouping or aggregation.
+    # Truth is used solely to select the fixed test-input representative.
     representative_ids = []
     for name in names:
         matching = sorted(cid for cid in clients if str(truth[cid][1]) == str(name))
         if not matching:
             raise RuntimeError(f"No test representative for {name}")
         representative_ids.append(matching[0])
-    discovered = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
+    discovered = None if condition == "random" else canonicalize_groups(
+        {client.client_id: int(client.pred_cluster) for client in clients_list}
+    )
     if condition == "random":
-        q_hat, budget = scheduling_plan("random", 1, {}, random_reference_groups=discovered)
-        # This is the declared stronger-information Random control only.
-        modality_to_index = {name: index for index, name in enumerate(names)}
-        groups = {cid: modality_to_index[str(truth[cid][1])] for cid in clients}
-        slot_count = len(names)
+        # ISODATA provides only the scalar B budget, never a client-to-cluster
+        # mapping. Random uses slot-free uniform mean fusion.
+        isodata_assignments = _load_assignments(dest / "clustering" / "assignments.csv", "isodata")
+        budget = len(set(isodata_assignments.values()))
+        if budget <= 0:
+            raise RuntimeError("ISODATA produced no scheduling budget")
+        groups = None
+        slot_count = 0
         scheduler = RandomScheduler(sorted(clients), budget, seed)
     else:
         groups = discovered
@@ -61,10 +65,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         slot_count = len(set(groups.values()))
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     seed_all(stable_seed(seed, "formal", dataset, condition, slot_count))
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count).to(device_t)
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count,
+                          fusion_mode="uniform_mean" if condition == "random" else "group_slots").to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
                                  weight_decay=TRAIN_DEFAULTS["weight_decay"])
     binder = CommonLabelBinder(spec["batch_size"], seed)
+    initialization_audit = None if condition == "random" else initialize_reference_encoders(clients, groups)
 
     def measure(index):
         values = evaluate_complete_model(server=server, clients_by_id=clients,
@@ -77,7 +83,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     for round_index in range(1, int(rounds) + 1):
         ids = scheduler.sample_round()
         weak = binder.bind([clients[cid] for cid in ids])
-        gids = torch.tensor([groups[cid] for cid in ids], device=device_t, dtype=torch.long)
+        gids = None if groups is None else torch.tensor([groups[cid] for cid in ids], device=device_t, dtype=torch.long)
         split_learning_step(server, optimizer, clients, weak, None,
                             TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
         if round_index % int(eval_every) == 0:
@@ -88,4 +94,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     if condition != "random":
         audit_path = output.with_suffix(".aggregation.json")
         audit_path.write_text(json.dumps(aggregation_audit, indent=2) + "\n", encoding="utf-8")
+        output.with_suffix(".initialization.json").write_text(
+            json.dumps(initialization_audit, indent=2) + "\n", encoding="utf-8"
+        )
     return result
