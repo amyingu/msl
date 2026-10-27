@@ -118,6 +118,8 @@ def test_no_d2d_and_d2d_step_are_numerically_equivalent(cut):
     assert d2d.trace.helper_id == "peer"
     assert d2d.trace.activation_bytes > 0
     assert d2d.trace.cut_gradient_bytes == d2d.trace.activation_bytes
+    assert d2d.trace.suffix_state_bytes > 0
+    assert d2d.trace.suffix_parameter_gradient_bytes > 0
 
 
 def test_d2d_helper_must_be_scheduled():

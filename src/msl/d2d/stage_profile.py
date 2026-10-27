@@ -28,6 +28,10 @@ def _param_bytes(module: nn.Module) -> float:
     return float(sum(p.numel() * p.element_size() for p in module.parameters()))
 
 
+def _buffer_bytes(module: nn.Module) -> float:
+    return float(sum(b.numel() * b.element_size() for b in module.buffers()))
+
+
 def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int]:
     for _ in range(3):
         fn()
@@ -126,6 +130,7 @@ def profile_encoder(
                 "activation_bytes_per_sample": _tensor_bytes(y) / batch,
                 "gradient_bytes_per_sample": _tensor_bytes(y) / batch,
                 "parameter_bytes": _param_bytes(spec.module),
+                "buffer_bytes": _buffer_bytes(spec.module),
                 "forward_repeats": fwd_repeats,
                 "backward_repeats": bwd_repeats,
             }

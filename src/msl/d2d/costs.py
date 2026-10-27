@@ -12,3 +12,4 @@ class StageCost:
     activation_bytes: float
     gradient_bytes: float
     parameter_bytes: float
+    buffer_bytes: float = 0.0

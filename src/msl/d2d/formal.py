@@ -92,6 +92,7 @@ def load_stage_profiles(path: Path = STAGE_PROFILE) -> dict[tuple[str, str], lis
                 activation_bytes=float(row["activation_bytes_per_sample"]),
                 gradient_bytes=float(row["gradient_bytes_per_sample"]),
                 parameter_bytes=float(row["parameter_bytes"]),
+                buffer_bytes=float(row.get("buffer_bytes", 0.0)),
             )
         )
     for key, stages in grouped.items():
@@ -140,6 +141,10 @@ class AssistPlan:
     forward_sync_before_s: float
     forward_sync_after_s: float
     activation_bytes: float
+    suffix_state_bytes: float
+    reverse_parameter_gradient_bytes: float
+    reverse_buffer_bytes: float
+    protocol_bytes: float
     distance_m: float
 
 
@@ -148,6 +153,23 @@ class PairingStats:
     reachable_candidates: int
     rejected_no_edge: int
     accepted_pairs: int
+
+
+D2D_STATE_PROTOCOL_BYTES = 128.0
+D2D_REVERSE_PROTOCOL_BYTES = 128.0
+
+
+def suffix_state_bytes(stages: list[StageCost], cut: int) -> float:
+    return D2D_STATE_PROTOCOL_BYTES + sum(
+        stage.parameter_bytes + stage.buffer_bytes for stage in stages[cut + 1 :]
+    )
+
+
+def suffix_gradient_return_bytes(stages: list[StageCost], cut: int, n_samples: int) -> tuple[float, float, float]:
+    parameter_gradients = sum(stage.parameter_bytes for stage in stages[cut + 1 :])
+    buffers = sum(stage.buffer_bytes for stage in stages[cut + 1 :])
+    total = (float(n_samples) * stages[cut].gradient_bytes + parameter_gradients + buffers + D2D_REVERSE_PROTOCOL_BYTES)
+    return total, parameter_gradients, buffers
 
 
 def _forward_schedule(
@@ -209,13 +231,15 @@ def _forward_schedule(
             frequency[owner],
         )
         activation_bytes[owner] = n_of[owner] * stages[cut].activation_bytes
+        # State and activation are serialized on the owner->helper D2D link.
+        # A helper has no suffix execution event before this completes.
         d2d_flows.append(
             LinkFlow(
-                f"activation:{owner}",
+                f"prepare:{owner}",
                 owner,
                 helper,
                 max(prefix_compute[owner], baseline_arrival[helper]),
-                activation_bytes[owner],
+                activation_bytes[owner] + suffix_state_bytes(stages, cut),
             )
         )
     d2d_completion = simulate_d2d_flows(world, d2d_flows)
@@ -233,7 +257,7 @@ def _forward_schedule(
                 frequency[helper],
             )
             upload_release[client_id] = (
-                d2d_completion[f"activation:{client_id}"] + suffix_compute[client_id]
+                d2d_completion[f"prepare:{client_id}"] + suffix_compute[client_id]
             )
             transmitter = helper
         else:
@@ -268,6 +292,10 @@ def _forward_schedule(
                     max(baseline_arrival.values()),
                     forward_sync,
                     activation_bytes[client_id],
+                    suffix_state_bytes(stages_of[client_id], cut),
+                    suffix_gradient_return_bytes(stages_of[client_id], cut, n_of[client_id])[1],
+                    suffix_gradient_return_bytes(stages_of[client_id], cut, n_of[client_id])[2],
+                    D2D_STATE_PROTOCOL_BYTES + D2D_REVERSE_PROTOCOL_BYTES,
                     math.dist(world.positions_m[client_id], world.positions_m[helper]),
                 )
             )
@@ -415,9 +443,8 @@ def _backward_schedule(
         else:
             suffix_done = self_first_suffix_done
             helper_own_done[owner] = self_first_done
-        payload = (
-            n_of[owner] * owner_stages[cut].gradient_bytes
-            + sum(stage.parameter_bytes for stage in owner_stages[cut + 1 :])
+        payload, _parameter_gradients, _buffers = suffix_gradient_return_bytes(
+            owner_stages, cut, n_of[owner]
         )
         total_d2d_bytes += payload
         reverse_flows.append(
@@ -531,7 +558,13 @@ def _round_trace(
     d2d_bwd, reverse_bytes = _backward_schedule(
         selected, stages_of, full_n, world, round_index, plans
     )
-    d2d_bytes = sum(plan.activation_bytes for plan in plans) + reverse_bytes
+    # Forward preparation contains both the owner's live suffix state and the
+    # cut activation. Reverse transfer contains cut input gradients, suffix
+    # parameter gradients, changed buffers and its fixed protocol header.
+    d2d_bytes = (
+        sum(plan.activation_bytes + plan.suffix_state_bytes for plan in plans)
+        + reverse_bytes
+    )
     server_s = float(server_profile[dataset][f"M{multiplier}"]["neural"]["mean_seconds"])
     results["ours_d2d"] = {
         "dataset": dataset,

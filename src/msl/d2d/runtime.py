@@ -14,6 +14,13 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
+from msl.d2d.offload import (
+    make_helper_replica,
+    return_suffix_gradients_and_buffers,
+    suffix_buffer_bytes,
+    suffix_gradient_bytes,
+    suffix_state_bytes,
+)
 from msl.d2d.stages import legal_cuts, run_prefix, run_suffix
 from msl.train.binding import WeakBatch
 from msl.train.split_learning import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
@@ -37,6 +44,9 @@ class D2DStepTrace:
     prefix_backward_seconds: float
     activation_bytes: int
     cut_gradient_bytes: int
+    suffix_state_bytes: int
+    suffix_parameter_gradient_bytes: int
+    suffix_buffer_bytes: int
 
 
 @dataclass
@@ -63,10 +73,11 @@ def d2d_split_learning_step(
 ) -> D2DStepResult | None:
     """Run one SL step with the owner's encoder split at ``plan.cut``.
 
-    This is a numerical execution primitive, not a wall-clock emulator. The
-    helper id is recorded for orchestration and clock accounting; on a single
-    host the owner's suffix module is executed locally with an explicit detach
-    boundary that represents D2D activation/gradient transport.
+    This is a numerical execution primitive, not a wall-clock emulator.  The
+    helper is represented by a transient replica loaded from the owner's
+    current suffix state.  It never owns the owner's optimizer state and never
+    applies an update; its suffix gradients and changed buffers are returned
+    to the owner before the owner's one optimizer step.
     """
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
@@ -87,6 +98,7 @@ def d2d_split_learning_step(
     forward_seconds: dict[str, float] = {}
     device = None
     owner_state = None
+    helper_suffix = None
     prefix_forward_seconds = 0.0
     suffix_forward_seconds = 0.0
 
@@ -104,13 +116,16 @@ def d2d_split_learning_step(
             prefix_forward_seconds = time.perf_counter() - started
 
             remote_input = prefix_output.detach().requires_grad_(True)
+            # Explicitly materialize the state that the timing model charges
+            # from owner to helper; no helper model cache is assumed.
+            helper_suffix = make_helper_replica(client.encoder, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
-            suffix_output = run_suffix(client.encoder, int(plan.cut), remote_input, lengths)
+            suffix_output = run_suffix(helper_suffix, int(plan.cut), remote_input, lengths)
             _sync_for_timing(device)
             suffix_forward_seconds = time.perf_counter() - started
             h = suffix_output
-            owner_state = (prefix_output, remote_input, suffix_output)
+            owner_state = (prefix_output, remote_input, suffix_output, helper_suffix)
             forward_seconds[str(client_id)] = prefix_forward_seconds + suffix_forward_seconds
         else:
             _sync_for_timing(device)
@@ -154,7 +169,7 @@ def d2d_split_learning_step(
     backward_seconds: dict[str, float] = {}
     suffix_backward_seconds = 0.0
     prefix_backward_seconds = 0.0
-    prefix_output, remote_input, suffix_output = owner_state
+    prefix_output, remote_input, suffix_output, helper_suffix = owner_state
     owner_cut_gradient_bytes = 0
 
     for client, h, server_cut in originals:
@@ -172,6 +187,10 @@ def d2d_split_learning_step(
             if remote_input.grad is None:
                 raise RuntimeError("missing D2D cut gradient from helper suffix")
             owner_cut_gradient_bytes = _tensor_bytes(remote_input.grad)
+            # Return only suffix gradients and changed buffers. The helper has
+            # not stepped, so owner parameters and AdamW state remain sole
+            # authority for the update.
+            return_suffix_gradients_and_buffers(client.encoder, helper_suffix, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
             prefix_output.backward(remote_input.grad.detach())
@@ -209,5 +228,8 @@ def d2d_split_learning_step(
         prefix_backward_seconds=prefix_backward_seconds,
         activation_bytes=_tensor_bytes(remote_input),
         cut_gradient_bytes=owner_cut_gradient_bytes,
+        suffix_state_bytes=suffix_state_bytes(owner.encoder, int(plan.cut)),
+        suffix_parameter_gradient_bytes=suffix_gradient_bytes(owner.encoder, int(plan.cut)),
+        suffix_buffer_bytes=suffix_buffer_bytes(owner.encoder, int(plan.cut)),
     )
     return D2DStepResult(split=split, trace=trace)
