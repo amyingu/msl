@@ -28,6 +28,7 @@ from msl.baselines.load_balance.train import train_lb  # noqa: E402
 from msl.baselines.hdc.train import train_hdc  # noqa: E402
 from msl.d2d.publish import main as publish_timing  # noqa: E402
 from msl.d2d.profile import main as build_profiles  # noqa: E402
+from msl.evaluation.summary import main as summarize_results  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -219,7 +220,9 @@ def main() -> int:
                     for seed in seeds: validate_formal_csv(args.run_root / "metrics" / dataset / method / f"seed_{seed}.csv", 200, 10)
             mark(args.run_root, "audit", "SUCCESS", datasets=list(datasets), seeds=list(seeds))
         elif stage == "plots":
-            execute(args.run_root, "plots", [py, "scripts/summarize_formal_results.py", "--results-root", str(args.run_root / "metrics"), "--output-root", str(args.run_root / "reports"), "--require-complete"], args.dry_run)
+            execute_action(args.run_root, "plots", "evaluation.summary", lambda: summarize_results([
+                "--results-root", str(args.run_root / "metrics"), "--output-root", str(args.run_root / "reports"), "--require-complete",
+            ]), args.dry_run)
     state = json.loads(state_path(args.run_root).read_text(encoding="utf-8"))
     if state.get("status") != "FAILED" and all(row.get("status") == "SUCCESS" for row in state["stages"].values()):
         state["status"] = "SUCCESS"

@@ -14,7 +14,7 @@ experiments should normally call only the first command below.
 | `python -m msl.d2d.profile` | Traceable Client/Server/HDC v2 Profile manifest. |
 | `python -m msl.d2d.publish` | CSV-native four-policy D2D timing output. |
 | `check_formal_results.py` | Strict main-SL CSV validation. |
-| `summarize_formal_results.py` | Cross-seed summary and figures. |
+| `python -m msl.evaluation.summary` | Cross-seed summary and figures. |
 
 The orchestrator is the only command that wires stages together.  It records
 every delegated command below `runs/<run-id>/logs/`, refuses non-run roots, and

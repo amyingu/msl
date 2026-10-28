@@ -98,7 +98,7 @@ python -m msl.d2d.profile --source-root "$RUN/source_build/runs/scheduling" --ou
 python scripts/run_formal.py --dataset uci_har --method isodata --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --device cuda
 python scripts/run_formal_baseline.py --baseline load_balance --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --run-root "$RUN/baseline_artifacts" --device cuda
 python -m msl.d2d.publish --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --performance-root "$RUN/metrics" --profile-manifest "$RUN/profiles/profile_manifest.json" --output-root "$RUN/timing/uci_har/seed_101"
-python scripts/summarize_formal_results.py --results-root "$RUN/metrics" --output-root "$RUN/reports" --require-complete
+python -m msl.evaluation.summary --results-root "$RUN/metrics" --output-root "$RUN/reports" --require-complete
 ```
 
 ## Validation and historical artifacts

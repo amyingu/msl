@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Cross-seed summary and compact figures for CSV-native formal results."""
 from __future__ import annotations
-import argparse, csv, statistics, sys
+import argparse, csv, statistics
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'src'))
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names
 from msl.evaluation.csv import validate_formal_csv
 
 METHODS=(*TRAIN_CONDITIONS,"load_balance","hdc")
-def main():
- p=argparse.ArgumentParser(); p.add_argument('--results-root',type=Path,required=True); p.add_argument('--output-root',type=Path,required=True); p.add_argument('--require-complete',action='store_true'); a=p.parse_args(); a.output_root.mkdir(parents=True,exist_ok=True)
+def main(argv: list[str] | None = None):
+ p=argparse.ArgumentParser(); p.add_argument('--results-root',type=Path,required=True); p.add_argument('--output-root',type=Path,required=True); p.add_argument('--require-complete',action='store_true'); a=p.parse_args(argv); a.output_root.mkdir(parents=True,exist_ok=True)
  rows=[]; curves={}
  for ds in dataset_names():
   for method in METHODS:
