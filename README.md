@@ -10,14 +10,14 @@ conda activate msl
 pip install -e .
 ```
 
-Place licensed/raw data under `local/datasets/UCI-HAR/`, `MHEALTH/`, `PAMAP2/`, and `IEMOCAP/`. IEMOCAP requires official access. `prepare_data.py` generates cached IEMOCAP features when absent.
+Place licensed/raw data under `data/raw/UCI-HAR/`, `MHEALTH/`, `PAMAP2/`, and `IEMOCAP/`. IEMOCAP requires official access. `prepare_data.py` generates cached IEMOCAP features when absent.
 
 ## Fresh formal run
 
 Choose an unused directory. The orchestrator records commit/protocol provenance and only consumes artifacts created beneath that root.
 
 ```bash
-RUN=local/formal_runs/$(date +%Y%m%d_%H%M%S)
+RUN=runs/$(date +%Y%m%d_%H%M%S)
 conda run -n msl python scripts/run_reproduction.py \
   --run-root "$RUN" --stage all --device cuda --workers 1
 ```

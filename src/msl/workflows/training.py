@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers
 
-DEFAULT_RUNS = Path("local/results/runs/scheduling")
+DEFAULT_RUNS = Path("runs/legacy/runs/scheduling")
 
 
 def _run_dir(root: Path, dataset: str, multiplier: int, seed: int, condition: str) -> Path:

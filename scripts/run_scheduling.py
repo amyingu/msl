@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "src"))
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/scheduling/default.yaml")
-    parser.add_argument("--results-root", type=Path, default=Path("local/results"))
+    parser.add_argument("--results-root", type=Path, default=Path("runs/legacy"))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--methods", nargs="+")

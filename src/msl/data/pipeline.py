@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -26,7 +27,9 @@ MHEALTH_COLUMNS = {
     "mag": [11, 12, 13, 20, 21, 22],
     "ecg": [3, 4],
 }
-IEMOCAP_PROCESSED = Path("local/datasets/IEMOCAP/processed/mfcc_mobilevit_xs_distilbert_v1")
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DATA_ROOT = Path(os.environ.get("MSL_DATA_ROOT", PROJECT_ROOT / "data" / "raw"))
+IEMOCAP_PROCESSED = DATA_ROOT / "IEMOCAP" / "processed" / "mfcc_mobilevit_xs_distilbert_v1"
 
 
 def split_clients(labels: torch.Tensor, num_clients: int, seed: int) -> list[torch.Tensor]:
@@ -58,7 +61,7 @@ def _normalize_from_train(train, test):
 
 
 def _uci(spec: dict) -> dict:
-    root = Path("local/datasets/UCI-HAR")
+    root = DATA_ROOT / "UCI-HAR"
 
     def load(split: str):
         split_dir = root / split
@@ -118,7 +121,7 @@ def _mhealth_windows(features, labels):
 
 
 def _mhealth(spec: dict) -> dict:
-    root = Path("local/datasets/MHEALTH")
+    root = DATA_ROOT / "MHEALTH"
 
     def build(ids):
         mods, ys, sids = [[] for _ in MHEALTH_COLUMNS], [], []
@@ -208,7 +211,7 @@ def _window_pamap2_subject(data: np.ndarray) -> dict:
 
 
 def _pamap2(spec: dict) -> dict:
-    root = _pamap2_protocol_dir(Path("local/datasets/PAMAP2"))
+    root = _pamap2_protocol_dir(DATA_ROOT / "PAMAP2")
     mapping = {label: idx for idx, label in enumerate(PAMAP2_ACTIVITY_IDS)}
 
     def build(ids):

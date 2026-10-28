@@ -19,8 +19,8 @@ from msl.train.scheduling import canonicalize_groups
 from msl.train.trainer import _load_assignments, scheduling_plan
 from msl.train.models import Stage3Server
 
-OUTPUT = Path("local/results/runs/d2d/profiles/server.json")
-SOURCE_ROOT = Path("local/results/runs/scheduling")
+OUTPUT = Path("runs/legacy/runs/d2d/profiles/server.json")
+SOURCE_ROOT = Path("runs/legacy/runs/scheduling")
 
 
 def _one_neural(dataset: str, budget: int, num_slots: int) -> float:

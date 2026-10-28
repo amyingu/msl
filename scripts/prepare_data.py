@@ -15,11 +15,13 @@ sys.path.insert(0, str(ROOT / "src"))
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT / "configs/scheduling/default.yaml")
-    parser.add_argument("--results-root", type=Path, default=Path("local/results"))
+    parser.add_argument("--results-root", type=Path, default=Path("runs/legacy"))
     parser.add_argument("--datasets", nargs="+", choices=("uci_har", "mhealth", "pamap2", "iemocap"))
     parser.add_argument("--device", default="cuda")
+    parser.add_argument("--data-root", type=Path, default=ROOT / "data" / "raw")
     args = parser.parse_args()
     os.environ["MSL_SCHEDULING_CONFIG"] = str(args.config.resolve())
+    os.environ["MSL_DATA_ROOT"] = str(args.data_root.resolve())
 
     from msl.config import d2d_config, scheduling_config
     from msl.data.pipeline import build_holdout
@@ -33,13 +35,13 @@ def main() -> int:
     config["dataset_configs"] = {name: DATASETS[name] for name in selected}
     config["d2d"] = d2d_config()
     if "iemocap" in selected:
-        processed = ROOT / "local/datasets/IEMOCAP/processed" / FEATURE_RECIPE
+        processed = args.data_root / "IEMOCAP/processed" / FEATURE_RECIPE
         required = [processed / name for name in ("manifest.json", "audio.pt", "text.pt", "video.pt")]
         if not all(path.is_file() for path in required):
             prepare_iemocap(
-                ROOT / "local/datasets/IEMOCAP/IEMOCAP_full/IEMOCAP_full_release",
+                args.data_root / "IEMOCAP/IEMOCAP_full/IEMOCAP_full_release",
                 processed,
-                cache_dir=ROOT / "local/datasets/IEMOCAP/model_cache",
+                cache_dir=args.data_root / "IEMOCAP/model_cache",
                 device=args.device,
             )
     paths = initialize_results(args.results_root, config)

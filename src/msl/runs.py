@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-DEFAULT_RESULTS_ROOT = Path("local/results")
+DEFAULT_RESULTS_ROOT = Path("runs/legacy")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -62,7 +62,7 @@ def initialize_results(results_root: Path, config: dict[str, Any]) -> dict[str, 
     root = paths["root"]
     if root.exists() and any(root.iterdir()):
         raise FileExistsError(
-            f"results already exist at {root}; archive the directory under local/result_snapshots/ before starting a new formal run"
+            f"results already exist at {root}; archive or choose a new run directory instead of overwriting it"
         )
     for key in ("scheduling_runs", "d2d_runs", "scheduling_output", "d2d_output"):
         paths[key].mkdir(parents=True, exist_ok=True)
@@ -76,8 +76,8 @@ def initialize_results(results_root: Path, config: dict[str, Any]) -> dict[str, 
     }
     paths["readme"].write_text(
         "# Current Formal Results\n\n"
-        "This directory contains the single current formal reproduction. Before starting a new run, "
-        "archive this entire directory under `local/result_snapshots/`.\n\n"
+        "This directory contains a legacy reproduction. New formal work must use "
+        "`scripts/run_reproduction.py` with a unique `runs/<run-id>` root.\n\n"
         "## Resolved configuration\n\n"
         "```yaml\n"
         + yaml.safe_dump(audit, sort_keys=False, allow_unicode=True)

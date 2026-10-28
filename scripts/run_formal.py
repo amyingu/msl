@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--method", required=True, choices=TRAIN_CONDITIONS)
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--source-root", type=Path, required=True, help="read-only scheduling snapshot root")
-    parser.add_argument("--results-root", type=Path, default=Path("local/results/formal"))
+    parser.add_argument("--results-root", type=Path, default=Path("runs/legacy/formal"))
     parser.add_argument("--device", default="auto")
     parser.add_argument("--rounds", type=int, default=200, help="development override; formal runs use 200")
     parser.add_argument("--eval-every", type=int, default=10)

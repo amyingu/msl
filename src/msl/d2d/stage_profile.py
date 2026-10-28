@@ -20,8 +20,8 @@ from msl.encoders import create_encoder
 from msl.protocol import DATASETS
 from msl.data.pipeline import read_true_modality
 
-OUTPUT = Path("local/results/runs/d2d/profiles/client_stages.json")
-SOURCE_ROOT = Path("local/results/runs/scheduling")
+OUTPUT = Path("runs/legacy/runs/d2d/profiles/client_stages.json")
+SOURCE_ROOT = Path("runs/legacy/runs/scheduling")
 
 
 def _tensor_bytes(t: torch.Tensor) -> float:

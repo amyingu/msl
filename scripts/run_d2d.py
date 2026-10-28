@@ -17,7 +17,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scheduling-config", type=Path, default=ROOT / "configs/scheduling/default.yaml")
     parser.add_argument("--d2d-config", type=Path, default=ROOT / "configs/d2d/default.yaml")
-    parser.add_argument("--results-root", type=Path, default=Path("local/results"))
+    parser.add_argument("--results-root", type=Path, default=Path("runs/legacy"))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--cpu-id", type=int, default=0)

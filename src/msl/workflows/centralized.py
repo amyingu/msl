@@ -21,7 +21,7 @@ from msl.protocol import (
 )
 from msl.train.centralized import centralized_run_path
 
-DEFAULT_RUNS = Path("local/results/runs/scheduling")
+DEFAULT_RUNS = Path("runs/legacy/runs/scheduling")
 
 
 def _jobs(run_root: Path, condition: str) -> tuple[list[tuple[str, int]], list[Path]]:

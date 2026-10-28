@@ -12,7 +12,7 @@ from msl.train.formal_trainer import train_formal
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-root", type=Path, required=True)
-    parser.add_argument("--results-root", type=Path, default=Path("local/results/formal"))
+    parser.add_argument("--results-root", type=Path, default=Path("runs/legacy/formal"))
     parser.add_argument("--device", default="auto")
     parser.add_argument("--dataset", choices=dataset_names())
     parser.add_argument("--method", choices=TRAIN_CONDITIONS)

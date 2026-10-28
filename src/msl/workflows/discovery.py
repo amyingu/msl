@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from msl.protocol import DATASETS, dataset_names
 
-DEFAULT_RUNS = Path("local/results/runs/scheduling")
+DEFAULT_RUNS = Path("runs/legacy/runs/scheduling")
 
 
 def _dataset_root(run_root: Path, dataset: str) -> Path:

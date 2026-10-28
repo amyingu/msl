@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
     parser.add_argument("--run-root", type=Path, default=RUN_ROOT)
     parser.add_argument("--trace-root", type=Path, default=FORMAL_ROOT)
-    parser.add_argument("--output-root", type=Path, default=Path("local/results/output/d2d"))
+    parser.add_argument("--output-root", type=Path, default=Path("runs/legacy/output/d2d"))
     parser.add_argument("--stage-profile", type=Path, default=STAGE_PROFILE)
     parser.add_argument("--server-profile", type=Path, default=SERVER_PROFILE)
     parser.add_argument("--hdc-profile", type=Path, default=HDC_PROFILE)

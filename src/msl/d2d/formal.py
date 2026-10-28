@@ -30,8 +30,8 @@ from msl.protocol import DATASETS, EVAL_EVERY, ROUNDS, SEEDS, scheduling_multipl
 from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.train.trainer import scheduling_plan
 
-SOURCE_ROOT = Path("local/results/runs/scheduling")
-RUN_ROOT = Path("local/results/runs/d2d")
+SOURCE_ROOT = Path("runs/legacy/runs/scheduling")
+RUN_ROOT = Path("runs/legacy/runs/d2d")
 STAGE_PROFILE = RUN_ROOT / "profiles/client_stages.json"
 SERVER_PROFILE = RUN_ROOT / "profiles/server.json"
 HDC_PROFILE = RUN_ROOT / "profiles/hdc.csv"
