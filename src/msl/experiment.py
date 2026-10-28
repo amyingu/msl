@@ -23,6 +23,9 @@ from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names  # noqa: E402
 from msl.evaluation.csv import existing_complete, validate_formal_csv  # noqa: E402
 from msl.datasets.prepare import prepare  # noqa: E402
 from msl.discovery.run import run_discovery  # noqa: E402
+from msl.split_learning.runner import train_formal  # noqa: E402
+from msl.baselines.load_balance.train import train_lb  # noqa: E402
+from msl.baselines.hdc.train import train_hdc  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -158,7 +161,12 @@ def main() -> int:
                     for seed in seeds:
                         key = f"sl_{dataset}_{method}_{seed}"
                         if metric_complete(args.run_root / "metrics", dataset, method, seed): mark(args.run_root, key, "SUCCESS", skipped=True); continue
-                        execute(args.run_root, key, [py, "scripts/run_formal.py", "--dataset", dataset, "--method", method, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--device", args.device], args.dry_run)
+                        execute_action(
+                            args.run_root, key, f"split_learning.train_formal {dataset} {method} seed={seed}",
+                            lambda dataset=dataset, method=method, seed=seed: train_formal(
+                                dataset, method, seed, source, args.run_root / "metrics", device=args.device
+                            ), args.dry_run,
+                        )
         elif stage == "baselines":
             if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "baselines", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             for dataset in datasets:
@@ -166,7 +174,18 @@ def main() -> int:
                     for seed in seeds:
                         key = f"{baseline}_{dataset}_{seed}"
                         if metric_complete(args.run_root / "metrics", dataset, baseline, seed): mark(args.run_root, key, "SUCCESS", skipped=True); continue
-                        execute(args.run_root, key, [py, "scripts/run_formal_baseline.py", "--baseline", baseline, "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--run-root", str(args.run_root / "baseline_artifacts"), "--device", args.device], args.dry_run)
+                        action = (
+                            lambda dataset=dataset, seed=seed: train_lb(
+                                dataset, seed, source, args.run_root / "baseline_artifacts",
+                                device=args.device, results_root=args.run_root / "metrics",
+                            )
+                            if baseline == "load_balance"
+                            else lambda dataset=dataset, seed=seed: train_hdc(
+                                dataset, "isodata", seed, source, args.run_root / "baseline_artifacts",
+                                device=args.device, results_root=args.run_root / "metrics",
+                            )
+                        )
+                        execute_action(args.run_root, key, f"baselines.{baseline} {dataset} seed={seed}", action, args.dry_run)
         elif stage == "timing":
             manifest = args.run_root / "profiles" / "profile_manifest.json"
             if not args.dry_run and not manifest.is_file(): mark(args.run_root, "timing", "BLOCKED", reason="successful Profile manifest is required"); raise RuntimeError("BLOCKED: successful Profile manifest is required")
