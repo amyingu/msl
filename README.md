@@ -83,22 +83,9 @@ $RUN/
 configs/       frozen scheduling and PHY configuration
 data/raw/      licensed raw datasets (ignored by Git)
 docs/          module ownership and maintenance boundaries
-scripts/       one formal orchestrator plus direct leaf commands
 src/msl/       implementation: datasets, models, discovery, split_learning, baselines, d2d, evaluation
 tests/         unit and protocol-regression tests
 runs/<id>/     isolated, ignored outputs of one fresh reproduction
-```
-
-## Direct official CLIs
-
-```bash
-python scripts/prepare_data.py --results-root "$RUN/source_build" --device cuda
-python -m msl.discovery.run --run-root "$RUN/source_build/runs/scheduling" --from-prepared --workers 1
-python -m msl.d2d.profile --source-root "$RUN/source_build/runs/scheduling" --output-root "$RUN/profiles"
-python scripts/run_formal.py --dataset uci_har --method isodata --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --device cuda
-python scripts/run_formal_baseline.py --baseline load_balance --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --run-root "$RUN/baseline_artifacts" --device cuda
-python -m msl.d2d.publish --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --performance-root "$RUN/metrics" --profile-manifest "$RUN/profiles/profile_manifest.json" --output-root "$RUN/timing/uci_har/seed_101"
-python -m msl.evaluation.summary --results-root "$RUN/metrics" --output-root "$RUN/reports" --require-complete
 ```
 
 ## Validation and historical artifacts

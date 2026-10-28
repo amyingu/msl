@@ -64,24 +64,13 @@ encoding time; the summary must distinguish it from online time.
 
 ## Official entrypoints
 
-1. `scripts/run_formal.py`: one main six-method SL metric CSV job. The formal
-   orchestrator expands the complete matrix.
-2. `scripts/run_formal_baseline.py`: LB or HDC metric CSVs.
-3. `msl.d2d.profile`: restart-safe, CPU-only builder of all
-   traceable v2 Client, Server and HDC profiles. It writes a digest-checked
-   `profile_manifest.json` and is the sole profile-preparation entrypoint for
-   formal timing publication.
-4. `msl.d2d.publish`: CSV-native four-policy timing publisher.
-   It requires the successful profile manifest and validated real metric CSVs;
-   it never reads historical convergence JSON. `--development` is required for
-   a short smoke and cannot be mistaken for a formal 200-round result.
-   The timing publisher consumes opaque client-reported compute-profile IDs,
-   not true modality names; the offline Profile builder removes modality labels
-   when materializing this client-ID-to-cost report.
-5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
-6. `-m msl.experiment`: the fresh-run orchestrator. It creates a
-   run-local manifest and source tree, calls only the entrypoints above, and
-   refuses snapshots, development outputs, legacy JSON, and silent overwrites.
+`python -m msl.experiment` is the sole formal entrypoint. It creates a
+run-local manifest and source tree; directly executes data preparation,
+discovery, v2 Profile construction, six-method SL, LB/HDC, CSV-native
+four-policy D2D timing, CSV validation, and three-seed figures; and refuses
+snapshots, development outputs, legacy JSON, and silent overwrites. The timing
+path consumes opaque client-reported compute-profile IDs, not true modality
+names.
 
 Every command must use a distinct result root and preserves a complete valid CSV
 on safe retry. No model checkpoints are required by the formal protocol.

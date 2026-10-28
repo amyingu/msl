@@ -28,7 +28,7 @@ def test_retired_json_entrypoints_are_absent_from_the_supported_surface():
 
 def test_architecture_documents_the_csv_native_formal_path():
     architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    commands = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
     assert "CSV-native" in architecture
-    assert "msl.experiment" in commands
-    assert "msl.d2d.publish" in commands
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "msl.experiment" in readme
+    assert "msl.d2d.publish" in readme

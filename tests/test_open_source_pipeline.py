@@ -40,17 +40,14 @@ def test_scheduling_config_rejects_old_or_incomplete_protocol(tmp_path: Path):
         scheduling_config(path)
 
 
-def test_formal_entry_points_have_runnable_help():
+def test_single_formal_entry_point_has_runnable_help():
     root = Path(__file__).resolve().parents[1]
-    names = ("prepare_data.py", "run_formal.py", "run_formal_baseline.py")
-    assert set(names).issubset({path.name for path in (root / "scripts").glob("*.py")})
-    for name in names:
-        completed = subprocess.run(
-            [sys.executable, str(root / "scripts" / name), "--help"],
-            cwd=root,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        assert completed.returncode == 0, completed.stderr
-        assert "usage:" in completed.stdout
+    completed = subprocess.run(
+        [sys.executable, "-m", "msl.experiment", "--help"],
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "usage:" in completed.stdout
