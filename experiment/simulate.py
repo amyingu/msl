@@ -16,8 +16,8 @@ def main() -> int:
  if a.rounds!=ROUNDS or a.eval_every!=EVAL_EVERY: timing=a.output_root/"nonformal"/f"r{a.rounds}_e{a.eval_every}"/"timing"
  manifest=begin(a.output_root,"simulate",vars(a))
  try:
-  from msl.d2d.profile import main as build_profiles
-  from msl.d2d.publish import main as publish
+  from msl.d2d.profiles import main as build_profiles
+  from msl.d2d.results import main as publish
   # Profiles are deliberately all-dataset: server/HDC measurements share one traceable manifest.
   if a.stage in ("profiles","all"):
    build_profiles(["--source-root",str(source),"--output-root",str(profiles),"--cpu-id",str(a.cpu_id),"--monitor-cpu-id",str(a.monitor_cpu_id),"--stage-repeats",str(a.stage_repeats),"--server-repeats",str(a.server_repeats),"--hdc-repeats",str(a.hdc_repeats)])

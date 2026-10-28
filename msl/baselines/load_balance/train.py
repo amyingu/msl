@@ -9,9 +9,9 @@ from pathlib import Path
 
 import torch
 
-from msl.d2d.binding_mask import apply_prefix_workload
-from msl.d2d.config import load_config
-from msl.d2d.frozen_world import assign_physical_world
+from msl.baselines.load_balance.binding import apply_prefix_workload
+from msl.d2d.physics import load_config
+from msl.d2d.wireless import assign_physical_world
 from msl.baselines.load_balance.binding import InterleavedCommonLabelBinder
 from msl.baselines.load_balance.step import ragged_split_learning_step
 from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset, token_coverage

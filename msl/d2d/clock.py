@@ -8,14 +8,13 @@ import statistics
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from msl.d2d.frozen_world import (
+from msl.d2d.wireless import (
     FrozenWorld,
     LinkFlow,
     simulate_client_server_flows,
     simulate_d2d_flows,
 )
 from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset
-from msl.d2d.costs import StageCost
 from msl.baselines.hdc.config import HD_DIM
 from msl.protocol import DATASETS
 POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
@@ -25,6 +24,19 @@ POLICY_LABELS = {
     "hdc": "HDC",
     "ours_d2d": "Ours-D2D",
 }
+
+
+@dataclass(frozen=True)
+class StageCost:
+    """Measured cycles and protocol bytes for one legal encoder stage."""
+    stage_id: int
+    name: str
+    forward_cycles: float
+    backward_cycles: float
+    activation_bytes: float
+    gradient_bytes: float
+    parameter_bytes: float
+    buffer_bytes: float = 0.0
 
 
 def _mean_sample_std(values: list[float]) -> tuple[float | None, float | None]:

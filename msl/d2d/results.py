@@ -4,18 +4,49 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
 
-from msl.d2d.config import load_config
-from msl.d2d.costs import StageCost
+from msl.d2d.physics import load_config
+from msl.d2d.clock import StageCost
 from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds
-from msl.d2d.timing_csv import write_four_policy_timed_curves
-from msl.d2d.frozen_world import assign_physical_world
+from msl.d2d.wireless import assign_physical_world
 from msl.protocol import EVAL_EVERY, ROUNDS
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.common import scheduling_plan
+from msl.evaluation.csv import validate_formal_csv
+
+_TIMED_FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1", "cumulative_time_s")
+
+
+def _write_timed_curve(performance_csv: Path, round_seconds: list[float], output: Path, rounds: int, eval_every: int, initial_time_s: float) -> Path:
+    rows = validate_formal_csv(performance_csv, rounds, eval_every)
+    if len(round_seconds) != rounds or any(not math.isfinite(value) or value < 0 for value in round_seconds):
+        raise ValueError("clock must provide one finite non-negative duration per training round")
+    if not math.isfinite(initial_time_s) or initial_time_s < 0:
+        raise ValueError("initial_time_s must be finite and non-negative")
+    cumulative = [float(initial_time_s)]
+    for value in round_seconds: cumulative.append(cumulative[-1] + float(value))
+    output.parent.mkdir(parents=True, exist_ok=True); temporary = output.with_suffix(output.suffix + ".tmp")
+    with temporary.open("x", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=_TIMED_FIELDS); writer.writeheader()
+        for row in rows: writer.writerow({**row, "cumulative_time_s": cumulative[int(row["round"])]})
+        handle.flush(); os.fsync(handle.fileno())
+    temporary.replace(output); return output
+
+
+def write_four_policy_timed_curves(performance: dict[str, Path], clocks: dict[str, list[float]], output_root: Path, *, rounds: int = 200, eval_every: int = 10, initial_times: dict[str, float] | None = None) -> dict[str, Path]:
+    required = {"ours_no_d2d", "ours_d2d", "load_balance", "hdc"}
+    if set(performance) != required or set(clocks) != required: raise ValueError(f"expected exactly {sorted(required)}")
+    if validate_formal_csv(Path(performance["ours_no_d2d"]), rounds, eval_every) != validate_formal_csv(Path(performance["ours_d2d"]), rounds, eval_every):
+        raise ValueError("ours_no_d2d and ours_d2d must use identical performance rows")
+    initial_times = {name: 0.0 for name in required} if initial_times is None else initial_times
+    if set(initial_times) != required: raise ValueError(f"initial_times must contain exactly {sorted(required)}")
+    return {name: _write_timed_curve(Path(performance[name]), clocks[name], Path(output_root) / f"{name}.csv", rounds, eval_every, float(initial_times[name])) for name in sorted(required)}
 
 
 def digest(path: Path) -> str:

@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from msl.d2d.profiling.provenance import sha256_file
+from msl.d2d.measurements.provenance import sha256_file
 from msl.datasets.pipeline import read_true_modality
 from msl.protocol import DATASETS
 
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                     state["datasets"][dataset] = {"status": "SUCCESS", "profile": str(output), "skipped": True}
                 else:
                     state["datasets"][dataset] = {"status": "RUNNING", "profile": str(output)}; atomic_json(root / "status.json", state)
-                    run([sys.executable, "-m", "msl.d2d.stage_profile", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)], log)
+                    run([sys.executable, "-m", "msl.d2d.measurements.client", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)], log)
                     if not valid_stage(output, dataset):
                         raise RuntimeError(f"stage profile failed validation: {dataset}")
                     state["datasets"][dataset] = {"status": "SUCCESS", "profile": str(output)}
@@ -157,10 +157,10 @@ def main(argv: list[str] | None = None) -> int:
             atomic_json(profiles / "client_stages.json", merged)
             server, hdc = profiles / "server.json", profiles / "hdc.csv"
             if not valid_server(server):
-                run([sys.executable, "-m", "msl.d2d.server_profile", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats)], log)
+                run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats)], log)
             if not valid_server(server): raise RuntimeError("server profile failed validation")
             if not valid_hdc(hdc):
-                run([sys.executable, "-m", "msl.d2d.hdc_profile", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats)], log)
+                run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats)], log)
             if not valid_hdc(hdc): raise RuntimeError("HDC profile failed validation")
         reports = build_client_reports(args.source_root, list(args.datasets), profiles)
         manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "source_root": str(args.source_root), "created_at_unix": time.time(), "profiles": {"client_stages": str(profiles / "client_stages.json"), "client_reports": str(reports), "server": str(profiles / "server.json"), "hdc": str(profiles / "hdc.csv")}, "sha256": {"client_stages": sha256_file(profiles / "client_stages.json"), "client_reports": sha256_file(reports), "server": sha256_file(profiles / "server.json"), "hdc": sha256_file(profiles / "hdc.csv")}}

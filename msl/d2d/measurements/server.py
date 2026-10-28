@@ -10,8 +10,8 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
-from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
+from msl.d2d.measurements.environment import configure_single_thread, pin_current_process
+from msl.d2d.measurements.provenance import runtime_metadata, sha256_file
 from msl.baselines.hdc.config import HD_DIM, sequence_layout
 from msl.baselines.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, NUM_CLASSES, scheduling_multipliers

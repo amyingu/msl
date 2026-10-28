@@ -12,10 +12,10 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
-from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
-from msl.d2d.profiling.provenance import runtime_metadata
-from msl.d2d.stages import run_all_stages, run_stage, stage_specs
+from msl.d2d.measurements.environment import configure_single_thread, pin_current_process
+from msl.d2d.measurements.frequency import FrequencySampler, mean_frequency_hz
+from msl.d2d.measurements.provenance import runtime_metadata
+from msl.d2d.encoder_stages import run_all_stages, run_stage, stage_specs
 from msl.models.encoders import create_encoder
 from msl.protocol import DATASETS
 from msl.datasets.pipeline import read_true_modality

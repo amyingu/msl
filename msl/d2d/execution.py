@@ -9,21 +9,52 @@ not affect the tensors, gradients, or optimizer updates produced here.
 from __future__ import annotations
 
 import time
+import copy
 from dataclasses import dataclass
 
 import torch
 from torch import nn
 
-from msl.d2d.offload import (
-    make_helper_replica,
-    return_suffix_gradients_and_buffers,
-    suffix_buffer_bytes,
-    suffix_gradient_bytes,
-    suffix_state_bytes,
-)
-from msl.d2d.stages import legal_cuts, run_prefix, run_suffix
+from msl.d2d.encoder_stages import legal_cuts, run_prefix, run_suffix, stage_specs
 from msl.split_learning.binding import WeakBatch
 from msl.split_learning.step import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
+
+
+def _suffix_modules(encoder: nn.Module, cut: int) -> list[nn.Module]:
+    return [spec.module for spec in stage_specs(encoder) if spec.stage_id > int(cut)]
+
+
+def _state_bytes(encoder: nn.Module, cut: int) -> int:
+    return sum(_tensor_bytes(value) for module in _suffix_modules(encoder, cut) for value in module.state_dict().values())
+
+
+def _gradient_bytes(encoder: nn.Module, cut: int) -> int:
+    return sum(_tensor_bytes(parameter) for module in _suffix_modules(encoder, cut) for parameter in module.parameters())
+
+
+def _buffer_bytes(encoder: nn.Module, cut: int) -> int:
+    total = 0
+    for module in _suffix_modules(encoder, cut):
+        parameter_names = set(dict(module.named_parameters(recurse=True)))
+        total += sum(_tensor_bytes(value) for name, value in module.state_dict().items() if name not in parameter_names)
+    return total
+
+
+def _helper_replica(owner: nn.Module, cut: int) -> nn.Module:
+    helper = copy.copy(owner); helper._modules = helper._modules.copy()
+    for spec in stage_specs(owner):
+        if spec.stage_id > int(cut): setattr(helper, spec.name, copy.deepcopy(spec.module))
+    for source, target in zip(_suffix_modules(owner, cut), _suffix_modules(helper, cut)):
+        target.load_state_dict(source.state_dict(), strict=True)
+    return helper
+
+
+def _return_suffix(owner: nn.Module, helper: nn.Module, cut: int) -> None:
+    with torch.no_grad():
+        for source, target in zip(_suffix_modules(helper, cut), _suffix_modules(owner, cut)):
+            target.load_state_dict(source.state_dict(), strict=True)
+            for target_parameter, source_parameter in zip(target.parameters(), source.parameters()):
+                target_parameter.grad = None if source_parameter.grad is None else source_parameter.grad.detach().clone()
 
 
 @dataclass(frozen=True)
@@ -118,7 +149,7 @@ def d2d_split_learning_step(
             remote_input = prefix_output.detach().requires_grad_(True)
             # Explicitly materialize the state that the timing model charges
             # from owner to helper; no helper model cache is assumed.
-            helper_suffix = make_helper_replica(client.encoder, int(plan.cut))
+            helper_suffix = _helper_replica(client.encoder, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
             suffix_output = run_suffix(helper_suffix, int(plan.cut), remote_input, lengths)
@@ -190,7 +221,7 @@ def d2d_split_learning_step(
             # Return only suffix gradients and changed buffers. The helper has
             # not stepped, so owner parameters and AdamW state remain sole
             # authority for the update.
-            return_suffix_gradients_and_buffers(client.encoder, helper_suffix, int(plan.cut))
+            _return_suffix(client.encoder, helper_suffix, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
             prefix_output.backward(remote_input.grad.detach())
@@ -228,8 +259,8 @@ def d2d_split_learning_step(
         prefix_backward_seconds=prefix_backward_seconds,
         activation_bytes=_tensor_bytes(remote_input),
         cut_gradient_bytes=owner_cut_gradient_bytes,
-        suffix_state_bytes=suffix_state_bytes(owner.encoder, int(plan.cut)),
-        suffix_parameter_gradient_bytes=suffix_gradient_bytes(owner.encoder, int(plan.cut)),
-        suffix_buffer_bytes=suffix_buffer_bytes(owner.encoder, int(plan.cut)),
+        suffix_state_bytes=_state_bytes(owner.encoder, int(plan.cut)),
+        suffix_parameter_gradient_bytes=_gradient_bytes(owner.encoder, int(plan.cut)),
+        suffix_buffer_bytes=_buffer_bytes(owner.encoder, int(plan.cut)),
     )
     return D2DStepResult(split=split, trace=trace)

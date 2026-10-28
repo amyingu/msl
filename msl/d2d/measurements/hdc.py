@@ -9,10 +9,10 @@ from pathlib import Path
 
 import torch
 
-from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
-from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
-from msl.d2d.profiling.output import write_csv
-from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
+from msl.d2d.measurements.frequency import FrequencySampler, mean_frequency_hz
+from msl.d2d.measurements.environment import configure_single_thread, pin_current_process
+from msl.d2d.measurements.output import write_csv
+from msl.d2d.measurements.provenance import runtime_metadata, sha256_file
 from msl.baselines.hdc.config import HD_DIM
 from msl.baselines.hdc.encoder import MultimodalHDEncoder
 from msl.baselines.hdc.train import _encoder_metadata
