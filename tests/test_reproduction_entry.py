@@ -17,6 +17,9 @@ def test_reproduction_dry_run_is_run_local_and_records_command(tmp_path: Path):
     manifest = json.loads((run_root / "manifest.json").read_text())
     state = json.loads((run_root / "state.json").read_text())
     assert manifest["protocol"] == "formal-reproduction-v1"
+    assert set(manifest["configuration_snapshots"]) == {
+        "configs/scheduling/default.yaml", "configs/d2d/default.yaml", "environment.yml"
+    }
     assert state["stages"]["data"]["dry_run"] is True
     assert not (run_root / "source_build" / "runs" / "scheduling").exists()
     assert "prepare_data.py" in (run_root / "logs" / "data.log").read_text()

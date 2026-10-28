@@ -52,7 +52,12 @@ def initialize(run_root: Path) -> None:
         return
     run_root.mkdir(parents=True, exist_ok=True)
     protocol = ROOT / "FORMAL_PROTOCOL.md"
-    manifest = {"protocol": "formal-reproduction-v1", "created_at_unix": time.time(), "git": git_state(), "formal_protocol_sha256": digest(protocol), "formal_protocol": str(protocol), "source_policy": "fresh artifacts generated below this run root only; snapshots, smoke outputs, and legacy JSON are forbidden", "layout": {"source": "source_build/runs/scheduling", "metrics": "metrics", "profiles": "profiles", "timing": "timing", "reports": "reports", "logs": "logs"}}
+    config_files = ("configs/scheduling/default.yaml", "configs/d2d/default.yaml", "environment.yml")
+    snapshots = {}
+    for relative in config_files:
+        source, target = ROOT / relative, run_root / "config_snapshot" / relative.replace("/", "__")
+        target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(source.read_bytes()); snapshots[relative] = {"path": str(target), "sha256": digest(source)}
+    manifest = {"protocol": "formal-reproduction-v1", "created_at_unix": time.time(), "git": git_state(), "formal_protocol_sha256": digest(protocol), "formal_protocol": str(protocol), "configuration_snapshots": snapshots, "source_policy": "fresh artifacts generated below this run root only; snapshots, smoke outputs, and legacy JSON are forbidden", "layout": {"source": "source_build/runs/scheduling", "metrics": "metrics", "profiles": "profiles", "timing": "timing", "reports": "reports", "logs": "logs"}}
     atomic_json(run_root / "manifest.json", manifest); atomic_json(state_path(run_root), {"status": "RUNNING", "stages": {}})
     (run_root / "protocol_snapshot.md").write_bytes(protocol.read_bytes())
     (run_root / "logs").mkdir()
