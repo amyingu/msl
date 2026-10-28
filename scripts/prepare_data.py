@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 import sys
 
@@ -20,32 +19,10 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--data-root", type=Path, default=ROOT / "data" / "raw")
     args = parser.parse_args()
-    os.environ["MSL_SCHEDULING_CONFIG"] = str(args.config.resolve())
-    os.environ["MSL_DATA_ROOT"] = str(args.data_root.resolve())
-
-    from msl.config import d2d_config, scheduling_config
-    from msl.datasets.pipeline import build_holdout
-    from msl.preprocessing.iemocap import FEATURE_RECIPE, prepare_iemocap
-    from msl.protocol import DATASETS, dataset_names
+    from msl.datasets.prepare import prepare
+    from msl.protocol import dataset_names
     selected = tuple(args.datasets or dataset_names())
-    scheduling_config(args.config)
-    d2d_config()
-    if "iemocap" in selected:
-        processed = args.data_root / "IEMOCAP/processed" / FEATURE_RECIPE
-        required = [processed / name for name in ("manifest.json", "audio.pt", "text.pt", "video.pt")]
-        if not all(path.is_file() for path in required):
-            prepare_iemocap(
-                args.data_root / "IEMOCAP/IEMOCAP_full/IEMOCAP_full_release",
-                processed,
-                cache_dir=args.data_root / "IEMOCAP/model_cache",
-                device=args.device,
-            )
-    run_root = args.results_root / "runs" / "scheduling"
-    if run_root.exists() and any(run_root.iterdir()):
-        raise FileExistsError(f"prepared source already exists: {run_root}")
-    run_root.mkdir(parents=True, exist_ok=True)
-    for dataset in selected:
-        build_holdout(dataset, run_root)
+    run_root = prepare(args.results_root / "runs" / "scheduling", selected, device=args.device, data_root=args.data_root)
     print(f"DATA_PREPARATION_COMPLETED root={run_root}", flush=True)
     return 0
 
