@@ -1,5 +1,5 @@
 from msl.d2d.binding_mask import apply_prefix_workload
-from msl.train.binding import WeakBatch
+from msl.split_learning.binding import WeakBatch
 import torch
 
 

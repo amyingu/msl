@@ -12,15 +12,15 @@ from torch import nn
 
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
 from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
-from msl.hdc.config import HD_DIM, sequence_layout
-from msl.hdc.models import ModalityHDCServer
+from msl.baselines.hdc.config import HD_DIM, sequence_layout
+from msl.baselines.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, NUM_CLASSES, scheduling_multipliers
-from msl.train.scheduling import canonicalize_groups
-from msl.train.trainer import _load_assignments, scheduling_plan
-from msl.train.models import Stage3Server
+from msl.split_learning.scheduling import canonicalize_groups
+from msl.split_learning.common import _load_assignments, scheduling_plan
+from msl.models.server import Stage3Server
 
-OUTPUT = Path("runs/legacy/runs/d2d/profiles/server.json")
-SOURCE_ROOT = Path("runs/legacy/runs/scheduling")
+OUTPUT = Path("runs/default/runs/d2d/profiles/server.json")
+SOURCE_ROOT = Path("runs/default/runs/scheduling")
 
 
 def _one_neural(dataset: str, budget: int, num_slots: int) -> float:

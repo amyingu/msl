@@ -11,7 +11,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from msl.device import resolve_device
-from msl.encoders import LATENT_DIM, create_encoder, encoder_spec
+from msl.models.encoders import LATENT_DIM, create_encoder, encoder_spec
 from msl.protocol import NUM_CLASSES
 
 BASE_SEED = 42

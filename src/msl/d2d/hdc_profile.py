@@ -13,12 +13,12 @@ from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
 from msl.d2d.profiling.output import write_csv
 from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
-from msl.hdc.config import HD_DIM
-from msl.hdc.encoder import MultimodalHDEncoder
-from msl.hdc.train import _encoder_metadata
+from msl.baselines.hdc.config import HD_DIM
+from msl.baselines.hdc.encoder import MultimodalHDEncoder
+from msl.baselines.hdc.train import _encoder_metadata
 from msl.protocol import DATASETS
 
-HDC_PROFILE_CSV = Path("runs/legacy/runs/d2d/profiles/hdc.csv")
+HDC_PROFILE_CSV = Path("runs/default/runs/d2d/profiles/hdc.csv")
 
 
 def _time_encoder(
@@ -98,7 +98,7 @@ def profile_hdc_dataset(
 
 
 def profile_all_hdc(
-    output_root: Path = Path("runs/legacy/runs/scheduling"),
+    output_root: Path = Path("runs/default/runs/scheduling"),
     output: Path = HDC_PROFILE_CSV,
     cpu_id: int = 0,
     monitor_cpu_id: int = 1,
@@ -113,7 +113,7 @@ def profile_all_hdc(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source-root", type=Path, default=Path("runs/legacy/runs/scheduling"))
+    parser.add_argument("--source-root", type=Path, default=Path("runs/default/runs/scheduling"))
     parser.add_argument("--output", type=Path, default=HDC_PROFILE_CSV)
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)

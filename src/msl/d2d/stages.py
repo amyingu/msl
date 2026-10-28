@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from msl.encoders import ConvGRUSequence, GRUSequence, TemporalConvGRU, _length_aware_gru, _zero_padded_timesteps
+from msl.models.encoders import ConvGRUSequence, GRUSequence, TemporalConvGRU, _length_aware_gru, _zero_padded_timesteps
 
 
 @dataclass(frozen=True)

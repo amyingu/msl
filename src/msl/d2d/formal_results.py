@@ -4,7 +4,7 @@ import csv
 import math
 import os
 from pathlib import Path
-from msl.train.formal_results import validate_formal_csv
+from msl.evaluation.csv import validate_formal_csv
 
 FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1", "cumulative_time_s")
 

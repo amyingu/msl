@@ -14,9 +14,9 @@ from msl.d2d.frozen_world import (
     simulate_client_server_flows,
     simulate_d2d_flows,
 )
-from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset
+from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset
 from msl.d2d.costs import StageCost
-from msl.hdc.config import HD_DIM
+from msl.baselines.hdc.config import HD_DIM
 from msl.protocol import DATASETS
 POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 POLICY_LABELS = {

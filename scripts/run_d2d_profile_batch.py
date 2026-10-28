@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from msl.d2d.profiling.provenance import sha256_file  # noqa: E402
-from msl.data.pipeline import read_true_modality  # noqa: E402
+from msl.datasets.pipeline import read_true_modality  # noqa: E402
 from msl.protocol import DATASETS  # noqa: E402
 
 

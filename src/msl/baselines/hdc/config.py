@@ -1,6 +1,6 @@
 """MultimodalHD-encoder baseline constants."""
 
-from msl.encoders import LATENT_DIM, encoder_spec
+from msl.models.encoders import LATENT_DIM, encoder_spec
 
 HD_DIM = 1000
 OUTPUT_DIM = LATENT_DIM

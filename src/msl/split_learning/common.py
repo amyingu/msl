@@ -6,31 +6,20 @@ import csv
 import hashlib
 import json
 import random
-import statistics
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
-from msl.device import resolve_device
-from msl.encoders import create_encoder
+from msl.datasets.pipeline import read_true_modality, reconstruct_clients, test_payload
+from msl.models.encoders import create_encoder
 from msl.protocol import (
     DATASETS,
-    EVAL_EVERY,
-    FUSION_PROTOCOL,
-    NUM_CLASSES,
-    ROUNDS,
     TRAIN_DEFAULTS,
     scheduling_multipliers,
 )
-from msl.train.binding import CommonLabelBinder
-from msl.train.evaluation import evaluate_panel
-from msl.train.models import Stage3Server
-from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
-from msl.train.split_learning import split_learning_step
+from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler
 
 DYNAMIC_SERVER_INIT_TAG = "dynamic_group_slot_concat_v1"
 
@@ -175,139 +164,3 @@ def evaluation_panels(
     if unseen:
         raise RuntimeError(f"evaluation scheduler failed to cover {len(unseen)} clients")
     return panels
-
-
-def train_one(
-    dataset: str,
-    condition: str,
-    seed: int,
-    output_root: Path,
-    device: str = "auto",
-    multiplier: int = 1,
-) -> dict:
-    spec = DATASETS[dataset]
-    dest = Path(output_root) / dataset
-    method = "isodata" if condition == "random" else condition
-    multiplier = int(multiplier)
-    out = dest / "training" / f"M{multiplier}" / f"seed_{seed}" / f"{condition}.json"
-    if out.exists():
-        raise FileExistsError(out)
-    device_t = resolve_device(device)
-    clients_list = _load_clients(dataset, dest, method, device_t, spec)
-    clients = {c.client_id: c for c in clients_list}
-    truth = read_true_modality(dest / "partition" / "true-modality.csv")
-    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
-    loaded_groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
-    groups = loaded_groups if condition != "random" else {}
-    if condition != "random":
-        fusion_name = "ours"
-        fusion_groups = groups
-    else:
-        fusion_name = "random"
-        fusion_groups = {}
-    q_hat, budget = scheduling_plan(
-        condition,
-        multiplier,
-        groups,
-        random_reference_groups=loaded_groups if condition == "random" else None,
-    )
-    if budget > len(clients):
-        raise ValueError(f"B={budget} exceeds {len(clients)} clients for {dataset} {condition} M={multiplier}")
-    scheduler = (
-        RandomScheduler(sorted(clients), budget, seed)
-        if condition == "random"
-        else FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
-    )
-    num_slots = fusion_slot_count(condition, budget, fusion_groups)
-    panels = evaluation_panels(
-        condition,
-        sorted(clients),
-        fusion_groups,
-        budget,
-        int(TRAIN_DEFAULTS["panel_seed"]),
-    )
-    binder = CommonLabelBinder(spec["batch_size"], seed)
-    seed_all(
-        stable_seed(seed, "server", dataset, spec["unit"], DYNAMIC_SERVER_INIT_TAG, multiplier, budget, num_slots)
-    )
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
-    optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    test = test_payload(payload)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    steps, curves = [], []
-    training_seconds, updates = 0.0, 0
-
-    def evaluate(round_index: int) -> None:
-        metrics = [
-            evaluate_panel(
-                server=server,
-                clients_by_id=clients,
-                panel_client_ids=panel,
-                true_modality=truth,
-                fusion_name=fusion_name,
-                fusion_groups=fusion_groups,
-                test_payload=test,
-                batch_size=spec["batch_size"],
-                device=device_t,
-            )
-            for panel in panels
-        ]
-        row = {
-            "round": round_index,
-            "updates": updates,
-            "training_seconds": training_seconds,
-            "accuracy": statistics.mean(m["accuracy"] for m in metrics),
-            "macro_f1": statistics.mean(m["macro_f1"] for m in metrics),
-            "weighted_f1": statistics.mean(m["weighted_f1"] for m in metrics),
-        }
-        curves.append(row)
-        print(
-            f"{dataset} M{multiplier} B{budget} {condition} seed={seed} "
-            f"round={round_index}: acc={row['accuracy']:.4f}",
-            flush=True,
-        )
-
-    evaluate(0)
-    true_q = len({v[0] for v in truth.values()})
-    for round_index in range(1, ROUNDS + 1):
-        if device_t.type == "cuda":
-            torch.cuda.synchronize(device_t)
-        started = time.perf_counter()
-        ids = scheduler.sample_round()
-        weak = binder.bind([clients[c] for c in ids])
-        if fusion_name == "random":
-            gids = torch.arange(len(ids), device=device_t)
-        else:
-            gids = torch.tensor([fusion_groups[c] for c in ids], device=device_t)
-        step = split_learning_step(server, optimizer, clients, weak, None, TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
-        if device_t.type == "cuda":
-            torch.cuda.synchronize(device_t)
-        elapsed = time.perf_counter() - started
-        training_seconds += elapsed
-        updates += int(step is not None)
-        covered = len({truth[c][0] for c in ids})
-        steps.append({"round": round_index, "full_modality_coverage": int(covered == true_q), "updates": int(step is not None)})
-        if round_index % EVAL_EVERY == 0 or round_index == ROUNDS:
-            evaluate(round_index)
-    final = {
-        **curves[-1],
-        "condition": condition,
-        "dataset": dataset,
-        "seed": seed,
-        "budget": budget,
-        "multiplier": multiplier,
-        "q_hat": q_hat,
-        "fusion_protocol": FUSION_PROTOCOL,
-        "fusion_slots": num_slots,
-        "slot_source": "scheduled_positions" if condition == "random" else "discovered_groups",
-        "evaluation_panel_source": "random" if condition == "random" else "discovered_groups",
-        "evaluation_panels": len(panels),
-        "evaluation_client_coverage": len({client_id for panel in panels for client_id in panel}) / len(clients),
-        "full_modality_coverage_rate": statistics.mean(r["full_modality_coverage"] for r in steps),
-        "completed": True,
-    }
-    out.write_text(
-        json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    return final

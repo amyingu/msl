@@ -16,10 +16,10 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names  # noqa: E402
-from msl.train.formal_results import existing_complete, validate_formal_csv  # noqa: E402
+from msl.evaluation.csv import existing_complete, validate_formal_csv  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -123,7 +123,7 @@ def main() -> int:
         elif stage == "discovery":
             if not args.dry_run and not prepared(source, datasets): mark(args.run_root, "discovery", "BLOCKED", reason="data stage is incomplete"); raise RuntimeError("BLOCKED: data stage is incomplete")
             if discovered(source, datasets): mark(args.run_root, "discovery", "SUCCESS", skipped=True); continue
-            execute(args.run_root, "discovery", [py, "-m", "msl.workflows.discovery", "--run-root", str(source), "--from-prepared", "--workers", str(args.workers), "--datasets", *datasets], args.dry_run)
+            execute(args.run_root, "discovery", [py, "-m", "msl.discovery.run", "--run-root", str(source), "--from-prepared", "--workers", str(args.workers), "--datasets", *datasets], args.dry_run)
         elif stage == "profiles":
             if args.dataset is not None and not args.dry_run:
                 mark(args.run_root, "profiles", "BLOCKED", reason="traceable formal Profile manifest is all-dataset only"); raise RuntimeError("BLOCKED: traceable formal Profile manifest is all-dataset only")

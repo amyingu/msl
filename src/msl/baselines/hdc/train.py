@@ -12,19 +12,19 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from msl.data.pipeline import read_true_modality, reconstruct_clients, test_payload
+from msl.datasets.pipeline import read_true_modality, reconstruct_clients, test_payload
 from msl.device import resolve_device
-from msl.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, sequence_layout
-from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
-from msl.hdc.models import ModalityHDCServer
+from msl.baselines.hdc.config import CACHE_VERSION, HD_DIM, PROTOCOL_NAME, sequence_layout
+from msl.baselines.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder
+from msl.baselines.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
-from msl.train.binding import CommonLabelBinder
-from msl.train.formal_evaluation import evaluate_complete_model
-from msl.train.models import Stage3Server
-from msl.train.formal_results import existing_complete, write_formal_csv_atomic
-from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
-from msl.train.split_learning import SplitStepResult
-from msl.train.trainer import evaluation_panels, scheduling_plan, seed_all, stable_seed, _load_assignments
+from msl.split_learning.binding import CommonLabelBinder
+from msl.evaluation.model import evaluate_complete_model
+from msl.models.server import Stage3Server
+from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
+from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
+from msl.split_learning.split_learning import SplitStepResult
+from msl.split_learning.common import evaluation_panels, scheduling_plan, seed_all, stable_seed, _load_assignments
 
 
 @dataclass

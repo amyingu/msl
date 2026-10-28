@@ -5,7 +5,7 @@ import argparse, csv, statistics, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(ROOT/'src'))
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names
-from msl.train.formal_results import validate_formal_csv
+from msl.evaluation.csv import validate_formal_csv
 
 METHODS=(*TRAIN_CONDITIONS,"load_balance","hdc")
 def main():

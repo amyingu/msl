@@ -17,7 +17,7 @@ from msl.discovery.metrics import discovery_metrics
 from msl.discovery.pretrain import PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
 from msl.discovery.search import search_isodata_thresholds
 from msl.protocol import DATASETS, FORMAL_METHODS, NUM_CLASSES
-from msl.data.pipeline import read_true_modality, reconstruct_clients
+from msl.datasets.pipeline import read_true_modality, reconstruct_clients
 
 
 def artifact_dir(output_root: Path, dataset: str) -> Path:

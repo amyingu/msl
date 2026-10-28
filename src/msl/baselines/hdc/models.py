@@ -2,7 +2,7 @@
 
 import torch
 from torch import nn
-from msl.hdc.config import HD_DIM, OUTPUT_DIM
+from msl.baselines.hdc.config import HD_DIM, OUTPUT_DIM
 
 
 def unpack_channels(payload):

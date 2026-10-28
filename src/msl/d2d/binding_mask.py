@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import torch
 
-from msl.train.binding import WeakBatch
+from msl.split_learning.binding import WeakBatch
 
 
 def apply_prefix_workload(weak: WeakBatch, n_of: dict[str, int]) -> WeakBatch:

@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from msl.d2d.lb_train import train_lb
-from msl.hdc.train import train_hdc
+from msl.baselines.load_balance.train import train_lb
+from msl.baselines.hdc.train import train_hdc
 from msl.protocol import dataset_names
 
 
@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--source-root", type=Path, required=True)
     parser.add_argument("--results-root", type=Path, required=True)
-    parser.add_argument("--run-root", type=Path, required=True, help="separate HDC cache / legacy-workflow directory")
+    parser.add_argument("--run-root", type=Path, required=True, help="separate HDC cache / run-local cache directory")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--rounds", type=int, default=200)
     parser.add_argument("--eval-every", type=int, default=10)

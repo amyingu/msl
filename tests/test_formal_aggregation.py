@@ -1,7 +1,7 @@
 """Tests for predicted-cluster aggregation without modality-aware correction."""
 from types import SimpleNamespace
 import torch
-from msl.train.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
+from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
 
 def _client(width, value):
     encoder = torch.nn.Linear(width, 2, bias=False)

@@ -1,9 +1,9 @@
 import pytest
 import torch
 
-from msl.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder, source_config
-from msl.hdc.models import unpack_channels
-from msl.hdc.train import _encoder_metadata
+from msl.baselines.hdc.encoder import CachedPackedHDCEncoder, MultimodalHDEncoder, source_config
+from msl.baselines.hdc.models import unpack_channels
+from msl.baselines.hdc.train import _encoder_metadata
 
 
 def make_encoder(layout="time_first", features=3):

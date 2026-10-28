@@ -12,7 +12,7 @@ from msl.d2d.offload import (
     suffix_modules,
     suffix_state_bytes as tensor_suffix_state_bytes,
 )
-from msl.encoders import create_encoder
+from msl.models.encoders import create_encoder
 
 
 def test_suffix_state_and_gradient_byte_accounting_matches_actual_tensors():

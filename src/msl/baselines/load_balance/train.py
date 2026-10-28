@@ -12,18 +12,18 @@ import torch
 from msl.d2d.binding_mask import apply_prefix_workload
 from msl.d2d.config import load_config
 from msl.d2d.frozen_world import assign_physical_world
-from msl.d2d.lb_bind import InterleavedCommonLabelBinder
-from msl.d2d.lb_step import ragged_split_learning_step
-from msl.d2d.load_balancing import assign_n_k, n_min_for_dataset, token_coverage
-from msl.data.pipeline import read_true_modality, test_payload
+from msl.baselines.load_balance.binding import InterleavedCommonLabelBinder
+from msl.baselines.load_balance.step import ragged_split_learning_step
+from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset, token_coverage
+from msl.datasets.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
-from msl.train.formal_evaluation import evaluate_complete_model
-from msl.train.formal_results import existing_complete, write_formal_csv_atomic
-from msl.train.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
-from msl.train.models import Stage3Server
-from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
-from msl.train.trainer import (
+from msl.evaluation.model import evaluate_complete_model
+from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
+from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
+from msl.models.server import Stage3Server
+from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
+from msl.split_learning.common import (
     DYNAMIC_SERVER_INIT_TAG,
     clustered_server_seed,
     _load_clients,

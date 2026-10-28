@@ -16,7 +16,7 @@ def test_research_layout_keeps_data_and_new_artifacts_outside_local():
     assert "/data/raw/" in ignore
     assert "/runs/*" in ignore
     assert "/local/*" in ignore
-    pipeline = (ROOT / "src" / "msl" / "data" / "pipeline.py").read_text(encoding="utf-8")
+    pipeline = (ROOT / "src" / "msl" / "datasets" / "pipeline.py").read_text(encoding="utf-8")
     assert 'PROJECT_ROOT / "data" / "raw"' in pipeline
     assert "local/datasets" not in pipeline
 
@@ -30,5 +30,5 @@ def test_architecture_documents_the_csv_native_formal_path():
     architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
     commands = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
     assert "CSV-native" in architecture
-    assert "run_reproduction.py" in commands
+    assert "msl.experiment" in commands
     assert "run_formal_d2d_timing.py" in commands

@@ -1,6 +1,6 @@
 from torch import nn
 
-from msl.train.fusion import DynamicGroupConcatFusion, UniformMeanFusion
+from msl.split_learning.fusion import DynamicGroupConcatFusion, UniformMeanFusion
 
 
 class Stage3Server(nn.Module):

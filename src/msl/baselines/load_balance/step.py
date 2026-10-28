@@ -1,64 +1,31 @@
-"""Explicit Split Learning cut-forward/backward primitives."""
+"""Split-learning step for ragged n_k: pad after the cut, backprop only real rows."""
 
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
 
 import torch
 from torch import nn
 
-from msl.train.binding import WeakBatch
+from msl.split_learning.split_learning import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
 
 
-@dataclass
-class SplitStepResult:
-    loss: float
-    logits: torch.Tensor
-    cut_grad_norms: list[float]
-    updated_client_ids: list[str]
-    client_forward_seconds: dict[str, float] = field(default_factory=dict)
-    client_backward_seconds: dict[str, float] = field(default_factory=dict)
-    server_compute_seconds: float = 0.0
-
-
-def _state_signature(module: nn.Module) -> list[torch.Tensor]:
-    return [parameter.detach().cpu().clone() for parameter in module.parameters()]
-
-
-def _param_changed(before: list[torch.Tensor], module: nn.Module) -> bool:
-    return any(not torch.equal(old, parameter.detach().cpu()) for old, parameter in zip(before, module.parameters()))
-
-
-def _sync_for_timing(device: torch.device | None) -> None:
-    if device is not None and device.type == "cuda":
-        torch.cuda.synchronize(device)
-
-
-def split_learning_step(
+def ragged_split_learning_step(
     server,
     server_optimizer,
     clients_by_id: dict,
-    weak_batch: WeakBatch,
-    class_weights,
+    weak_batch,
     max_grad_norm: float,
     group_ids: torch.Tensor | None = None,
-    group_prototypes: torch.Tensor | None = None,
     verify_client_updates: bool = False,
 ) -> SplitStepResult | None:
-    """Run one fresh-minibatch Split Learning optimization step.
-
-    ``verify_client_updates`` is a diagnostic/test-only guard. Formal training
-    leaves it disabled so client parameters are not copied from GPU to CPU on
-    every optimization step merely to confirm that ``optimizer.step()`` changed
-    them.
-    """
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     originals = []
     cuts = []
     forward_seconds: dict[str, float] = {}
     device = None
+    target_b = int(weak_batch.labels.shape[0])
     for client_id, x, lengths in zip(weak_batch.client_ids, weak_batch.samples, weak_batch.sequence_lengths):
         client = clients_by_id[client_id]
         client.encoder.train()
@@ -66,29 +33,29 @@ def split_learning_step(
         _sync_for_timing(device)
         started = time.perf_counter()
         h = client.encoder(x, lengths)
-        target_b = int(weak_batch.labels.shape[0])
-        if int(h.shape[0]) != target_b:
-            padded = h.new_zeros((target_b, *h.shape[1:]))
-            padded[: int(h.shape[0])] = h
-            h = padded
+        n_k = int(h.shape[0])
+        if n_k < 1 or n_k > target_b:
+            raise ValueError(f"encoded rows {n_k} outside [1, {target_b}] for {client_id}")
+        cut_short = h.detach().requires_grad_(True)
+        if n_k < target_b:
+            pad = cut_short.new_zeros((target_b - n_k, *cut_short.shape[1:]))
+            cut = torch.cat((cut_short, pad), 0)
+        else:
+            cut = cut_short
         _sync_for_timing(device)
         forward_seconds[str(client_id)] = time.perf_counter() - started
-        cut = h.detach().requires_grad_(True)
-        originals.append((client, h, cut))
+        originals.append((client, h, cut_short, n_k))
         cuts.append(cut)
     _sync_for_timing(device)
     server_started = time.perf_counter()
     h_set = torch.stack(cuts, dim=1)
     if group_ids is not None:
         group_ids = group_ids.to(h_set.device)
-    if group_prototypes is not None:
-        group_prototypes = group_prototypes.to(h_set.device)
-    logits = server(h_set, weak_batch.mask, group_ids, group_prototypes)
-    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
-    loss = loss_fn(logits, weak_batch.labels.to(logits.device))
-    server_optimizer.zero_grad()
-    for client, _, _ in originals:
-        client.optimizer.zero_grad()
+    logits = server(h_set, weak_batch.mask, group_ids, None)
+    loss = nn.functional.cross_entropy(logits, weak_batch.labels.to(logits.device))
+    server_optimizer.zero_grad(set_to_none=True)
+    for client, _, _, _ in originals:
+        client.optimizer.zero_grad(set_to_none=True)
     loss.backward()
     nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
     server_optimizer.step()
@@ -97,10 +64,10 @@ def split_learning_step(
     grad_norms = []
     updated = []
     backward_seconds: dict[str, float] = {}
-    for client, h, cut in originals:
-        if cut.grad is None:
+    for client, h, cut_short, n_k in originals:
+        if cut_short.grad is None:
             raise RuntimeError(f"missing cut gradient for client {client.client_id}")
-        grad = cut.grad.detach()
+        grad = cut_short.grad.detach()
         grad_norms.append(float(grad.norm().item()))
         before = _state_signature(client.encoder) if verify_client_updates else None
         _sync_for_timing(device)

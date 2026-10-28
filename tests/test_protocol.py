@@ -1,6 +1,6 @@
 """Protocol freeze tests for the rebuilt experiment repo."""
 
-from msl.data.pipeline import PLACEMENT_COLUMNS
+from msl.datasets.pipeline import PLACEMENT_COLUMNS
 from msl.discovery.isodata import ISODATAParams
 from msl.protocol import (
     DATASETS,
@@ -9,8 +9,8 @@ from msl.protocol import (
     TRAIN_CONDITIONS,
     scheduling_multipliers,
 )
-from msl.train.fusion import DynamicGroupConcatFusion, UniformMeanFusion, slot_mean_pool
-from msl.train.trainer import clustered_server_seed, evaluation_panels, fusion_slot_count, scheduling_plan
+from msl.split_learning.fusion import DynamicGroupConcatFusion, UniformMeanFusion, slot_mean_pool
+from msl.split_learning.common import clustered_server_seed, evaluation_panels, fusion_slot_count, scheduling_plan
 import torch
 
 

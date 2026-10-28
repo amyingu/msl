@@ -1,6 +1,6 @@
 from pathlib import Path
 import pytest
-from msl.train.formal_results import existing_complete, validate_formal_csv, write_formal_csv_atomic
+from msl.evaluation.csv import existing_complete, validate_formal_csv, write_formal_csv_atomic
 
 def _rows():
     return [{"round": 0, "accuracy": .1, "macro_f1": .2, "weighted_f1": .3}, {"round": 10, "accuracy": .4, "macro_f1": .5, "weighted_f1": .6}]

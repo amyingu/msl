@@ -79,7 +79,7 @@ encoding time; the summary must distinguish it from online time.
    not true modality names; the offline Profile builder removes modality labels
    when materializing this client-ID-to-cost report.
 5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
-6. `scripts/run_reproduction.py`: the fresh-run orchestrator. It creates a
+6. `-m msl.experiment`: the fresh-run orchestrator. It creates a
    run-local manifest and source tree, calls only the entrypoints above, and
    refuses snapshots, development outputs, legacy JSON, and silent overwrites.
 

@@ -4,13 +4,13 @@ import torch
 from torch import nn
 
 from msl.d2d.binding_mask import apply_prefix_workload
-from msl.d2d.lb_bind import InterleavedCommonLabelBinder
-from msl.d2d.lb_step import ragged_split_learning_step
-from msl.d2d.load_balancing import interleaved_targets
-from msl.d2d import lb_train
-from msl.train.binding import CommonLabelBinder
-from msl.train.models import Stage3Server
-from msl.train.trainer import DYNAMIC_SERVER_INIT_TAG
+from msl.baselines.load_balance.binding import InterleavedCommonLabelBinder
+from msl.baselines.load_balance.step import ragged_split_learning_step
+from msl.baselines.load_balance.allocation import interleaved_targets
+from msl.baselines.load_balance import train as lb_train
+from msl.split_learning.binding import CommonLabelBinder
+from msl.models.server import Stage3Server
+from msl.split_learning.common import DYNAMIC_SERVER_INIT_TAG
 
 
 class _Enc(nn.Module):

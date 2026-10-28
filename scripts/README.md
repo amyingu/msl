@@ -7,7 +7,7 @@ experiments should normally call only the first command below.
 
 | Command | Responsibility |
 | --- | --- |
-| `run_reproduction.py` | Restart-safe orchestrator for a fresh, isolated run root. |
+| `python -m msl.experiment` | Restart-safe orchestrator for a fresh, isolated run root. |
 | `prepare_data.py` | Frozen holdouts and client partitions from `data/raw/`. |
 | `run_formal.py` | One main-SL CSV (ISODATA, KMeans, GMM+BIC, or Random). |
 | `run_formal_baseline.py` | One LB or HDC CSV. |

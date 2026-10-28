@@ -23,12 +23,13 @@ not part of this graph.
 
 | Module | Frozen responsibility |
 | --- | --- |
-| `msl.data` | Four raw-data loaders and fixed holdout/client partition construction. |
+| `msl.datasets` | Four raw-data loaders and fixed holdout/client partition construction. |
 | `msl.discovery` | Client encoder pretraining, modality fingerprints, and ISODATA/KMeans/GMM discovery. |
-| `msl.train` | Clustered and Random SL, D reference initialization, aggregation, fusion, complete-pair evaluation, and metric CSV validation. |
-| `msl.hdc` | Static HDC encoder and its real server-side training/update path. |
+| `msl.models` | Client encoders and the server fusion/classifier. |
+| `msl.split_learning` | Clustered and Random SL, D reference initialization, aggregation, fusion, and scheduling. |
+| `msl.baselines` | Load balancing and static HDC baselines. |
 | `msl.d2d` | Profile provenance, PHY/event clock, owner-helper suffix protocol, and CSV-native timed-curve joining. |
-| `msl.workflows` | Small units invoked by the formal orchestrator. |
+| `msl.evaluation` | Complete-pair testing, formal CSV validation, statistics, and figures. |
 
 ## Formal execution order
 

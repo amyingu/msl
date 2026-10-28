@@ -6,15 +6,15 @@ import json
 
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.device import resolve_device
-from msl.data.pipeline import read_true_modality, test_payload
-from msl.train.trainer import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
-from msl.train.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
-from msl.train.binding import CommonLabelBinder
-from msl.train.models import Stage3Server
-from msl.train.split_learning import split_learning_step
-from msl.train.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
-from msl.train.formal_evaluation import evaluate_complete_model
-from msl.train.formal_results import existing_complete, write_formal_csv_atomic
+from msl.datasets.pipeline import read_true_modality, test_payload
+from msl.split_learning.common import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
+from msl.split_learning.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
+from msl.split_learning.binding import CommonLabelBinder
+from msl.models.server import Stage3Server
+from msl.split_learning.split_learning import split_learning_step
+from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
+from msl.evaluation.model import evaluate_complete_model
+from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
 
 EVAL_EVERY = 10
 FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1")

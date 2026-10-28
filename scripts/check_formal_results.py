@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import TRAIN_CONDITIONS, dataset_names, SEEDS
-from msl.train.formal_results import validate_formal_csv
+from msl.evaluation.csv import validate_formal_csv
 
 def main():
     parser = argparse.ArgumentParser()

@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from msl.protocol import DATASETS, dataset_names
 
-DEFAULT_RUNS = Path("runs/legacy/runs/scheduling")
+DEFAULT_RUNS = Path("runs/default/runs/scheduling")
 
 
 def _dataset_root(run_root: Path, dataset: str) -> Path:
@@ -79,7 +79,7 @@ def _run_one(
     from_fingerprints: bool = False,
     from_prepared: bool = False,
 ) -> str:
-    from msl.data.pipeline import build_holdout
+    from msl.datasets.pipeline import build_holdout
     from msl.discovery.stage import build_fingerprints, discover, search_thresholds
 
     output_root = Path(run_root)

@@ -23,7 +23,7 @@ Choose an unused directory. The orchestrator records commit/protocol provenance 
 
 ```bash
 RUN=runs/$(date +%Y%m%d_%H%M%S)
-conda run -n msl python scripts/run_reproduction.py \
+conda run -n msl python -m msl.experiment \
   --run-root "$RUN" --stage all --device cuda --workers 1
 ```
 
@@ -39,9 +39,9 @@ The complete matrix is 4 datasets × 6 SL methods × 3 seeds, plus 4 × 3 LB and
 Recover a single dataset/seed without overwriting valid CSVs:
 
 ```bash
-conda run -n msl python scripts/run_reproduction.py --run-root "$RUN" --stage sl --dataset pamap2 --seed 101 --device cuda
-conda run -n msl python scripts/run_reproduction.py --run-root "$RUN" --stage baselines --dataset pamap2 --seed 101 --device cuda
-conda run -n msl python scripts/run_reproduction.py --run-root "$RUN" --stage timing --dataset pamap2 --seed 101
+conda run -n msl python -m msl.experiment --run-root "$RUN" --stage sl --dataset pamap2 --seed 101 --device cuda
+conda run -n msl python -m msl.experiment --run-root "$RUN" --stage baselines --dataset pamap2 --seed 101 --device cuda
+conda run -n msl python -m msl.experiment --run-root "$RUN" --stage timing --dataset pamap2 --seed 101
 ```
 
 Each task writes its command and log below `$RUN/logs/`; inspect or resume with:
@@ -54,7 +54,7 @@ tail -100 "$RUN/logs/<stage>.log"
 For unattended operation:
 
 ```bash
-nohup conda run -n msl python scripts/run_reproduction.py \
+nohup conda run -n msl python -m msl.experiment \
   --run-root "$RUN" --stage all --device cuda --workers 1 \
   > "$RUN/orchestrator.log" 2>&1 < /dev/null &
 echo $!
@@ -83,8 +83,8 @@ $RUN/
 configs/       frozen scheduling and PHY configuration
 data/raw/      licensed raw datasets (ignored by Git)
 docs/          module ownership and maintenance boundaries
-scripts/       explicit formal, development, and historical CLI entrypoints
-src/msl/       implementation: data, discovery, train, hdc, d2d, workflows
+scripts/       one formal orchestrator plus direct leaf commands
+src/msl/       implementation: datasets, models, discovery, split_learning, baselines, d2d, evaluation
 tests/         unit and protocol-regression tests
 runs/<id>/     isolated, ignored outputs of one fresh reproduction
 ```
@@ -93,7 +93,7 @@ runs/<id>/     isolated, ignored outputs of one fresh reproduction
 
 ```bash
 python scripts/prepare_data.py --results-root "$RUN/source_build" --device cuda
-python -m msl.workflows.discovery --run-root "$RUN/source_build/runs/scheduling" --from-prepared --workers 1
+python -m msl.discovery.run --run-root "$RUN/source_build/runs/scheduling" --from-prepared --workers 1
 python scripts/run_d2d_profile_batch.py --source-root "$RUN/source_build/runs/scheduling" --output-root "$RUN/profiles"
 python scripts/run_formal.py --dataset uci_har --method isodata --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --device cuda
 python scripts/run_formal_baseline.py --baseline load_balance --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --run-root "$RUN/baseline_artifacts" --device cuda
@@ -105,7 +105,7 @@ python scripts/summarize_formal_results.py --results-root "$RUN/metrics" --outpu
 
 ```bash
 conda run -n msl pytest -q
-conda run -n msl python scripts/run_reproduction.py --run-root /tmp/msl_dry --stage data --dry-run
+conda run -n msl python -m msl.experiment --run-root /tmp/msl_dry --stage data --dry-run
 ```
 
 The second command checks orchestration only; it neither prepares data nor runs training.

@@ -10,7 +10,7 @@ def test_reproduction_dry_run_is_run_local_and_records_command(tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
     run_root = tmp_path / "fresh"
     completed = subprocess.run(
-        [sys.executable, str(root / "scripts" / "run_reproduction.py"), "--run-root", str(run_root), "--stage", "data", "--dry-run"],
+        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "data", "--dry-run"],
         cwd=root, capture_output=True, text=True,
     )
     assert completed.returncode == 0, completed.stderr
@@ -29,7 +29,7 @@ def test_reproduction_refuses_an_unmanaged_existing_directory(tmp_path: Path):
     root = Path(__file__).resolve().parents[1]
     run_root = tmp_path / "old"; run_root.mkdir(); (run_root / "historical.json").write_text("{}")
     completed = subprocess.run(
-        [sys.executable, str(root / "scripts" / "run_reproduction.py"), "--run-root", str(run_root), "--stage", "data", "--dry-run"],
+        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "data", "--dry-run"],
         cwd=root, capture_output=True, text=True,
     )
     assert completed.returncode != 0
@@ -40,7 +40,7 @@ def test_full_dry_run_checks_the_whole_formal_dag_without_artifacts(tmp_path: Pa
     root = Path(__file__).resolve().parents[1]
     run_root = tmp_path / "dry-all"
     completed = subprocess.run(
-        [sys.executable, str(root / "scripts" / "run_reproduction.py"), "--run-root", str(run_root), "--stage", "all", "--dry-run"],
+        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "all", "--dry-run"],
         cwd=root, capture_output=True, text=True,
     )
     assert completed.returncode == 0, completed.stderr

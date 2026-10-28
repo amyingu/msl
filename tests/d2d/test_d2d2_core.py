@@ -6,9 +6,9 @@ from msl.d2d.config import load_config
 from msl.d2d.formal import plan_scheduled_help
 from msl.d2d.frozen_world import assign_physical_world
 from msl.d2d.costs import StageCost
-from msl.d2d.load_balancing import assign_n_k, interleaved_targets, token_coverage
+from msl.baselines.load_balance.allocation import assign_n_k, interleaved_targets, token_coverage
 from msl.d2d.stages import legal_cuts, run_all_stages
-from msl.encoders import create_encoder
+from msl.models.encoders import create_encoder
 
 
 def test_interleaved_prefix_class_counts_differ_by_at_most_one():

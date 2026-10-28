@@ -3,12 +3,12 @@
 import pytest
 import torch
 
-from msl.hdc.config import PROTOCOL_NAME
-from msl.hdc.encoder import MultimodalHDEncoder
-from msl.hdc.models import ModalityHDCServer
-from msl.hdc.train import HDCClient, hdc_server_step
-from msl.train.binding import CommonLabelBinder
-from msl.train.models import Stage3Server
+from msl.baselines.hdc.config import PROTOCOL_NAME
+from msl.baselines.hdc.encoder import MultimodalHDEncoder
+from msl.baselines.hdc.models import ModalityHDCServer
+from msl.baselines.hdc.train import HDCClient, hdc_server_step
+from msl.split_learning.binding import CommonLabelBinder
+from msl.models.server import Stage3Server
 
 
 def encoder(channels, offset, device):

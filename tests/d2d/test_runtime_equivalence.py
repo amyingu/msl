@@ -4,11 +4,11 @@ import pytest
 import torch
 
 from msl.d2d.runtime import D2DExecutionPlan, d2d_split_learning_step
-from msl.encoders import create_encoder
-from msl.train.binding import WeakBatch
-from msl.train.models import Stage3Server
-from msl.train.split_learning import split_learning_step
-from msl.train.trainer import ClientState
+from msl.models.encoders import create_encoder
+from msl.split_learning.binding import WeakBatch
+from msl.models.server import Stage3Server
+from msl.split_learning.split_learning import split_learning_step
+from msl.split_learning.common import ClientState
 
 
 def _branch(client_states, server_state):

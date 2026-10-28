@@ -18,8 +18,8 @@ from msl.d2d.formal import _read_csv_map, _round_trace, compute_seconds  # noqa:
 from msl.d2d.formal_results import write_four_policy_timed_curves  # noqa: E402
 from msl.d2d.frozen_world import assign_physical_world  # noqa: E402
 from msl.protocol import EVAL_EVERY, ROUNDS  # noqa: E402
-from msl.train.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups  # noqa: E402
-from msl.train.trainer import scheduling_plan  # noqa: E402
+from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups  # noqa: E402
+from msl.split_learning.common import scheduling_plan  # noqa: E402
 
 
 def digest(path: Path) -> str:

@@ -42,7 +42,7 @@ def test_scheduling_config_rejects_old_or_incomplete_protocol(tmp_path: Path):
 
 def test_formal_entry_points_have_runnable_help():
     root = Path(__file__).resolve().parents[1]
-    names = ("prepare_data.py", "run_formal.py", "run_formal_baseline.py", "run_formal_d2d_timing.py", "run_reproduction.py")
+    names = ("prepare_data.py", "run_formal.py", "run_formal_baseline.py", "run_formal_d2d_timing.py")
     assert set(names).issubset({path.name for path in (root / "scripts").glob("*.py")})
     for name in names:
         completed = subprocess.run(

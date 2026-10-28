@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import torch
 
-from msl.d2d.load_balancing import interleaved_targets
-from msl.train.binding import CommonLabelBinder, WeakBatch, _module_device, _move_batch
+from msl.baselines.load_balance.allocation import interleaved_targets
+from msl.split_learning.binding import CommonLabelBinder, WeakBatch, _module_device, _move_batch
 
 
 class InterleavedCommonLabelBinder(CommonLabelBinder):

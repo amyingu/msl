@@ -16,12 +16,12 @@ from msl.d2d.profiling.environment import configure_single_thread, pin_current_p
 from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
 from msl.d2d.profiling.provenance import runtime_metadata
 from msl.d2d.stages import run_all_stages, run_stage, stage_specs
-from msl.encoders import create_encoder
+from msl.models.encoders import create_encoder
 from msl.protocol import DATASETS
-from msl.data.pipeline import read_true_modality
+from msl.datasets.pipeline import read_true_modality
 
-OUTPUT = Path("runs/legacy/runs/d2d/profiles/client_stages.json")
-SOURCE_ROOT = Path("runs/legacy/runs/scheduling")
+OUTPUT = Path("runs/default/runs/d2d/profiles/client_stages.json")
+SOURCE_ROOT = Path("runs/default/runs/scheduling")
 
 
 def _tensor_bytes(t: torch.Tensor) -> float:
