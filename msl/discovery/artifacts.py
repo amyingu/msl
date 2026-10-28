@@ -8,17 +8,40 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.optimize import linear_sum_assignment
+from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
 from msl.device import resolve_device
 from msl.discovery.clusterers import run_fixed_kmeans, run_gmm_bic
 from msl.discovery.fingerprint import class_centroid_distance, standardize_fingerprints, write_fingerprint_csv
 from msl.discovery.isodata import ISODATAParams
 from msl.discovery.isodata import run_isodata
-from msl.discovery.audit import discovery_metrics
 from msl.discovery.encoder_pretraining import PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
 from msl.discovery.isodata_selection import search_isodata_thresholds
 from msl.protocol import DATASETS, FORMAL_METHODS, NUM_CLASSES
 from msl.datasets.pipeline import read_true_modality, reconstruct_clients
+
+
+def _discovery_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
+    """Audit a predicted partition; true labels never enter training."""
+    y_true = np.asarray(y_true, dtype=int)
+    y_pred = np.asarray(y_pred, dtype=int)
+    true_values, pred_values = sorted(np.unique(y_true)), sorted(np.unique(y_pred))
+    contingency = np.zeros((len(pred_values), len(true_values)), dtype=int)
+    pred_index = {value: index for index, value in enumerate(pred_values)}
+    true_index = {value: index for index, value in enumerate(true_values)}
+    for truth, prediction in zip(y_true, y_pred):
+        contingency[pred_index[int(prediction)], true_index[int(truth)]] += 1
+    row, column = linear_sum_assignment(-contingency)
+    q_hat, true_q = len(pred_values), len(true_values)
+    ari = float(adjusted_rand_score(y_true, y_pred))
+    return {
+        "q_hat": int(q_hat), "true_q": int(true_q), "q_correct": bool(q_hat == true_q),
+        "ari": ari, "nmi": float(normalized_mutual_info_score(y_true, y_pred)),
+        "hungarian_acc": float(contingency[row, column].sum() / max(1, len(y_true))),
+        "exact_partition": bool(q_hat == true_q and np.isclose(ari, 1.0)),
+        "cluster_sizes": {str(int(label)): int(np.sum(y_pred == label)) for label in pred_values},
+    }
 
 
 def artifact_dir(output_root: Path, dataset: str) -> Path:
@@ -119,7 +142,7 @@ def discover(dataset: str, output_root: Path, overlay: dict) -> None:
             pred, meta = run_gmm_bic(matrix)
         else:
             raise ValueError(method)
-        metrics = discovery_metrics(y_true, pred)
+        metrics = _discovery_metrics(y_true, pred)
         assignment_rows.extend(
             {"client_id": cid, "method": method, "pred_cluster": int(label)}
             for cid, label in zip(ids, pred)

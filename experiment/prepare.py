@@ -14,7 +14,7 @@ def main() -> int:
  p.add_argument("--dataset",choices=dataset_names(),action="append")
  p.add_argument("--stage",choices=("data","discovery","all"),default="all")
  p.add_argument("--data-root",type=Path,default=Path("data/raw")); p.add_argument("--output-root",type=Path,default=Path("outputs/formal"))
- p.add_argument("--device",default="auto"); p.add_argument("--workers",type=int,default=1)
+ p.add_argument("--device",default="auto")
  a=p.parse_args(); names=tuple(a.dataset or dataset_names()); root=a.output_root; source=root/"data"; manifest=begin(root,"prepare",vars(a))
  try:
   from msl.datasets.prepare import prepare
@@ -27,7 +27,7 @@ def main() -> int:
   if a.stage in ("discovery","all"):
    missing=[n for n in names if not (source/n/"dataset.pt").is_file()]
    if missing: raise FileNotFoundError(f"run `python experiment/prepare.py --stage data` first; missing {missing}")
-   run_discovery(source,names,workers=a.workers,from_prepared=True)
+   run_discovery(source,names)
   finish(manifest,datasets=list(names),source=str(source)); return 0
  except BaseException as e:
   from msl.run import write_json
