@@ -3,7 +3,7 @@ from dataclasses import replace
 import torch
 
 from msl.d2d.config import load_config
-from msl.d2d.formal import plan_scheduled_help
+from msl.d2d.clock import plan_scheduled_help
 from msl.d2d.frozen_world import assign_physical_world
 from msl.d2d.costs import StageCost
 from msl.baselines.load_balance.allocation import assign_n_k, interleaved_targets, token_coverage

@@ -7,7 +7,7 @@ import time
 import torch
 from torch import nn
 
-from msl.split_learning.split_learning import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
+from msl.split_learning.step import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
 
 
 def ragged_split_learning_step(

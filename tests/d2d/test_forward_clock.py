@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from msl.d2d.config import load_config
-from msl.d2d.formal import _round_trace, plan_scheduled_help, transfer_seconds
+from msl.d2d.clock import _round_trace, plan_scheduled_help, transfer_seconds
 from msl.d2d.costs import StageCost
 from msl.d2d.frozen_world import assign_physical_world
 

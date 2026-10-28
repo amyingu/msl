@@ -7,7 +7,7 @@ from msl.d2d.runtime import D2DExecutionPlan, d2d_split_learning_step
 from msl.models.encoders import create_encoder
 from msl.split_learning.binding import WeakBatch
 from msl.models.server import Stage3Server
-from msl.split_learning.split_learning import split_learning_step
+from msl.split_learning.step import split_learning_step
 from msl.split_learning.common import ClientState
 
 

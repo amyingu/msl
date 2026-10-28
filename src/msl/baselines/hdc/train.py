@@ -23,7 +23,7 @@ from msl.evaluation.model import evaluate_complete_model
 from msl.models.server import Stage3Server
 from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, RandomScheduler, canonicalize_groups
-from msl.split_learning.split_learning import SplitStepResult
+from msl.split_learning.step import SplitStepResult
 from msl.split_learning.common import evaluation_panels, scheduling_plan, seed_all, stable_seed, _load_assignments
 
 

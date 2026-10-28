@@ -11,7 +11,7 @@ from msl.split_learning.common import _load_assignments, _load_clients, clustere
 from msl.split_learning.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.binding import CommonLabelBinder
 from msl.models.server import Stage3Server
-from msl.split_learning.split_learning import split_learning_step
+from msl.split_learning.step import split_learning_step
 from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
 from msl.evaluation.model import evaluate_complete_model
 from msl.evaluation.csv import existing_complete, write_formal_csv_atomic

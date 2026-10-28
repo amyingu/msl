@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from msl.d2d.config import load_config  # noqa: E402
 from msl.d2d.costs import StageCost  # noqa: E402
-from msl.d2d.formal import _read_csv_map, _round_trace, compute_seconds  # noqa: E402
-from msl.d2d.formal_results import write_four_policy_timed_curves  # noqa: E402
+from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds  # noqa: E402
+from msl.d2d.timing_csv import write_four_policy_timed_curves  # noqa: E402
 from msl.d2d.frozen_world import assign_physical_world  # noqa: E402
 from msl.protocol import EVAL_EVERY, ROUNDS  # noqa: E402
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups  # noqa: E402

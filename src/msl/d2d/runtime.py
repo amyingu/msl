@@ -23,7 +23,7 @@ from msl.d2d.offload import (
 )
 from msl.d2d.stages import legal_cuts, run_prefix, run_suffix
 from msl.split_learning.binding import WeakBatch
-from msl.split_learning.split_learning import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
+from msl.split_learning.step import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
 
 
 @dataclass(frozen=True)

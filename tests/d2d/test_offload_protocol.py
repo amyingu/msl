@@ -4,7 +4,7 @@ import torch
 
 from msl.d2d.config import load_config
 from msl.d2d.costs import StageCost
-from msl.d2d.formal import plan_scheduled_help, suffix_gradient_return_bytes, suffix_state_bytes
+from msl.d2d.clock import plan_scheduled_help, suffix_gradient_return_bytes, suffix_state_bytes
 from msl.d2d.frozen_world import assign_physical_world
 from msl.d2d.offload import (
     make_helper_replica,

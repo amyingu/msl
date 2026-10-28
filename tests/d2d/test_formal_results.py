@@ -1,6 +1,6 @@
 import csv
 from pathlib import Path
-from msl.d2d.formal_results import write_four_policy_timed_curves, write_timed_curve
+from msl.d2d.timing_csv import write_four_policy_timed_curves, write_timed_curve
 from msl.evaluation.csv import write_formal_csv_atomic
 
 def test_timed_curve_preserves_performance_and_adds_monotonic_clock(tmp_path: Path):

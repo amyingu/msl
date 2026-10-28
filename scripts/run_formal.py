@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import dataset_names, TRAIN_CONDITIONS
-from msl.split_learning.formal_trainer import train_formal
+from msl.split_learning.runner import train_formal
 
 def main():
     parser = argparse.ArgumentParser()
