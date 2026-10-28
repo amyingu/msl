@@ -4,8 +4,8 @@ The frozen paper protocol is [`FORMAL_PROTOCOL.md`](FORMAL_PROTOCOL.md). It is t
 
 Repository ownership and the boundary between formal, development, and
 historical compatibility code are documented in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).  The CLI catalogue is in
-[`scripts/README.md`](scripts/README.md).
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The single supported command
+line entrypoint is `python -m msl.experiment`.
 
 ## Environment and raw data
 
@@ -15,7 +15,7 @@ conda activate msl
 pip install -e .
 ```
 
-Place licensed/raw data under `data/raw/UCI-HAR/`, `MHEALTH/`, `PAMAP2/`, and `IEMOCAP/`. IEMOCAP requires official access. `prepare_data.py` generates cached IEMOCAP features when absent.
+Place licensed/raw data under `data/raw/UCI-HAR/`, `MHEALTH/`, `PAMAP2/`, and `IEMOCAP/`. IEMOCAP requires official access. The `data` stage generates its cached features when absent.
 
 ## Fresh formal run
 
