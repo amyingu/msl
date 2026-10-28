@@ -2,7 +2,10 @@
 """Prepare raw data, client encoders, fingerprints, and all discovery audits."""
 from __future__ import annotations
 import argparse
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from msl.protocol import dataset_names
 from msl.run import begin, finish
 
@@ -23,7 +26,7 @@ def main() -> int:
    else: prepare(source,names,device=a.device,data_root=a.data_root)
   if a.stage in ("discovery","all"):
    missing=[n for n in names if not (source/n/"dataset.pt").is_file()]
-   if missing: raise FileNotFoundError(f"run `python prepare.py --stage data` first; missing {missing}")
+   if missing: raise FileNotFoundError(f"run `python experiment/prepare.py --stage data` first; missing {missing}")
    run_discovery(source,names,workers=a.workers,from_prepared=True)
   finish(manifest,datasets=list(names),source=str(source)); return 0
  except BaseException as e:

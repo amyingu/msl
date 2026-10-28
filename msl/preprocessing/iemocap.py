@@ -408,7 +408,7 @@ def assert_complete_cache(processed_root: Path) -> None:
         raise FileNotFoundError(
             "IEMOCAP frozen feature cache is incomplete. Missing:\n"
             + "\n".join(missing)
-            + "\nRun `python prepare.py --stage data --output-root <new-output-root>`; "
+            + "\nRun `python experiment/prepare.py --stage data --output-root <new-output-root>`; "
             "it prepares a missing IEMOCAP feature cache automatically."
         )
 

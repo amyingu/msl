@@ -12,9 +12,9 @@ matches the host first if CUDA is required).
 
 ```bash
 pip install -r requirements.txt
-python prepare.py
-python train.py
-python simulate.py
+python experiment/prepare.py
+python experiment/train.py
+python experiment/simulate.py
 ```
 
 Place raw licensed data in `data/raw/UCI-HAR`, `data/raw/MHEALTH/`,
@@ -22,20 +22,20 @@ Place raw licensed data in `data/raw/UCI-HAR`, `data/raw/MHEALTH/`,
 release. Defaults are the paper matrix: four datasets, seeds 101/202/303, 200
 rounds, R0/R10/.../R200 evaluation. Outputs go to `outputs/formal/`.
 
-`prepare.py` creates `outputs/formal/data/<dataset>/`: fixed data splits and
+`experiment/prepare.py` creates `outputs/formal/data/<dataset>/`: fixed data splits and
 client allocation, pretrained encoders, fingerprints, ISODATA/KMeans/GMM
 assignments, and ARI/NMI audit. It is the only command accessing raw data.
 
 ```bash
-python prepare.py --dataset uci_har --stage all --data-root data/raw --output-root outputs/my_run
+python experiment/prepare.py --dataset uci_har --stage all --data-root data/raw --output-root outputs/my_run
 ```
 
-`train.py` consumes prepared artifacts and writes checked CSVs below
+`experiment/train.py` consumes prepared artifacts and writes checked CSVs below
 `outputs/formal/metrics/`. Methods are `isodata`, `kmeans_2`, `kmeans_3`,
 `kmeans_4`, `gmm_bic`, `random`, `load_balance`, and `hdc`.
 
 ```bash
-python train.py --dataset uci_har --method isodata --seed 101 --rounds 200 --device cuda --output-root outputs/my_run
+python experiment/train.py --dataset uci_har --method isodata --seed 101 --rounds 200 --device cuda --output-root outputs/my_run
 ```
 
 Clustered methods schedule one client per predicted cluster, use stable
@@ -45,15 +45,15 @@ uses only the ISODATA cluster count as its scheduling budget and uses slot-free
 mean fusion. Real modality labels are never used for server grouping,
 scheduling, or D2D decisions.
 
-`simulate.py` builds traceable CPU stage/server/HDC profiles, then joins the
+`experiment/simulate.py` builds traceable CPU stage/server/HDC profiles, then joins the
 ISODATA, LB and HDC metric CSVs with the event clock. It writes four curves per
 seed below `outputs/formal/timing/`: `ours_no_d2d`, `ours_d2d`,
 `load_balance`, and `hdc`. Ours curves share exactly the same classification
 rows; HDC R0 includes offline encoding time.
 
 ```bash
-python simulate.py --stage profiles --output-root outputs/my_run
-python simulate.py --stage timing --dataset uci_har --seed 101 --output-root outputs/my_run
+python experiment/simulate.py --stage profiles --output-root outputs/my_run
+python experiment/simulate.py --stage timing --dataset uci_har --seed 101 --output-root outputs/my_run
 ```
 
 CPU repetition parameters and non-default `--rounds`/`--eval-every` are stored
