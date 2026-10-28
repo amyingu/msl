@@ -11,14 +11,11 @@ import argparse
 import contextlib
 import hashlib
 import json
-import os
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names  # noqa: E402
 from msl.evaluation.csv import existing_complete, validate_formal_csv  # noqa: E402
 from msl.datasets.prepare import prepare  # noqa: E402
@@ -79,21 +76,6 @@ def mark(run_root: Path, stage: str, status: str, **details) -> None:
     atomic_json(state_path(run_root), state)
 
 
-def execute(run_root: Path, key: str, command: list[str], dry_run: bool) -> None:
-    log = run_root / "logs" / f"{key}.log"
-    mark(run_root, key, "RUNNING", command=command, log=str(log))
-    if dry_run:
-        log.write_text("DRY RUN\n$ " + " ".join(command) + "\n", encoding="utf-8"); mark(run_root, key, "SUCCESS", dry_run=True, command=command, log=str(log)); return
-    env = {**os.environ, "PYTHONPATH": str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")}
-    try:
-        with log.open("a", encoding="utf-8") as handle:
-            handle.write("$ " + " ".join(command) + "\n"); handle.flush()
-            subprocess.run(command, cwd=ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT, check=True)
-        mark(run_root, key, "SUCCESS", command=command, log=str(log))
-    except BaseException as exc:
-        mark(run_root, key, "FAILED", command=command, log=str(log), error=repr(exc)); raise
-
-
 def execute_action(run_root: Path, key: str, label: str, action, dry_run: bool) -> None:
     """Run a paper module directly while preserving run-local logs and state."""
     log = run_root / "logs" / f"{key}.log"
@@ -141,7 +123,6 @@ def main() -> int:
     args = parser.parse_args(); initialize(args.run_root)
     datasets = (args.dataset,) if args.dataset else tuple(dataset_names()); seeds = (args.seed,) if args.seed else tuple(SEEDS)
     stages = ALL_STAGES if args.stage == "all" else (args.stage,); source = source_root(args.run_root); require_fresh_source(source, args.run_root)
-    py = sys.executable
     for stage in stages:
         if stage == "data":
             if prepared(source, datasets): mark(args.run_root, "data", "SUCCESS", skipped=True, source=str(source)); continue
