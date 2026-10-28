@@ -14,12 +14,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[3]
 
-from msl.d2d.profiling.provenance import sha256_file  # noqa: E402
-from msl.datasets.pipeline import read_true_modality  # noqa: E402
-from msl.protocol import DATASETS  # noqa: E402
+from msl.d2d.profiling.provenance import sha256_file
+from msl.datasets.pipeline import read_true_modality
+from msl.protocol import DATASETS
 
 
 def atomic_json(path: Path, value: dict) -> None:
@@ -119,7 +118,7 @@ def run(command: list[str], log) -> None:
     subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source-root", required=True, type=Path)
     parser.add_argument("--output-root", required=True, type=Path)
@@ -129,7 +128,7 @@ def main() -> int:
     parser.add_argument("--stage-repeats", type=int, default=8)
     parser.add_argument("--server-repeats", type=int, default=20)
     parser.add_argument("--hdc-repeats", type=int, default=3)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if set(args.datasets) != set(DATASETS):
         raise ValueError("formal profile batch requires all four datasets")
     root, profiles = args.output_root, args.output_root / "profiles"

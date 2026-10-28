@@ -27,6 +27,7 @@ from msl.split_learning.runner import train_formal  # noqa: E402
 from msl.baselines.load_balance.train import train_lb  # noqa: E402
 from msl.baselines.hdc.train import train_hdc  # noqa: E402
 from msl.d2d.publish import main as publish_timing  # noqa: E402
+from msl.d2d.profile import main as build_profiles  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -154,7 +155,13 @@ def main() -> int:
             if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "profiles", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             manifest = args.run_root / "profiles" / "profile_manifest.json"
             if manifest.is_file() and json.loads(manifest.read_text()).get("status") == "SUCCESS": mark(args.run_root, "profiles", "SUCCESS", skipped=True); continue
-            execute(args.run_root, "profiles", [py, "scripts/run_d2d_profile_batch.py", "--source-root", str(source), "--output-root", str(args.run_root / "profiles"), "--cpu-id", "0", "--monitor-cpu-id", "1"], args.dry_run)
+            execute_action(
+                args.run_root, "profiles", "d2d.profile",
+                lambda: build_profiles([
+                    "--source-root", str(source), "--output-root", str(args.run_root / "profiles"),
+                    "--cpu-id", "0", "--monitor-cpu-id", "1",
+                ]), args.dry_run,
+            )
         elif stage == "sl":
             if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "sl", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             for dataset in datasets:

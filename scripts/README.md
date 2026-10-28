@@ -11,7 +11,7 @@ experiments should normally call only the first command below.
 | `prepare_data.py` | Frozen holdouts and client partitions from `data/raw/`. |
 | `run_formal.py` | One main-SL CSV (ISODATA, KMeans, GMM+BIC, or Random). |
 | `run_formal_baseline.py` | One LB or HDC CSV. |
-| `run_d2d_profile_batch.py` | Traceable Client/Server/HDC v2 Profile manifest. |
+| `python -m msl.d2d.profile` | Traceable Client/Server/HDC v2 Profile manifest. |
 | `python -m msl.d2d.publish` | CSV-native four-policy D2D timing output. |
 | `check_formal_results.py` | Strict main-SL CSV validation. |
 | `summarize_formal_results.py` | Cross-seed summary and figures. |

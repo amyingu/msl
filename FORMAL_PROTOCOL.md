@@ -67,7 +67,7 @@ encoding time; the summary must distinguish it from online time.
 1. `scripts/run_formal.py`: one main six-method SL metric CSV job. The formal
    orchestrator expands the complete matrix.
 2. `scripts/run_formal_baseline.py`: LB or HDC metric CSVs.
-3. `scripts/run_d2d_profile_batch.py`: restart-safe, CPU-only builder of all
+3. `msl.d2d.profile`: restart-safe, CPU-only builder of all
    traceable v2 Client, Server and HDC profiles. It writes a digest-checked
    `profile_manifest.json` and is the sole profile-preparation entrypoint for
    formal timing publication.
