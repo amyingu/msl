@@ -27,7 +27,7 @@ MHEALTH_COLUMNS = {
     "mag": [11, 12, 13, 20, 21, 22],
     "ecg": [3, 4],
 }
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = Path(os.environ.get("MSL_DATA_ROOT", PROJECT_ROOT / "data" / "raw"))
 IEMOCAP_PROCESSED = DATA_ROOT / "IEMOCAP" / "processed" / "mfcc_mobilevit_xs_distilbert_v1"
 

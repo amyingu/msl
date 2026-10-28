@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 
 from msl.d2d.profiling.provenance import sha256_file
 from msl.datasets.pipeline import read_true_modality

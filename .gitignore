@@ -1,8 +1,5 @@
-/local/*
-!/local/README.md
 /data/raw/
-/runs/*
-!/runs/README.md
+/outputs/
 .agents/
 .codex/
 

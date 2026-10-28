@@ -12,8 +12,7 @@ import shutil
 import sys
 import traceback
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[2]
 
 from msl.protocol import DATASETS, dataset_names
 

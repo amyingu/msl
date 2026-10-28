@@ -1,34 +1,10 @@
-from __future__ import annotations
-
 from pathlib import Path
-import subprocess
-import sys
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_research_layout_keeps_data_and_new_artifacts_outside_local():
-    assert (ROOT / "data" / "README.md").is_file()
-    assert (ROOT / "runs" / "README.md").is_file()
-    assert (ROOT / "local" / "README.md").is_file()
-    ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
-    assert "/data/raw/" in ignore
-    assert "/runs/*" in ignore
-    assert "/local/*" in ignore
-    pipeline = (ROOT / "src" / "msl" / "datasets" / "pipeline.py").read_text(encoding="utf-8")
-    assert 'PROJECT_ROOT / "data" / "raw"' in pipeline
-    assert "local/datasets" not in pipeline
-
-
-def test_retired_json_entrypoints_are_absent_from_the_supported_surface():
-    scripts = {path.name for path in (ROOT / "scripts").glob("*.py")}
-    assert {"run_scheduling.py", "run_d2d.py", "validate_d2d_timed_csv.py"}.isdisjoint(scripts)
-
-
-def test_architecture_documents_the_csv_native_formal_path():
-    architecture = (ROOT / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
-    assert "CSV-native" in architecture
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "msl.experiment" in readme
-    assert "msl.d2d.publish" in readme
+ROOT=Path(__file__).resolve().parents[1]
+def test_minimal_paper_layout():
+    assert (ROOT/"data"/"README.md").is_file()
+    assert (ROOT/"requirements.txt").is_file()
+    assert (ROOT/"msl"/"discovery").is_dir()
+    assert (ROOT/"msl"/"split_learning").is_dir()
+    assert (ROOT/"msl"/"d2d").is_dir()
+    assert not (ROOT/"FORMAL_PROTOCOL.md").exists()
+    assert not (ROOT/"configs").exists() or not any((ROOT/"configs").rglob("*.yaml"))

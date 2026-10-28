@@ -1,98 +1,68 @@
-# MSL formal reproduction
+# MSL: unknown-modality multimodal split learning
 
-The frozen paper protocol is [`FORMAL_PROTOCOL.md`](FORMAL_PROTOCOL.md). It is the only normative definition of algorithms, datasets, seeds, and physics. Historical snapshots, old JSON workflows, and development smoke results are not formal inputs.
+This repository reproduces the paper's three contributions from raw data:
+unsupervised client-modality discovery, predicted-cluster split learning, and
+event-level D2D offloading simulation. It deliberately has three commands,
+not an experiment platform.
 
-Repository ownership and the boundary between formal, development, and
-historical compatibility code are documented in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The single supported command
-line entrypoint is `python -m msl.experiment`.
+## Install and reproduce
 
-## Environment and raw data
-
-```bash
-conda env create -f environment.yml
-conda activate msl
-pip install -e .
-```
-
-Place licensed/raw data under `data/raw/UCI-HAR/`, `MHEALTH/`, `PAMAP2/`, and `IEMOCAP/`. IEMOCAP requires official access. The `data` stage generates its cached features when absent.
-
-## Fresh formal run
-
-Choose an unused directory. The orchestrator records commit/protocol provenance and only consumes artifacts created beneath that root.
+Use Python 3.10+ and install the dependencies (choose the PyTorch wheel that
+matches the host first if CUDA is required).
 
 ```bash
-RUN=runs/$(date +%Y%m%d_%H%M%S)
-conda run -n msl python -m msl.experiment \
-  --run-root "$RUN" --stage all --device cuda --workers 1
+pip install -r requirements.txt
+python prepare.py
+python train.py
+python simulate.py
 ```
 
-```text
-data → discovery (pretraining + fingerprints + clustering) ─┬→ profiles
-                                                              ├→ SL
-                                                              └→ LB/HDC
-profiles + ISODATA/LB/HDC CSVs → D2D timing → audit → plots
-```
+Place raw licensed data in `data/raw/UCI-HAR`, `data/raw/MHEALTH/`,
+`data/raw/PAMAP2/`, and `data/raw/IEMOCAP/`. IEMOCAP needs the official
+release. Defaults are the paper matrix: four datasets, seeds 101/202/303, 200
+rounds, R0/R10/.../R200 evaluation. Outputs go to `outputs/formal/`.
 
-The complete matrix is 4 datasets × 6 SL methods × 3 seeds, plus 4 × 3 LB and HDC runs. Every run uses 200 rounds and R0/R10/…/R200 evaluation. The command above is intentionally not run by repository tests.
-
-Recover a single dataset/seed without overwriting valid CSVs:
+`prepare.py` creates `outputs/formal/data/<dataset>/`: fixed data splits and
+client allocation, pretrained encoders, fingerprints, ISODATA/KMeans/GMM
+assignments, and ARI/NMI audit. It is the only command accessing raw data.
 
 ```bash
-conda run -n msl python -m msl.experiment --run-root "$RUN" --stage sl --dataset pamap2 --seed 101 --device cuda
-conda run -n msl python -m msl.experiment --run-root "$RUN" --stage baselines --dataset pamap2 --seed 101 --device cuda
-conda run -n msl python -m msl.experiment --run-root "$RUN" --stage timing --dataset pamap2 --seed 101
+python prepare.py --dataset uci_har --stage all --data-root data/raw --output-root outputs/my_run
 ```
 
-Each task writes its command and log below `$RUN/logs/`; inspect or resume with:
+`train.py` consumes prepared artifacts and writes checked CSVs below
+`outputs/formal/metrics/`. Methods are `isodata`, `kmeans_2`, `kmeans_3`,
+`kmeans_4`, `gmm_bic`, `random`, `load_balance`, and `hdc`.
 
 ```bash
-cat "$RUN/state.json"
-tail -100 "$RUN/logs/<stage>.log"
+python train.py --dataset uci_har --method isodata --seed 101 --rounds 200 --device cuda --output-root outputs/my_run
 ```
 
-For unattended operation:
+Clustered methods schedule one client per predicted cluster, use stable
+predicted-cluster fusion, copy the lowest-ID compatible encoder state at D,
+and synchronize compatible floating encoder tensors every ten rounds. Random
+uses only the ISODATA cluster count as its scheduling budget and uses slot-free
+mean fusion. Real modality labels are never used for server grouping,
+scheduling, or D2D decisions.
+
+`simulate.py` builds traceable CPU stage/server/HDC profiles, then joins the
+ISODATA, LB and HDC metric CSVs with the event clock. It writes four curves per
+seed below `outputs/formal/timing/`: `ours_no_d2d`, `ours_d2d`,
+`load_balance`, and `hdc`. Ours curves share exactly the same classification
+rows; HDC R0 includes offline encoding time.
 
 ```bash
-nohup conda run -n msl python -m msl.experiment \
-  --run-root "$RUN" --stage all --device cuda --workers 1 \
-  > "$RUN/orchestrator.log" 2>&1 < /dev/null &
-echo $!
+python simulate.py --stage profiles --output-root outputs/my_run
+python simulate.py --stage timing --dataset uci_har --seed 101 --output-root outputs/my_run
 ```
 
-Use `setsid` too when host process management kills ordinary child process groups. `RUNNING`, `SUCCESS`, `FAILED`, and `BLOCKED` appear in `$RUN/state.json`; completion means all CSVs validate and audit/plots succeed.
+CPU repetition parameters and non-default `--rounds`/`--eval-every` are stored
+in command manifests. Non-default round settings use `nonformal/`, never the
+formal results. Missing upstream artifacts cause a direct error; commands never
+silently run one another.
 
-## Run layout
-
-```text
-$RUN/
-├── manifest.json, protocol_snapshot.md, state.json, logs/
-├── source_build/runs/scheduling/    # fresh data, partitions, checkpoints, fingerprints, clustering
-├── profiles/                        # Client/Server/HDC v2 Profiles + manifest
-├── metrics/<dataset>/<method>/seed_<seed>.csv
-├── baseline_artifacts/
-├── timing/<dataset>/seed_<seed>/    # four timed CSVs and event trace
-└── reports/cross_seed_summary.csv, *_macro_f1.png
-```
-
-`msl.d2d.publish` only reads this run's successful Profile manifest and real ISODATA/LB/HDC CSVs. It cannot fall back to legacy JSON or development results.
-
-## Repository layout
-
-```text
-configs/       frozen scheduling and PHY configuration
-data/raw/      licensed raw datasets (ignored by Git)
-docs/          module ownership and maintenance boundaries
-src/msl/       implementation: datasets, models, discovery, split_learning, baselines, d2d, evaluation
-tests/         unit and protocol-regression tests
-runs/<id>/     isolated, ignored outputs of one fresh reproduction
-```
-
-## Validation and historical artifacts
-
-```bash
-conda run -n msl pytest -q
-conda run -n msl python -m msl.experiment --run-root /tmp/msl_dry --stage data --dry-run
-```
-
-The second command checks orchestration only; it neither prepares data nor runs training.
+Code follows the paper: `msl/discovery/` contains fingerprints and clustering;
+`msl/split_learning/` contains predicted-cluster fusion, scheduling, D
+initialization and aggregation; `msl/d2d/` contains profiles, radio world,
+legal cuts, offload protocol, and event clock. `msl/baselines/` only contains
+LB and static HDC; `msl/evaluation/` writes validated CSVs and paper figures.

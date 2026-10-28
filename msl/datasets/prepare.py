@@ -20,7 +20,7 @@ def prepare(
 ) -> Path:
     """Create only this run's datasets and partitions from raw source data."""
     selected = tuple(datasets or dataset_names())
-    root = Path(data_root or Path(__file__).resolve().parents[3] / "data" / "raw")
+    root = Path(data_root or Path(__file__).resolve().parents[2] / "data" / "raw")
     os.environ["MSL_DATA_ROOT"] = str(root.resolve())
     scheduling_config()
     d2d_config()

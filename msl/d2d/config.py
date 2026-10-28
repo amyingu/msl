@@ -5,11 +5,11 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from msl.config import DEFAULT_D2D_CONFIG, d2d_config
+from msl.config import d2d_config
 from msl.protocol import D2D_POLICIES, ROUNDS, SEEDS, scheduling_multipliers
 
 
-CONFIG_PATH = DEFAULT_D2D_CONFIG
+CONFIG_PATH = None
 
 
 def _positive(mapping: dict, key: str, owner: str) -> float:

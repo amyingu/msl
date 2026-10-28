@@ -1,50 +1,12 @@
-from __future__ import annotations
-
-import json
+import subprocess, sys
 from pathlib import Path
-import subprocess
-import sys
-
-
-def test_reproduction_dry_run_is_run_local_and_records_command(tmp_path: Path):
-    root = Path(__file__).resolve().parents[1]
-    run_root = tmp_path / "fresh"
-    completed = subprocess.run(
-        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "data", "--dry-run"],
-        cwd=root, capture_output=True, text=True,
-    )
-    assert completed.returncode == 0, completed.stderr
-    manifest = json.loads((run_root / "manifest.json").read_text())
-    state = json.loads((run_root / "state.json").read_text())
-    assert manifest["protocol"] == "formal-reproduction-v1"
-    assert set(manifest["configuration_snapshots"]) == {
-        "configs/scheduling/default.yaml", "configs/d2d/default.yaml", "environment.yml"
-    }
-    assert state["stages"]["data"]["dry_run"] is True
-    assert not (run_root / "source_build" / "runs" / "scheduling").exists()
-    assert "datasets.prepare" in (run_root / "logs" / "data.log").read_text()
-
-
-def test_reproduction_refuses_an_unmanaged_existing_directory(tmp_path: Path):
-    root = Path(__file__).resolve().parents[1]
-    run_root = tmp_path / "old"; run_root.mkdir(); (run_root / "historical.json").write_text("{}")
-    completed = subprocess.run(
-        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "data", "--dry-run"],
-        cwd=root, capture_output=True, text=True,
-    )
+ROOT=Path(__file__).resolve().parents[1]
+def test_three_entrypoints_have_help_without_importing_torch():
+    for entry in ("prepare.py", "train.py", "simulate.py"):
+        completed=subprocess.run([sys.executable,entry,"--help"],cwd=ROOT,capture_output=True,text=True)
+        assert completed.returncode == 0, completed.stderr
+        assert "usage:" in completed.stdout
+def test_train_requires_prepared_artifacts(tmp_path):
+    completed=subprocess.run([sys.executable,"train.py","--dataset","uci_har","--output-root",str(tmp_path)],cwd=ROOT,capture_output=True,text=True)
     assert completed.returncode != 0
-    assert "refuse non-reproduction directory" in completed.stderr
-
-
-def test_full_dry_run_checks_the_whole_formal_dag_without_artifacts(tmp_path: Path):
-    root = Path(__file__).resolve().parents[1]
-    run_root = tmp_path / "dry-all"
-    completed = subprocess.run(
-        [sys.executable, "-m", "msl.experiment", "--run-root", str(run_root), "--stage", "all", "--dry-run"],
-        cwd=root, capture_output=True, text=True,
-    )
-    assert completed.returncode == 0, completed.stderr
-    state = json.loads((run_root / "state.json").read_text())
-    assert state["status"] == "SUCCESS"
-    assert all(row["status"] == "SUCCESS" for row in state["stages"].values())
-    assert state["stages"]["audit"]["dry_run"] is True
+    assert "prepare.py" in completed.stderr
