@@ -31,4 +31,4 @@ def test_architecture_documents_the_csv_native_formal_path():
     commands = (ROOT / "scripts" / "README.md").read_text(encoding="utf-8")
     assert "CSV-native" in architecture
     assert "msl.experiment" in commands
-    assert "run_formal_d2d_timing.py" in commands
+    assert "msl.d2d.publish" in commands

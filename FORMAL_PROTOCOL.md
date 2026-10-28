@@ -71,7 +71,7 @@ encoding time; the summary must distinguish it from online time.
    traceable v2 Client, Server and HDC profiles. It writes a digest-checked
    `profile_manifest.json` and is the sole profile-preparation entrypoint for
    formal timing publication.
-4. `scripts/run_formal_d2d_timing.py`: CSV-native four-policy timing publisher.
+4. `msl.d2d.publish`: CSV-native four-policy timing publisher.
    It requires the successful profile manifest and validated real metric CSVs;
    it never reads historical convergence JSON. `--development` is required for
    a short smoke and cannot be mistaken for a formal 200-round result.

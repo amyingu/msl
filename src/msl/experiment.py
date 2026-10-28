@@ -26,6 +26,7 @@ from msl.discovery.run import run_discovery  # noqa: E402
 from msl.split_learning.runner import train_formal  # noqa: E402
 from msl.baselines.load_balance.train import train_lb  # noqa: E402
 from msl.baselines.hdc.train import train_hdc  # noqa: E402
+from msl.d2d.publish import main as publish_timing  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -195,7 +196,14 @@ def main() -> int:
                     if not args.dry_run and not all(metric_complete(args.run_root / "metrics", dataset, method, seed) for method in required): mark(args.run_root, f"timing_{dataset}_{seed}", "BLOCKED", reason="missing real metric CSV"); raise RuntimeError(f"BLOCKED: missing real metric CSV for {dataset}/seed_{seed}")
                     key = f"timing_{dataset}_{seed}"; output = args.run_root / "timing" / dataset / f"seed_{seed}"
                     if (output / "summary.json").is_file(): mark(args.run_root, key, "SUCCESS", skipped=True); continue
-                    execute(args.run_root, key, [py, "scripts/run_formal_d2d_timing.py", "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--performance-root", str(args.run_root / "metrics"), "--profile-manifest", str(manifest), "--output-root", str(output)], args.dry_run)
+                    execute_action(
+                        args.run_root, key, f"d2d.publish {dataset} seed={seed}",
+                        lambda dataset=dataset, seed=seed, output=output: publish_timing([
+                            "--dataset", dataset, "--seed", str(seed), "--source-root", str(source),
+                            "--performance-root", str(args.run_root / "metrics"), "--profile-manifest", str(manifest),
+                            "--output-root", str(output),
+                        ]), args.dry_run,
+                    )
         elif stage == "audit":
             if args.dry_run:
                 mark(args.run_root, "audit", "SUCCESS", dry_run=True, datasets=list(datasets), seeds=list(seeds)); continue

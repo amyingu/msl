@@ -6,20 +6,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-
-from msl.d2d.config import load_config  # noqa: E402
-from msl.d2d.costs import StageCost  # noqa: E402
-from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds  # noqa: E402
-from msl.d2d.timing_csv import write_four_policy_timed_curves  # noqa: E402
-from msl.d2d.frozen_world import assign_physical_world  # noqa: E402
-from msl.protocol import EVAL_EVERY, ROUNDS  # noqa: E402
-from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups  # noqa: E402
-from msl.split_learning.common import scheduling_plan  # noqa: E402
+from msl.d2d.config import load_config
+from msl.d2d.costs import StageCost
+from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds
+from msl.d2d.timing_csv import write_four_policy_timed_curves
+from msl.d2d.frozen_world import assign_physical_world
+from msl.protocol import EVAL_EVERY, ROUNDS
+from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
+from msl.split_learning.common import scheduling_plan
 
 
 def digest(path: Path) -> str:
@@ -45,7 +41,7 @@ def verify_manifest(path: Path, source_root: Path) -> dict:
     return manifest
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", required=True)
     parser.add_argument("--seed", required=True, type=int)
@@ -56,7 +52,7 @@ def main() -> int:
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
     parser.add_argument("--development", action="store_true", help="explicitly allow a short, non-formal smoke")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.development and (args.rounds != ROUNDS or args.eval_every != EVAL_EVERY):
         raise ValueError("formal timing requires the frozen 200-round, 10-round-evaluation protocol")
     manifest = verify_manifest(args.profile_manifest, args.source_root)

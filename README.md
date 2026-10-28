@@ -75,7 +75,7 @@ $RUN/
 └── reports/cross_seed_summary.csv, *_macro_f1.png
 ```
 
-`run_formal_d2d_timing.py` only reads this run's successful Profile manifest and real ISODATA/LB/HDC CSVs. It cannot fall back to legacy JSON or development results.
+`msl.d2d.publish` only reads this run's successful Profile manifest and real ISODATA/LB/HDC CSVs. It cannot fall back to legacy JSON or development results.
 
 ## Repository layout
 
@@ -97,7 +97,7 @@ python -m msl.discovery.run --run-root "$RUN/source_build/runs/scheduling" --fro
 python scripts/run_d2d_profile_batch.py --source-root "$RUN/source_build/runs/scheduling" --output-root "$RUN/profiles"
 python scripts/run_formal.py --dataset uci_har --method isodata --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --device cuda
 python scripts/run_formal_baseline.py --baseline load_balance --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --results-root "$RUN/metrics" --run-root "$RUN/baseline_artifacts" --device cuda
-python scripts/run_formal_d2d_timing.py --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --performance-root "$RUN/metrics" --profile-manifest "$RUN/profiles/profile_manifest.json" --output-root "$RUN/timing/uci_har/seed_101"
+python -m msl.d2d.publish --dataset uci_har --seed 101 --source-root "$RUN/source_build/runs/scheduling" --performance-root "$RUN/metrics" --profile-manifest "$RUN/profiles/profile_manifest.json" --output-root "$RUN/timing/uci_har/seed_101"
 python scripts/summarize_formal_results.py --results-root "$RUN/metrics" --output-root "$RUN/reports" --require-complete
 ```
 
