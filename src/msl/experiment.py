@@ -8,6 +8,7 @@ results, or historical JSON as an input.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -20,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names  # noqa: E402
 from msl.evaluation.csv import existing_complete, validate_formal_csv  # noqa: E402
+from msl.datasets.prepare import prepare  # noqa: E402
+from msl.discovery.run import run_discovery  # noqa: E402
 
 ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
 
@@ -85,6 +88,23 @@ def execute(run_root: Path, key: str, command: list[str], dry_run: bool) -> None
         mark(run_root, key, "FAILED", command=command, log=str(log), error=repr(exc)); raise
 
 
+def execute_action(run_root: Path, key: str, label: str, action, dry_run: bool) -> None:
+    """Run a paper module directly while preserving run-local logs and state."""
+    log = run_root / "logs" / f"{key}.log"
+    mark(run_root, key, "RUNNING", command=[label], log=str(log))
+    if dry_run:
+        log.write_text(f"DRY RUN\n$ {label}\n", encoding="utf-8")
+        mark(run_root, key, "SUCCESS", dry_run=True, command=[label], log=str(log))
+        return
+    try:
+        with log.open("a", encoding="utf-8") as handle, contextlib.redirect_stdout(handle), contextlib.redirect_stderr(handle):
+            action()
+        mark(run_root, key, "SUCCESS", command=[label], log=str(log))
+    except BaseException as exc:
+        mark(run_root, key, "FAILED", command=[label], log=str(log), error=repr(exc))
+        raise
+
+
 def prepared(source: Path, datasets: tuple[str, ...]) -> bool:
     return all((source / dataset / "dataset.pt").is_file() and (source / dataset / "partition" / "partition.json").is_file() for dataset in datasets)
 
@@ -119,11 +139,11 @@ def main() -> int:
     for stage in stages:
         if stage == "data":
             if prepared(source, datasets): mark(args.run_root, "data", "SUCCESS", skipped=True, source=str(source)); continue
-            execute(args.run_root, "data", [py, "scripts/prepare_data.py", "--results-root", str(args.run_root / "source_build"), "--datasets", *datasets, "--device", args.device], args.dry_run)
+            execute_action(args.run_root, "data", "datasets.prepare", lambda: prepare(source, datasets, device=args.device), args.dry_run)
         elif stage == "discovery":
             if not args.dry_run and not prepared(source, datasets): mark(args.run_root, "discovery", "BLOCKED", reason="data stage is incomplete"); raise RuntimeError("BLOCKED: data stage is incomplete")
             if discovered(source, datasets): mark(args.run_root, "discovery", "SUCCESS", skipped=True); continue
-            execute(args.run_root, "discovery", [py, "-m", "msl.discovery.run", "--run-root", str(source), "--from-prepared", "--workers", str(args.workers), "--datasets", *datasets], args.dry_run)
+            execute_action(args.run_root, "discovery", "discovery.run_discovery", lambda: run_discovery(source, datasets, workers=args.workers, from_prepared=True), args.dry_run)
         elif stage == "profiles":
             if args.dataset is not None and not args.dry_run:
                 mark(args.run_root, "profiles", "BLOCKED", reason="traceable formal Profile manifest is all-dataset only"); raise RuntimeError("BLOCKED: traceable formal Profile manifest is all-dataset only")

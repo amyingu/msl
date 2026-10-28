@@ -22,7 +22,7 @@ def test_reproduction_dry_run_is_run_local_and_records_command(tmp_path: Path):
     }
     assert state["stages"]["data"]["dry_run"] is True
     assert not (run_root / "source_build" / "runs" / "scheduling").exists()
-    assert "prepare_data.py" in (run_root / "logs" / "data.log").read_text()
+    assert "datasets.prepare" in (run_root / "logs" / "data.log").read_text()
 
 
 def test_reproduction_refuses_an_unmanaged_existing_directory(tmp_path: Path):
