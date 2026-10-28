@@ -90,7 +90,8 @@ on safe retry. No model checkpoints are required by the formal protocol.
 
 ## Historical compatibility
 
-`scripts/run_d2d.py`, `msl.d2d.formal.simulate_dataset`, and
+`scripts/run_scheduling.py`, `scripts/run_d2d.py`,
+`msl.d2d.formal.simulate_dataset`, and
 `msl.workflows.d2d_simulation` consume historical JSON convergence files. They
 are retained solely to reproduce old artifacts and are **not formal result
 publication entrypoints**. They must never fill a missing CSV or be mixed with

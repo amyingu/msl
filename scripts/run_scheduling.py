@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Run the complete discovery and scheduling workflow, or rebuild its reports."""
+"""Historical JSON scheduling workflow; never a frozen formal CSV publisher.
+
+Use :mod:`scripts.run_reproduction` for every new paper run.  This command is
+retained only for reproducing archived pre-freeze artifacts and therefore
+requires an explicit acknowledgement flag.
+"""
 
 from __future__ import annotations
 
@@ -21,7 +26,18 @@ def main() -> int:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--methods", nargs="+")
     parser.add_argument("--report-only", action="store_true")
+    parser.add_argument(
+        "--legacy-json-workflow",
+        action="store_true",
+        help="required acknowledgement: this generates archived JSON artifacts, not formal CSV results",
+    )
     args = parser.parse_args()
+    if not args.legacy_json_workflow:
+        parser.error(
+            "this is the historical JSON workflow. Use scripts/run_reproduction.py "
+            "or the CSV-native formal entrypoints; pass --legacy-json-workflow "
+            "only to reproduce archived artifacts."
+        )
     if not 1 <= args.workers <= 4:
         parser.error("--workers must be between 1 and 4")
 

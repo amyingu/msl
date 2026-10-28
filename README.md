@@ -2,6 +2,11 @@
 
 The frozen paper protocol is [`FORMAL_PROTOCOL.md`](FORMAL_PROTOCOL.md). It is the only normative definition of algorithms, datasets, seeds, and physics. Historical snapshots, old JSON workflows, and development smoke results are not formal inputs.
 
+Repository ownership and the boundary between formal, development, and
+historical compatibility code are documented in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).  The CLI catalogue is in
+[`scripts/README.md`](scripts/README.md).
+
 ## Environment and raw data
 
 ```bash
@@ -71,6 +76,18 @@ $RUN/
 ```
 
 `run_formal_d2d_timing.py` only reads this run's successful Profile manifest and real ISODATA/LB/HDC CSVs. It cannot fall back to legacy JSON or development results.
+
+## Repository layout
+
+```text
+configs/       frozen scheduling and PHY configuration
+data/raw/      licensed raw datasets (ignored by Git)
+docs/          module ownership and maintenance boundaries
+scripts/       explicit formal, development, and historical CLI entrypoints
+src/msl/       implementation: data, discovery, train, hdc, d2d, workflows
+tests/         unit and protocol-regression tests
+runs/<id>/     isolated, ignored outputs of one fresh reproduction
+```
 
 ## Direct official CLIs
 

@@ -31,8 +31,8 @@ def main() -> int:
     args = parser.parse_args()
     if not args.legacy_json_workflow:
         parser.error(
-            "this is the historical JSON workflow. Use run_formal.py, "
-            "run_formal_baseline.py and validate_d2d_timed_csv.py for the frozen protocol; "
+            "this is the historical JSON workflow. Use run_reproduction.py, "
+            "run_formal_baseline.py and run_formal_d2d_timing.py for the frozen protocol; "
             "pass --legacy-json-workflow only to reproduce archived artifacts."
         )
     if not 1 <= args.workers <= 4:
