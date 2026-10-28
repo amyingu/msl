@@ -18,7 +18,7 @@ def _prepared(root: Path, dataset: str) -> bool:
 def _complete(root: Path, dataset: str) -> bool:
     location = root / dataset
     required = (
-        "fingerprint.csv", "discovery/isodata.json", "discovery/assignments.csv",
+        "fingerprint.csv", "discovery/isodata.json", "discovery/assignments.csv", "discovery/metrics.csv",
     )
     if not _prepared(root, dataset) or not all((location / path).is_file() for path in required):
         return False

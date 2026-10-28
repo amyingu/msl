@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from scipy.optimize import linear_sum_assignment
+from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
 
 from msl.device import resolve_device
 from msl.discovery.clusterers import run_fixed_kmeans, run_gmm_bic
@@ -17,7 +19,7 @@ from msl.discovery.isodata import run_isodata
 from msl.discovery.encoder_pretraining import PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
 from msl.discovery.isodata_selection import search_isodata_thresholds
 from msl.protocol import DATASETS, FORMAL_METHODS, NUM_CLASSES
-from msl.datasets.pipeline import reconstruct_clients
+from msl.datasets.pipeline import read_true_modality, reconstruct_clients
 
 
 def artifact_dir(output_root: Path, dataset: str) -> Path:
@@ -96,12 +98,34 @@ def _params(overlay: dict) -> ISODATAParams:
     )
 
 
+def _audit_partition(truth: np.ndarray, predicted: np.ndarray) -> dict:
+    truth, predicted = np.asarray(truth, dtype=int), np.asarray(predicted, dtype=int)
+    true_labels, predicted_labels = sorted(np.unique(truth)), sorted(np.unique(predicted))
+    table = np.zeros((len(predicted_labels), len(true_labels)), dtype=int)
+    predicted_index = {label: index for index, label in enumerate(predicted_labels)}
+    true_index = {label: index for index, label in enumerate(true_labels)}
+    for actual, label in zip(truth, predicted):
+        table[predicted_index[int(label)], true_index[int(actual)]] += 1
+    rows, columns = linear_sum_assignment(-table)
+    ari = float(adjusted_rand_score(truth, predicted))
+    return {
+        "q_hat": len(predicted_labels), "true_q": len(true_labels),
+        "q_correct": len(predicted_labels) == len(true_labels), "ari": ari,
+        "nmi": float(normalized_mutual_info_score(truth, predicted)),
+        "hungarian_acc": float(table[rows, columns].sum() / len(truth)),
+        "exact_partition": len(predicted_labels) == len(true_labels) and np.isclose(ari, 1.0),
+    }
+
+
 def discover(dataset: str, output_root: Path, overlay: dict) -> None:
     dest = artifact_dir(output_root, dataset)
     ids, matrix = _read_fp(dest / "fingerprint.csv")
     root = dest / "discovery"
     root.mkdir(parents=True, exist_ok=True)
     assignment_rows = []
+    truth = read_true_modality(dest / "formal_modality.csv")
+    true_labels = np.asarray([truth[client_id][0] for client_id in ids], dtype=int)
+    audit_rows = []
     for method in FORMAL_METHODS:
         if method == "isodata":
             pred, _ = run_isodata(matrix, _params(overlay))
@@ -115,8 +139,13 @@ def discover(dataset: str, output_root: Path, overlay: dict) -> None:
             {"client_id": cid, "method": method, "pred_cluster": int(label)}
             for cid, label in zip(ids, pred)
         )
+        audit_rows.append({"method": method, **_audit_partition(true_labels, pred)})
     with (root / "assignments.csv").open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=["client_id", "method", "pred_cluster"])
         writer.writeheader()
         writer.writerows(assignment_rows)
+    with (root / "metrics.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(audit_rows[0]))
+        writer.writeheader()
+        writer.writerows(audit_rows)
     (root / "isodata.json").write_text(json.dumps(overlay, indent=2) + "\n", encoding="utf-8")

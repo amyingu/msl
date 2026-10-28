@@ -6,6 +6,7 @@ import numpy as np
 from sklearn.metrics import silhouette_score
 
 from msl.discovery.isodata import ISODATAParams, run_isodata
+from msl.protocol import Q_MAX
 
 
 def build_grid(development_matrices: list[np.ndarray]) -> list[tuple[float, float, float]]:
