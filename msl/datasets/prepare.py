@@ -7,7 +7,7 @@ from pathlib import Path
 
 from msl.config import d2d_config, scheduling_config
 from msl.datasets.pipeline import build_holdout
-from msl.preprocessing.iemocap import FEATURE_RECIPE, prepare_iemocap
+from msl.datasets.iemocap import FEATURE_RECIPE, prepare_iemocap
 from msl.protocol import dataset_names
 
 
