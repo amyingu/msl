@@ -10,12 +10,13 @@ import numpy as np
 import torch
 
 from msl.device import resolve_device
-from msl.discovery import run_fixed_kmeans, run_gmm_bic, run_isodata
-from msl.discovery.fingerprints import class_centroid_distance, standardize_fingerprints, write_fingerprint_csv
+from msl.discovery.clusterers import run_fixed_kmeans, run_gmm_bic
+from msl.discovery.fingerprint import class_centroid_distance, standardize_fingerprints, write_fingerprint_csv
 from msl.discovery.isodata import ISODATAParams
-from msl.discovery.metrics import discovery_metrics
-from msl.discovery.pretrain import PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
-from msl.discovery.search import search_isodata_thresholds
+from msl.discovery.isodata import run_isodata
+from msl.discovery.audit import discovery_metrics
+from msl.discovery.encoder_pretraining import PRETRAIN_CONFIGS, checkpoint_payload, latent_table, pretrain_client_encoder
+from msl.discovery.isodata_selection import search_isodata_thresholds
 from msl.protocol import DATASETS, FORMAL_METHODS, NUM_CLASSES
 from msl.datasets.pipeline import read_true_modality, reconstruct_clients
 

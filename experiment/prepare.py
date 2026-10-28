@@ -18,7 +18,7 @@ def main() -> int:
  a=p.parse_args(); names=tuple(a.dataset or dataset_names()); root=a.output_root; source=root/"data"; manifest=begin(root,"prepare",vars(a))
  try:
   from msl.datasets.prepare import prepare
-  from msl.discovery.run import run_discovery
+  from msl.discovery.pipeline import run_discovery
   if a.stage in ("data","all"):
    if source.exists() and any(source.iterdir()):
     missing=[n for n in names if not (source/n/"dataset.pt").is_file()]

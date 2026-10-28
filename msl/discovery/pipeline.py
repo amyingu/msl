@@ -79,7 +79,7 @@ def _run_one(
     from_prepared: bool = False,
 ) -> str:
     from msl.datasets.pipeline import build_holdout
-    from msl.discovery.stage import build_fingerprints, discover, search_thresholds
+    from msl.discovery.artifacts import build_fingerprints, discover, search_thresholds
 
     output_root = Path(run_root)
     dest = _dataset_root(output_root, dataset)
