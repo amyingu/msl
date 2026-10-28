@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from msl.d2d.config import load_config  # noqa: E402
-from msl.d2d.formal import _read_csv_map, _read_truth, _round_trace, compute_seconds, load_hdc_profiles, load_stage_profiles  # noqa: E402
+from msl.d2d.costs import StageCost  # noqa: E402
+from msl.d2d.formal import _read_csv_map, _round_trace, compute_seconds  # noqa: E402
 from msl.d2d.formal_results import write_four_policy_timed_curves  # noqa: E402
 from msl.d2d.frozen_world import assign_physical_world  # noqa: E402
 from msl.protocol import EVAL_EVERY, ROUNDS  # noqa: E402
@@ -35,6 +36,8 @@ def verify_manifest(path: Path, source_root: Path) -> dict:
         actual = Path(path_text)
         if not actual.is_file() or digest(actual) != manifest["sha256"][name]:
             raise ValueError(f"profile manifest mismatch or missing file: {name}")
+    if "client_reports" not in manifest["profiles"]:
+        raise ValueError("profile manifest lacks opaque client compute reports")
     hdc = Path(manifest["profiles"]["hdc"])
     metadata = json.loads(hdc.with_suffix(hdc.suffix + ".metadata.json").read_text(encoding="utf-8"))
     if metadata.get("csv_sha256") != digest(hdc):
@@ -62,17 +65,20 @@ def main() -> int:
     groups = canonicalize_groups(_read_csv_map(source / "clustering" / "assignments.csv", "pred_cluster", method="isodata"))
     q_hat, budget = scheduling_plan("isodata", 1, groups)
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, args.seed)
-    truth = _read_truth(source / "partition" / "true-modality.csv")
-    stage_costs = load_stage_profiles(Path(profiles["client_stages"]))
-    hdc_costs = load_hdc_profiles(Path(profiles["hdc"]))
+    reports = json.loads(Path(profiles["client_reports"]).read_text(encoding="utf-8"))
+    if reports.get("protocol") != "client-reported-opaque-compute-profile-v1":
+        raise ValueError("invalid client compute report protocol")
+    client_reports = reports["clients"][args.dataset]
+    stage_catalog = reports["stage_catalog"]
+    hdc_catalog = reports["hdc_catalog"]
     server_profiles = json.loads(Path(profiles["server"]).read_text(encoding="utf-8"))["rows"]
     world = assign_physical_world(sorted(groups), args.seed, load_config(), dataset=args.dataset)
     clocks = {"ours_no_d2d": [], "ours_d2d": [], "load_balance": [], "hdc": []}
     traces = []
     for round_index in range(1, args.rounds + 1):
         selected = scheduler.sample_round()
-        stages = {client: stage_costs[(args.dataset, truth[client])] for client in selected}
-        hdc = {client: hdc_costs[(args.dataset, truth[client])] for client in selected}
+        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
+        hdc = {client: (float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), float(hdc_catalog[client_reports[client]]["output_bytes_per_sample"])) for client in selected}
         trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, 1, q_hat)
         for policy in clocks:
             clocks[policy].append(float(trace[policy]["round_s"]))
@@ -86,7 +92,7 @@ def main() -> int:
     }
     partition = json.loads((source / "partition" / "partition.json").read_text(encoding="utf-8"))
     sample_count = {str(row["client_id"]): len(row["sample_indices"]) for row in partition["clients"]}
-    hdc_preprocessing = max(compute_seconds(hdc_costs[(args.dataset, truth[client])][0], sample_count[client], world.frequency_hz[client]) for client in groups)
+    hdc_preprocessing = max(compute_seconds(float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), sample_count[client], world.frequency_hz[client]) for client in groups)
     initial = {"ours_no_d2d": 0.0, "ours_d2d": 0.0, "load_balance": 0.0, "hdc": hdc_preprocessing}
     timed = write_four_policy_timed_curves(performance, clocks, args.output_root, rounds=args.rounds, eval_every=args.eval_every, initial_times=initial)
     args.output_root.mkdir(parents=True, exist_ok=True)

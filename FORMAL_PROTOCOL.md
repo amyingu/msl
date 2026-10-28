@@ -75,6 +75,9 @@ encoding time; the summary must distinguish it from online time.
    It requires the successful profile manifest and validated real metric CSVs;
    it never reads historical convergence JSON. `--development` is required for
    a short smoke and cannot be mistaken for a formal 200-round result.
+   The timing publisher consumes opaque client-reported compute-profile IDs,
+   not true modality names; the offline Profile builder removes modality labels
+   when materializing this client-ID-to-cost report.
    `scripts/validate_d2d_timed_csv.py` remains a development compatibility
    validator only.
 5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
