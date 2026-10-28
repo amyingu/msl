@@ -18,9 +18,8 @@ def main() -> int:
  try:
   from msl.d2d.profiles import main as build_profiles
   from msl.d2d.results import main as publish
-  # Profiles are deliberately all-dataset: server/HDC measurements share one traceable manifest.
   if a.stage in ("profiles","all"):
-   build_profiles(["--source-root",str(source),"--output-root",str(profiles),"--cpu-id",str(a.cpu_id),"--monitor-cpu-id",str(a.monitor_cpu_id),"--stage-repeats",str(a.stage_repeats),"--server-repeats",str(a.server_repeats),"--hdc-repeats",str(a.hdc_repeats)])
+   build_profiles(["--source-root",str(source),"--output-root",str(profiles),"--cpu-id",str(a.cpu_id),"--monitor-cpu-id",str(a.monitor_cpu_id),"--stage-repeats",str(a.stage_repeats),"--server-repeats",str(a.server_repeats),"--hdc-repeats",str(a.hdc_repeats),"--datasets",*names])
   profile_manifest=profiles/"profile_manifest.json"
   if a.stage in ("timing","all"):
    if not profile_manifest.is_file(): raise FileNotFoundError("CPU profiles are absent; run `python experiment/simulate.py --stage profiles` first")

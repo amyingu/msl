@@ -118,11 +118,12 @@ def main() -> int:
     parser.add_argument("--cpu-id", type=int, default=0)
     parser.add_argument("--monitor-cpu-id", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--datasets", nargs="+", choices=tuple(DATASETS), default=tuple(DATASETS))
     args = parser.parse_args()
     configure_single_thread()
     pin_current_process(args.cpu_id)
     rows = []
-    for dataset in DATASETS:
+    for dataset in args.datasets:
         rows.extend(
             profile_hdc_dataset(
                 dataset,
@@ -150,7 +151,7 @@ def main() -> int:
         },
         "source_root": str(args.source_root),
         "dataset_sha256": {
-            dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in DATASETS
+            dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in args.datasets
         },
         "encoder": "MultimodalHDEncoder static encoding; packed uint8 output payload",
         "hd_dim": int(HD_DIM),

@@ -20,10 +20,7 @@ def main() -> int:
   from msl.datasets.prepare import prepare
   from msl.discovery.pipeline import run_discovery
   if a.stage in ("data","all"):
-   if source.exists() and any(source.iterdir()):
-    missing=[n for n in names if not (source/n/"dataset.pt").is_file()]
-    if missing: raise FileExistsError(f"incomplete prepared output exists: {source}; missing {missing}")
-   else: prepare(source,names,device=a.device,data_root=a.data_root)
+   prepare(source,names,device=a.device,data_root=a.data_root)
   if a.stage in ("discovery","all"):
    missing=[n for n in names if not (source/n/"dataset.pt").is_file()]
    if missing: raise FileNotFoundError(f"run `python experiment/prepare.py --stage data` first; missing {missing}")

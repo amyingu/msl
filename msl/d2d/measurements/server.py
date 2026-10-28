@@ -101,11 +101,12 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=20)
     parser.add_argument("--output", type=Path, default=OUTPUT)
     parser.add_argument("--source-root", type=Path, default=SOURCE_ROOT)
+    parser.add_argument("--datasets", nargs="+", choices=tuple(DATASETS), default=tuple(DATASETS))
     args = parser.parse_args()
     configure_single_thread()
     pin_current_process(args.cpu_id)
     rows = {}
-    for dataset in DATASETS:
+    for dataset in args.datasets:
         print(f"server-profile {dataset}", flush=True)
         rows[dataset] = {}
         modality_channels = _hdc_channels(dataset, args.source_root)
@@ -147,8 +148,8 @@ def main() -> int:
             "torch_num_interop_threads": torch.get_num_interop_threads(),
         },
         "source_root": str(args.source_root),
-        "dataset_sha256": {dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in DATASETS},
-        "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "clustering" / "assignments.csv") for dataset in DATASETS},
+        "dataset_sha256": {dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in args.datasets},
+        "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "clustering" / "assignments.csv") for dataset in args.datasets},
         "model": {
             "neural": "Stage3Server forward+cross_entropy+backward; no optimizer step",
             "hdc": "ModalityHDCServer(Stage3Server) forward+cross_entropy+backward; no optimizer step",

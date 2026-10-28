@@ -35,9 +35,13 @@ def prepare(
                 device=device,
             )
     root_out = Path(source_root)
-    if root_out.exists() and any(root_out.iterdir()):
-        raise FileExistsError(f"prepared source already exists: {root_out}")
     root_out.mkdir(parents=True, exist_ok=True)
     for dataset in selected:
+        target = root_out / dataset
+        required = (target / "dataset.pt", target / "partition" / "partition.json", target / "partition" / "true-modality.csv")
+        if all(path.is_file() for path in required):
+            continue
+        if target.exists():
+            raise FileExistsError(f"incomplete prepared dataset exists: {target}")
         build_holdout(dataset, root_out)
     return root_out

@@ -46,10 +46,10 @@ def valid_stage(path: Path, dataset: str) -> bool:
         return False
 
 
-def valid_server(path: Path) -> bool:
+def valid_server(path: Path, datasets: tuple[str, ...]) -> bool:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        return set(value["rows"]) == set(DATASETS) and bool(value["environment"]["code_revision"]) and bool(value["dataset_sha256"])
+        return set(value["rows"]) == set(datasets) and bool(value["environment"]["code_revision"]) and bool(value["dataset_sha256"])
     except (KeyError, TypeError, ValueError, json.JSONDecodeError, OSError):
         return False
 
@@ -129,8 +129,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server-repeats", type=int, default=20)
     parser.add_argument("--hdc-repeats", type=int, default=3)
     args = parser.parse_args(argv)
-    if set(args.datasets) != set(DATASETS):
-        raise ValueError("formal profile batch requires all four datasets")
     root, profiles = args.output_root, args.output_root / "profiles"
     root.mkdir(parents=True, exist_ok=True); profiles.mkdir(exist_ok=True)
     for name in ("SUCCESS", "FAILED"):
@@ -156,17 +154,17 @@ def main(argv: list[str] | None = None) -> int:
             merged["dataset_profile_sha256"] = {dataset: sha256_file(profiles / f"client_stages_{dataset}.json") for dataset in args.datasets}
             atomic_json(profiles / "client_stages.json", merged)
             server, hdc = profiles / "server.json", profiles / "hdc.csv"
-            if not valid_server(server):
-                run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats)], log)
-            if not valid_server(server): raise RuntimeError("server profile failed validation")
+            if not valid_server(server, tuple(args.datasets)):
+                run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats), "--datasets", *args.datasets], log)
+            if not valid_server(server, tuple(args.datasets)): raise RuntimeError("server profile failed validation")
             if not valid_hdc(hdc):
-                run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats)], log)
+                run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats), "--datasets", *args.datasets], log)
             if not valid_hdc(hdc): raise RuntimeError("HDC profile failed validation")
         reports = build_client_reports(args.source_root, list(args.datasets), profiles)
         manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "source_root": str(args.source_root), "created_at_unix": time.time(), "profiles": {"client_stages": str(profiles / "client_stages.json"), "client_reports": str(reports), "server": str(profiles / "server.json"), "hdc": str(profiles / "hdc.csv")}, "sha256": {"client_stages": sha256_file(profiles / "client_stages.json"), "client_reports": sha256_file(reports), "server": sha256_file(profiles / "server.json"), "hdc": sha256_file(profiles / "hdc.csv")}}
         atomic_json(root / "profile_manifest.json", manifest)
         state["status"] = "SUCCESS"; state["profile_manifest"] = str(root / "profile_manifest.json"); atomic_json(root / "status.json", state)
-        (root / "RUNNING").unlink(missing_ok=True); atomic_json(root / "SUCCESS", {"datasets": "4/4", "profile_manifest": str(root / "profile_manifest.json")})
+        (root / "RUNNING").unlink(missing_ok=True); atomic_json(root / "SUCCESS", {"datasets": list(args.datasets), "profile_manifest": str(root / "profile_manifest.json")})
         return 0
     except BaseException as exc:
         state["status"] = "FAILED"; state["error"] = repr(exc); atomic_json(root / "status.json", state)
