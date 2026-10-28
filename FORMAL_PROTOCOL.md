@@ -64,8 +64,8 @@ encoding time; the summary must distinguish it from online time.
 
 ## Official entrypoints
 
-1. `scripts/run_formal.py` / `scripts/run_formal_batch.py`: main six-method SL
-   metric CSVs.
+1. `scripts/run_formal.py`: one main six-method SL metric CSV job. The formal
+   orchestrator expands the complete matrix.
 2. `scripts/run_formal_baseline.py`: LB or HDC metric CSVs.
 3. `scripts/run_d2d_profile_batch.py`: restart-safe, CPU-only builder of all
    traceable v2 Client, Server and HDC profiles. It writes a digest-checked
@@ -78,8 +78,6 @@ encoding time; the summary must distinguish it from online time.
    The timing publisher consumes opaque client-reported compute-profile IDs,
    not true modality names; the offline Profile builder removes modality labels
    when materializing this client-ID-to-cost report.
-   `scripts/validate_d2d_timed_csv.py` remains a development compatibility
-   validator only.
 5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
 6. `scripts/run_reproduction.py`: the fresh-run orchestrator. It creates a
    run-local manifest and source tree, calls only the entrypoints above, and
@@ -87,15 +85,6 @@ encoding time; the summary must distinguish it from online time.
 
 Every command must use a distinct result root and preserves a complete valid CSV
 on safe retry. No model checkpoints are required by the formal protocol.
-
-## Historical compatibility
-
-`scripts/run_scheduling.py`, `scripts/run_d2d.py`,
-`msl.d2d.formal.simulate_dataset`, and
-`msl.workflows.d2d_simulation` consume historical JSON convergence files. They
-are retained solely to reproduce old artifacts and are **not formal result
-publication entrypoints**. They must never fill a missing CSV or be mixed with
-the frozen CSV path.
 
 ## Blocking requirements before a formal D2D matrix
 

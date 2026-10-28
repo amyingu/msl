@@ -21,16 +21,9 @@ def test_research_layout_keeps_data_and_new_artifacts_outside_local():
     assert "local/datasets" not in pipeline
 
 
-def test_legacy_clis_require_an_explicit_acknowledgement():
-    for name in ("run_scheduling.py", "run_d2d.py"):
-        completed = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / name)],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        assert completed.returncode != 0
-        assert "legacy-json-workflow" in completed.stderr
+def test_retired_json_entrypoints_are_absent_from_the_supported_surface():
+    scripts = {path.name for path in (ROOT / "scripts").glob("*.py")}
+    assert {"run_scheduling.py", "run_d2d.py", "validate_d2d_timed_csv.py"}.isdisjoint(scripts)
 
 
 def test_architecture_documents_the_csv_native_formal_path():

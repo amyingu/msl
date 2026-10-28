@@ -31,14 +31,12 @@ def scheduling_config(path: str | Path | None = None) -> dict[str, Any]:
         "datasets",
         "formal_discovery_methods",
         "training_conditions",
-        "centralized_conditions",
         "seeds",
         "rounds",
         "eval_every",
         "q_max",
         "fusion_protocol",
         "scheduling_multipliers",
-        "quality_target_levels",
         "training_defaults",
     }
     missing = sorted(required - set(cfg))
@@ -48,9 +46,6 @@ def scheduling_config(path: str | Path | None = None) -> dict[str, Any]:
         raise ValueError("unsupported scheduling config_version")
     if len(set(cfg["datasets"])) != len(cfg["datasets"]):
         raise ValueError("datasets must be unique")
-    levels = tuple(float(value) for value in cfg["quality_target_levels"])
-    if levels != tuple(sorted(set(levels))) or any(not 0.0 < value <= 1.0 for value in levels):
-        raise ValueError("quality_target_levels must be unique, sorted, and in (0, 1]")
     cfg["_path"] = str(selected.resolve())
     return cfg
 

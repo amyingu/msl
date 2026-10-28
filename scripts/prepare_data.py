@@ -27,8 +27,6 @@ def main() -> int:
     from msl.data.pipeline import build_holdout
     from msl.preprocessing.iemocap import FEATURE_RECIPE, prepare_iemocap
     from msl.protocol import DATASETS, dataset_names
-    from msl.runs import append_results_record, initialize_results
-
     selected = tuple(args.datasets or dataset_names())
     config = scheduling_config(args.config)
     config["selected_datasets"] = list(selected)
@@ -44,15 +42,12 @@ def main() -> int:
                 cache_dir=args.data_root / "IEMOCAP/model_cache",
                 device=args.device,
             )
-    paths = initialize_results(args.results_root, config)
-    run_root = paths["scheduling_runs"]
-    try:
-        for dataset in selected:
-            build_holdout(dataset, run_root)
-        append_results_record(args.results_root, "data", "completed", datasets=list(selected))
-    except BaseException as exc:
-        append_results_record(args.results_root, "data", "failed", error=repr(exc))
-        raise
+    run_root = args.results_root / "runs" / "scheduling"
+    if run_root.exists() and any(run_root.iterdir()):
+        raise FileExistsError(f"prepared source already exists: {run_root}")
+    run_root.mkdir(parents=True, exist_ok=True)
+    for dataset in selected:
+        build_holdout(dataset, run_root)
     print(f"DATA_PREPARATION_COMPLETED root={run_root}", flush=True)
     return 0
 

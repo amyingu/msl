@@ -28,8 +28,7 @@ not part of this graph.
 | `msl.train` | Clustered and Random SL, D reference initialization, aggregation, fusion, complete-pair evaluation, and metric CSV validation. |
 | `msl.hdc` | Static HDC encoder and its real server-side training/update path. |
 | `msl.d2d` | Profile provenance, PHY/event clock, owner-helper suffix protocol, and CSV-native timed-curve joining. |
-| `msl.workflows` | Small units invoked by the formal orchestrator; legacy units are marked in their module documentation. |
-| `msl.results` | Archived JSON/XLSX exporters only; not a formal publication dependency. |
+| `msl.workflows` | Small units invoked by the formal orchestrator. |
 
 ## Formal execution order
 
@@ -43,11 +42,7 @@ not part of this graph.
 7. `audit` and `plots`: validate CSV completeness, aggregate seeds, and render
    figures.
 
-## Compatibility boundary
-
-Old JSON scheduling, centralized reference, quality-target, and JSON D2D
-reporting code is deliberately retained behind explicit legacy commands because
-it has unique historical regression coverage.  It is not imported by the fresh
-formal orchestration path and is forbidden as a fallback for missing formal
-inputs.  Removing it safely requires separately retiring its tests and old
-artifact-reproduction promise; that is outside normal paper runs.
+No historical JSON scheduling, centralized reference, or legacy D2D reporting
+module is part of this repository's supported surface.  The Git tag
+`pre-paper-reproduction-refactor-20261028` preserves the pre-refactor source
+state for archival inspection without allowing it to leak into a new paper run.

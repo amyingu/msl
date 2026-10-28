@@ -8,19 +8,13 @@ import pytest
 import yaml
 
 from msl.config import d2d_config, scheduling_config
-from msl.protocol import DATASETS, QUALITY_TARGET_LEVELS, SCHEDULING_METHODS
-from msl.results.excel import write_xlsx
-from msl.runs import append_results_record, initialize_results, remove_temporary_encoders
+from msl.protocol import DATASETS, TRAIN_CONDITIONS
 
 
 def test_versioned_configs_capture_formal_protocol():
     scheduling = scheduling_config()
     d2d = d2d_config()
-    assert tuple(scheduling["quality_target_levels"]) == (0.60, 0.75, 0.80, 0.90)
-    assert QUALITY_TARGET_LEVELS == (0.60, 0.75, 0.80, 0.90)
-    assert set(scheduling["training_conditions"]) | set(scheduling["centralized_conditions"]) == set(
-        SCHEDULING_METHODS
-    )
+    assert tuple(scheduling["training_conditions"]) == TRAIN_CONDITIONS
     assert d2d["policies"] == ["ours_no_d2d", "load_balance", "hdc", "ours_d2d"]
     assert "uci_repeat_seeds" not in scheduling
     assert "steps_per_round" not in scheduling
@@ -46,37 +40,9 @@ def test_scheduling_config_rejects_old_or_incomplete_protocol(tmp_path: Path):
         scheduling_config(path)
 
 
-def test_flat_current_results_readme_and_temporary_cleanup(tmp_path: Path):
-    results_root = tmp_path / "results"
-    paths = initialize_results(results_root, {"rounds": 2})
-    assert paths["scheduling_runs"] == results_root / "runs/scheduling"
-    assert paths["scheduling_output"] == results_root / "output/scheduling"
-    assert paths["status"].is_file()
-    client_encoders = paths["scheduling_runs"] / "dataset/fingerprints/client_encoders"
-    client_encoders.mkdir(parents=True)
-    removed = remove_temporary_encoders(paths["scheduling_runs"])
-    assert removed == [str(client_encoders)]
-    assert not client_encoders.exists()
-    append_results_record(results_root, "scheduling", "completed", removed_checkpoints=removed)
-    readme = paths["readme"].read_text(encoding="utf-8")
-    assert "Resolved configuration" in readme
-    assert "**scheduling**: `completed`" in readme
-    assert '"scheduling"' in paths["status"].read_text(encoding="utf-8")
-    with pytest.raises(FileExistsError, match="archive"):
-        initialize_results(results_root, {"rounds": 2})
-
-
-def test_table_export_writes_matching_csv(tmp_path: Path):
-    xlsx = write_xlsx(tmp_path / "metrics.xlsx", [{"method": "isodata", "score": 0.8}])
-    assert xlsx.is_file()
-    csv_path = tmp_path / "metrics.csv"
-    assert csv_path.is_file()
-    assert "isodata" in csv_path.read_text(encoding="utf-8")
-
-
-def test_three_public_entry_points_have_runnable_help():
+def test_formal_entry_points_have_runnable_help():
     root = Path(__file__).resolve().parents[1]
-    names = ("prepare_data.py", "run_formal.py", "run_scheduling.py", "run_d2d.py")
+    names = ("prepare_data.py", "run_formal.py", "run_formal_baseline.py", "run_formal_d2d_timing.py", "run_reproduction.py")
     assert set(names).issubset({path.name for path in (root / "scripts").glob("*.py")})
     for name in names:
         completed = subprocess.run(

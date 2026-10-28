@@ -34,3 +34,17 @@ def test_reproduction_refuses_an_unmanaged_existing_directory(tmp_path: Path):
     )
     assert completed.returncode != 0
     assert "refuse non-reproduction directory" in completed.stderr
+
+
+def test_full_dry_run_checks_the_whole_formal_dag_without_artifacts(tmp_path: Path):
+    root = Path(__file__).resolve().parents[1]
+    run_root = tmp_path / "dry-all"
+    completed = subprocess.run(
+        [sys.executable, str(root / "scripts" / "run_reproduction.py"), "--run-root", str(run_root), "--stage", "all", "--dry-run"],
+        cwd=root, capture_output=True, text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    state = json.loads((run_root / "state.json").read_text())
+    assert state["status"] == "SUCCESS"
+    assert all(row["status"] == "SUCCESS" for row in state["stages"].values())
+    assert state["stages"]["audit"]["dry_run"] is True

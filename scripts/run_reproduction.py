@@ -121,18 +121,18 @@ def main() -> int:
             if prepared(source, datasets): mark(args.run_root, "data", "SUCCESS", skipped=True, source=str(source)); continue
             execute(args.run_root, "data", [py, "scripts/prepare_data.py", "--results-root", str(args.run_root / "source_build"), "--datasets", *datasets, "--device", args.device], args.dry_run)
         elif stage == "discovery":
-            if not prepared(source, datasets): mark(args.run_root, "discovery", "BLOCKED", reason="data stage is incomplete"); raise RuntimeError("BLOCKED: data stage is incomplete")
+            if not args.dry_run and not prepared(source, datasets): mark(args.run_root, "discovery", "BLOCKED", reason="data stage is incomplete"); raise RuntimeError("BLOCKED: data stage is incomplete")
             if discovered(source, datasets): mark(args.run_root, "discovery", "SUCCESS", skipped=True); continue
             execute(args.run_root, "discovery", [py, "-m", "msl.workflows.discovery", "--run-root", str(source), "--from-prepared", "--workers", str(args.workers), "--datasets", *datasets], args.dry_run)
         elif stage == "profiles":
-            if args.dataset is not None:
+            if args.dataset is not None and not args.dry_run:
                 mark(args.run_root, "profiles", "BLOCKED", reason="traceable formal Profile manifest is all-dataset only"); raise RuntimeError("BLOCKED: traceable formal Profile manifest is all-dataset only")
-            if not discovered(source, datasets): mark(args.run_root, "profiles", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "profiles", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             manifest = args.run_root / "profiles" / "profile_manifest.json"
             if manifest.is_file() and json.loads(manifest.read_text()).get("status") == "SUCCESS": mark(args.run_root, "profiles", "SUCCESS", skipped=True); continue
             execute(args.run_root, "profiles", [py, "scripts/run_d2d_profile_batch.py", "--source-root", str(source), "--output-root", str(args.run_root / "profiles"), "--cpu-id", "0", "--monitor-cpu-id", "1"], args.dry_run)
         elif stage == "sl":
-            if not discovered(source, datasets): mark(args.run_root, "sl", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "sl", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             for dataset in datasets:
                 for method in TRAIN_CONDITIONS:
                     for seed in seeds:
@@ -140,7 +140,7 @@ def main() -> int:
                         if metric_complete(args.run_root / "metrics", dataset, method, seed): mark(args.run_root, key, "SUCCESS", skipped=True); continue
                         execute(args.run_root, key, [py, "scripts/run_formal.py", "--dataset", dataset, "--method", method, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--device", args.device], args.dry_run)
         elif stage == "baselines":
-            if not discovered(source, datasets): mark(args.run_root, "baselines", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            if not args.dry_run and not discovered(source, datasets): mark(args.run_root, "baselines", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
             for dataset in datasets:
                 for baseline in ("load_balance", "hdc"):
                     for seed in seeds:
@@ -149,21 +149,27 @@ def main() -> int:
                         execute(args.run_root, key, [py, "scripts/run_formal_baseline.py", "--baseline", baseline, "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--run-root", str(args.run_root / "baseline_artifacts"), "--device", args.device], args.dry_run)
         elif stage == "timing":
             manifest = args.run_root / "profiles" / "profile_manifest.json"
-            if not manifest.is_file(): mark(args.run_root, "timing", "BLOCKED", reason="successful Profile manifest is required"); raise RuntimeError("BLOCKED: successful Profile manifest is required")
+            if not args.dry_run and not manifest.is_file(): mark(args.run_root, "timing", "BLOCKED", reason="successful Profile manifest is required"); raise RuntimeError("BLOCKED: successful Profile manifest is required")
             for dataset in datasets:
                 for seed in seeds:
                     required = ("isodata", "load_balance", "hdc")
-                    if not all(metric_complete(args.run_root / "metrics", dataset, method, seed) for method in required): mark(args.run_root, f"timing_{dataset}_{seed}", "BLOCKED", reason="missing real metric CSV"); raise RuntimeError(f"BLOCKED: missing real metric CSV for {dataset}/seed_{seed}")
+                    if not args.dry_run and not all(metric_complete(args.run_root / "metrics", dataset, method, seed) for method in required): mark(args.run_root, f"timing_{dataset}_{seed}", "BLOCKED", reason="missing real metric CSV"); raise RuntimeError(f"BLOCKED: missing real metric CSV for {dataset}/seed_{seed}")
                     key = f"timing_{dataset}_{seed}"; output = args.run_root / "timing" / dataset / f"seed_{seed}"
                     if (output / "summary.json").is_file(): mark(args.run_root, key, "SUCCESS", skipped=True); continue
                     execute(args.run_root, key, [py, "scripts/run_formal_d2d_timing.py", "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--performance-root", str(args.run_root / "metrics"), "--profile-manifest", str(manifest), "--output-root", str(output)], args.dry_run)
         elif stage == "audit":
+            if args.dry_run:
+                mark(args.run_root, "audit", "SUCCESS", dry_run=True, datasets=list(datasets), seeds=list(seeds)); continue
             for dataset in datasets:
                 for method in (*TRAIN_CONDITIONS, "load_balance", "hdc"):
                     for seed in seeds: validate_formal_csv(args.run_root / "metrics" / dataset / method / f"seed_{seed}.csv", 200, 10)
             mark(args.run_root, "audit", "SUCCESS", datasets=list(datasets), seeds=list(seeds))
         elif stage == "plots":
             execute(args.run_root, "plots", [py, "scripts/summarize_formal_results.py", "--results-root", str(args.run_root / "metrics"), "--output-root", str(args.run_root / "reports"), "--require-complete"], args.dry_run)
+    state = json.loads(state_path(args.run_root).read_text(encoding="utf-8"))
+    if state.get("status") != "FAILED" and all(row.get("status") == "SUCCESS" for row in state["stages"].values()):
+        state["status"] = "SUCCESS"
+        atomic_json(state_path(args.run_root), state)
     return 0
 
 

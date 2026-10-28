@@ -6,7 +6,6 @@ from msl.protocol import (
     DATASETS,
     NO_D2D_BASELINES,
     Q_MAX,
-    SCHEDULING_METHODS,
     TRAIN_CONDITIONS,
     scheduling_multipliers,
 )
@@ -30,7 +29,7 @@ def test_methods_and_discovery_q_max():
     expected = ("random", "kmeans_2", "kmeans_3", "kmeans_4", "gmm_bic", "isodata")
     assert TRAIN_CONDITIONS == expected
     assert NO_D2D_BASELINES == expected
-    assert SCHEDULING_METHODS == (*expected, "centralized_weak", "centralized_paired")
+    assert TRAIN_CONDITIONS == expected
     assert Q_MAX == 8
     assert ISODATAParams(1.0, 1.0).q_max == 8
     fusion = DynamicGroupConcatFusion(num_slots=8)

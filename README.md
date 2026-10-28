@@ -108,4 +108,4 @@ conda run -n msl pytest -q
 conda run -n msl python scripts/run_reproduction.py --run-root /tmp/msl_dry --stage data --dry-run
 ```
 
-The second command checks orchestration only. `run_scheduling.py` and `run_d2d.py --legacy-json-workflow` are archival tools, not formal-paper entrypoints.
+The second command checks orchestration only; it neither prepares data nor runs training.
