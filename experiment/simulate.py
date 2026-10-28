@@ -1,33 +1,97 @@
 #!/usr/bin/env python3
-"""Measure formal CPU profiles and simulate the four frozen D2D policies."""
+"""Run four-policy D2D timing from immutable offline compute Profiles."""
 from __future__ import annotations
-import argparse, json
+
+import argparse
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from msl.protocol import SEEDS, ROUNDS, EVAL_EVERY, dataset_names
-from msl.run import begin, finish, write_json
+
+from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, dataset_names
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", choices=dataset_names(), action="append")
+    parser.add_argument("--seed", choices=SEEDS, type=int, action="append")
+    parser.add_argument("--stage", choices=("profile", "timing"), default="timing")
+    parser.add_argument("--rounds", type=int, default=ROUNDS)
+    parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
+    parser.add_argument("--results-root", type=Path)
+    parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
+    parser.add_argument("--profile-root", type=Path)
+    parser.add_argument("--profile-manifest", type=Path)
+    parser.add_argument("--cpu-id", type=int, default=0)
+    parser.add_argument("--monitor-cpu-id", type=int, default=1)
+    parser.add_argument("--stage-repeats", type=int, default=8)
+    parser.add_argument("--server-repeats", type=int, default=20)
+    parser.add_argument("--hdc-repeats", type=int, default=3)
+    parser.add_argument("--cpu-min-ghz", type=float, default=0.3)
+    parser.add_argument("--cpu-max-ghz", type=float, default=2.0)
+    parser.add_argument("--d2d-radius-m", type=float, default=4.0)
+    parser.add_argument("--d2d-carrier-ghz", type=float, default=60.0)
+    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=1.0)
+    parser.add_argument("--d2d-transmit-power-dbm", type=float, default=10.0)
+    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=1.0)
+    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=20.0)
+    return parser.parse_args()
+
 
 def main() -> int:
- p=argparse.ArgumentParser(description=__doc__); p.add_argument("--dataset",choices=dataset_names(),action="append"); p.add_argument("--seed",choices=SEEDS,type=int,action="append"); p.add_argument("--stage",choices=("profiles","timing","all"),default="all"); p.add_argument("--rounds",type=int,default=ROUNDS); p.add_argument("--eval-every",type=int,default=EVAL_EVERY); p.add_argument("--data-root",type=Path,default=Path("data/raw")); p.add_argument("--results-root",type=Path); p.add_argument("--output-root",type=Path,default=Path("outputs/formal")); p.add_argument("--cpu-id",type=int,default=0); p.add_argument("--monitor-cpu-id",type=int,default=1); p.add_argument("--stage-repeats",type=int,default=8); p.add_argument("--server-repeats",type=int,default=20); p.add_argument("--hdc-repeats",type=int,default=3); a=p.parse_args()
- names=tuple(a.dataset or dataset_names()); seeds=tuple(a.seed or SEEDS); source=a.output_root/"data"; metrics=a.results_root or a.output_root/"metrics"; profiles=a.output_root/"profiles"; timing=a.output_root/"timing"
- if any(not (source/n/"clustering/assignments.csv").is_file() for n in names): raise FileNotFoundError("prepared discovery artifacts are absent; run `python experiment/prepare.py` first")
- if a.rounds!=ROUNDS or a.eval_every!=EVAL_EVERY: timing=a.output_root/"nonformal"/f"r{a.rounds}_e{a.eval_every}"/"timing"
- manifest=begin(a.output_root,"simulate",vars(a))
- try:
-  from msl.d2d.profiles import main as build_profiles
-  from msl.d2d.results import main as publish
-  if a.stage in ("profiles","all"):
-   build_profiles(["--source-root",str(source),"--output-root",str(profiles),"--cpu-id",str(a.cpu_id),"--monitor-cpu-id",str(a.monitor_cpu_id),"--stage-repeats",str(a.stage_repeats),"--server-repeats",str(a.server_repeats),"--hdc-repeats",str(a.hdc_repeats),"--datasets",*names])
-  profile_manifest=profiles/"profile_manifest.json"
-  if a.stage in ("timing","all"):
-   if not profile_manifest.is_file(): raise FileNotFoundError("CPU profiles are absent; run `python experiment/simulate.py --stage profiles` first")
-   for n in names:
-    for seed in seeds: publish(["--dataset",n,"--seed",str(seed),"--source-root",str(source),"--performance-root",str(metrics),"--profile-manifest",str(profile_manifest),"--output-root",str(timing/n/f"seed_{seed}"),"--rounds",str(a.rounds),"--eval-every",str(a.eval_every),*( ["--development"] if a.rounds!=ROUNDS or a.eval_every!=EVAL_EVERY else [])])
-   if names==dataset_names() and seeds==SEEDS and a.rounds==ROUNDS:
-    from msl.evaluation.timing import summarize_timing
-    summarize_timing(timing,a.output_root/"reports")
-  finish(manifest,profiles=str(profile_manifest),timing=str(timing)); return 0
- except BaseException as e: write_json(manifest,{**json.loads(manifest.read_text()),"status":"FAILED","error":repr(e)}); raise
-if __name__=="__main__": raise SystemExit(main())
+    args = parse_args()
+    names = tuple(args.dataset or dataset_names())
+    seeds = tuple(args.seed or SEEDS)
+    source = args.output_root / "preparation"
+    profile_root = args.profile_root or args.output_root / "profiles"
+    profile_manifest = args.profile_manifest or profile_root / "profile_manifest.json"
+    metrics = args.results_root or args.output_root / "training"
+    timing = args.output_root / "d2d"
+    development = args.rounds != ROUNDS or args.eval_every != EVAL_EVERY
+    if development:
+        base = args.output_root / "development" / f"r{args.rounds}_e{args.eval_every}"
+        metrics = args.results_root or base / "training"
+        timing = base / "d2d"
+    if any(not (source / name / "discovery" / "assignments.csv").is_file() for name in names):
+        raise FileNotFoundError("prepared discovery artifacts are absent; run `python experiment/prepare.py` first")
+    if args.stage == "timing" and not profile_manifest.is_file():
+        raise FileNotFoundError(
+            "fixed Profile manifest is absent; run the explicit one-time "
+            "`python experiment/simulate.py --stage profile ...` calibration first"
+        )
+    if args.stage == "profile":
+        from msl.d2d.profiles import main as build_profiles
+
+        build_profiles([
+            "--source-root", str(source), "--output-root", str(profile_root),
+            "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id),
+            "--stage-repeats", str(args.stage_repeats), "--server-repeats", str(args.server_repeats),
+            "--hdc-repeats", str(args.hdc_repeats), "--datasets", *names,
+        ])
+        return 0
+
+    from msl.d2d.results import main as publish
+
+    physical = [
+        "--cpu-min-ghz", str(args.cpu_min_ghz), "--cpu-max-ghz", str(args.cpu_max_ghz),
+        "--d2d-radius-m", str(args.d2d_radius_m), "--d2d-carrier-ghz", str(args.d2d_carrier_ghz),
+        "--d2d-bandwidth-ghz", str(args.d2d_bandwidth_ghz),
+        "--d2d-transmit-power-dbm", str(args.d2d_transmit_power_dbm),
+        "--uplink-bandwidth-mhz", str(args.uplink_bandwidth_mhz),
+        "--downlink-bandwidth-mhz", str(args.downlink_bandwidth_mhz),
+    ]
+    for dataset in names:
+        for seed in seeds:
+            publish([
+                "--dataset", dataset, "--seed", str(seed),
+                "--source-root", str(source), "--performance-root", str(metrics),
+                "--profile-manifest", str(profile_manifest),
+                "--output-root", str(timing / dataset / f"seed_{seed}"),
+                "--rounds", str(args.rounds), "--eval-every", str(args.eval_every),
+                *(["--development"] if development else []), *physical,
+            ])
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -11,7 +11,8 @@ import math
 import os
 from pathlib import Path
 
-from msl.d2d.physics import load_config
+from msl.d2d.physics import load_config, validate_config
+from msl.d2d.profiles import validate_profile_compatibility
 from msl.d2d.clock import StageCost
 from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds
 from msl.d2d.wireless import assign_physical_world
@@ -49,6 +50,19 @@ def write_four_policy_timed_curves(performance: dict[str, Path], clocks: dict[st
     return {name: _write_timed_curve(Path(performance[name]), clocks[name], Path(output_root) / f"{name}.csv", rounds, eval_every, float(initial_times[name])) for name in sorted(required)}
 
 
+def _physical_config(args: argparse.Namespace) -> dict:
+    config = load_config()
+    config["f_hz"] = {"low": args.cpu_min_ghz * 1e9, "high": args.cpu_max_ghz * 1e9}
+    config["topology"]["local_disk_radius_m"] = args.d2d_radius_m
+    config["d2d"]["radius_m"] = args.d2d_radius_m
+    config["d2d"]["carrier_frequency_hz"] = args.d2d_carrier_ghz * 1e9
+    config["d2d"]["bandwidth_hz"] = args.d2d_bandwidth_ghz * 1e9
+    config["d2d"]["transmit_power_dbm"] = args.d2d_transmit_power_dbm
+    config["client_server"]["uplink"]["bandwidth_hz"] = args.uplink_bandwidth_mhz * 1e6
+    config["client_server"]["downlink"]["bandwidth_hz"] = args.downlink_bandwidth_mhz * 1e6
+    return validate_config(config)
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -56,19 +70,19 @@ def digest(path: Path) -> str:
 def verify_manifest(path: Path, source_root: Path) -> dict:
     manifest = json.loads(path.read_text(encoding="utf-8"))
     if manifest.get("status") != "SUCCESS" or manifest.get("protocol") != "formal-d2d-profile-manifest-v1":
-        raise ValueError("profile manifest is not a successful formal v2 profile batch")
-    if Path(manifest.get("source_root", "")).resolve() != source_root.resolve():
-        raise ValueError("profile manifest source root does not match requested formal source root")
+        raise ValueError("Profile manifest is not a successful offline calibration")
     for name, path_text in manifest["profiles"].items():
         actual = Path(path_text)
+        if not actual.is_absolute():
+            actual = path.parent / actual
         if not actual.is_file() or digest(actual) != manifest["sha256"][name]:
-            raise ValueError(f"profile manifest mismatch or missing file: {name}")
-    if "client_reports" not in manifest["profiles"]:
-        raise ValueError("profile manifest lacks opaque client compute reports")
+            raise ValueError(f"Profile manifest mismatch or missing file: {name}")
     hdc = Path(manifest["profiles"]["hdc"])
+    if not hdc.is_absolute():
+        hdc = path.parent / hdc
     metadata = json.loads(hdc.with_suffix(hdc.suffix + ".metadata.json").read_text(encoding="utf-8"))
     if metadata.get("csv_sha256") != digest(hdc):
-        raise ValueError("HDC profile metadata digest mismatch")
+        raise ValueError("HDC Profile metadata digest mismatch")
     return manifest
 
 
@@ -83,14 +97,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
     parser.add_argument("--development", action="store_true", help="explicitly allow a short, non-formal smoke")
+    parser.add_argument("--cpu-min-ghz", type=float, default=0.3)
+    parser.add_argument("--cpu-max-ghz", type=float, default=2.0)
+    parser.add_argument("--d2d-radius-m", type=float, default=4.0)
+    parser.add_argument("--d2d-carrier-ghz", type=float, default=60.0)
+    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=1.0)
+    parser.add_argument("--d2d-transmit-power-dbm", type=float, default=10.0)
+    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=1.0)
+    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=20.0)
     args = parser.parse_args(argv)
     if not args.development and (args.rounds != ROUNDS or args.eval_every != EVAL_EVERY):
         raise ValueError("formal timing requires the frozen 200-round, 10-round-evaluation protocol")
     manifest = verify_manifest(args.profile_manifest, args.source_root)
-    profiles = manifest["profiles"]
+    profiles = {
+        name: str((args.profile_manifest.parent / value).resolve()) if not Path(value).is_absolute() else value
+        for name, value in manifest["profiles"].items()
+    }
+    validate_profile_compatibility(args.source_root, args.dataset, Path(profiles["client_stages"]))
     source = args.source_root / args.dataset
-    groups = canonicalize_groups(_read_csv_map(source / "clustering" / "assignments.csv", "pred_cluster", method="isodata"))
+    groups = canonicalize_groups(_read_csv_map(source / "discovery" / "assignments.csv", "pred_cluster", method="isodata"))
     q_hat, budget = scheduling_plan("isodata", 1, groups)
+    profiled_server = json.loads(Path(profiles["server"]).read_text(encoding="utf-8"))["rows"]
+    if int(profiled_server[args.dataset]["M1"]["q_hat"]) != q_hat:
+        raise ValueError("server Profile slot count is incompatible with current ISODATA discovery")
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, args.seed)
     reports = json.loads(Path(profiles["client_reports"]).read_text(encoding="utf-8"))
     if reports.get("protocol") != "client-reported-opaque-compute-profile-v1":
@@ -98,10 +127,10 @@ def main(argv: list[str] | None = None) -> int:
     client_reports = reports["clients"][args.dataset]
     stage_catalog = reports["stage_catalog"]
     hdc_catalog = reports["hdc_catalog"]
-    server_profiles = json.loads(Path(profiles["server"]).read_text(encoding="utf-8"))["rows"]
-    world = assign_physical_world(sorted(groups), args.seed, load_config(), dataset=args.dataset)
+    server_profiles = profiled_server
+    physical_config = _physical_config(args)
+    world = assign_physical_world(sorted(groups), args.seed, physical_config, dataset=args.dataset)
     clocks = {"ours_no_d2d": [], "ours_d2d": [], "load_balance": [], "hdc": []}
-    traces = []
     for round_index in range(1, args.rounds + 1):
         selected = scheduler.sample_round()
         stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
@@ -109,7 +138,6 @@ def main(argv: list[str] | None = None) -> int:
         trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, 1, q_hat)
         for policy in clocks:
             clocks[policy].append(float(trace[policy]["round_s"]))
-            traces.append(trace[policy])
     base = args.performance_root / args.dataset
     performance = {
         "ours_no_d2d": base / "isodata" / f"seed_{args.seed}.csv",
@@ -117,17 +145,12 @@ def main(argv: list[str] | None = None) -> int:
         "load_balance": base / "load_balance" / f"seed_{args.seed}.csv",
         "hdc": base / "hdc" / f"seed_{args.seed}.csv",
     }
-    partition = json.loads((source / "partition" / "partition.json").read_text(encoding="utf-8"))
+    partition = json.loads((source / "partition.json").read_text(encoding="utf-8"))
     sample_count = {str(row["client_id"]): len(row["sample_indices"]) for row in partition["clients"]}
     hdc_preprocessing = max(compute_seconds(float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), sample_count[client], world.frequency_hz[client]) for client in groups)
     initial = {"ours_no_d2d": 0.0, "ours_d2d": 0.0, "load_balance": 0.0, "hdc": hdc_preprocessing}
     timed = write_four_policy_timed_curves(performance, clocks, args.output_root, rounds=args.rounds, eval_every=args.eval_every, initial_times=initial)
-    args.output_root.mkdir(parents=True, exist_ok=True)
-    with (args.output_root / "trace.jsonl").open("w", encoding="utf-8") as handle:
-        for row in traces: handle.write(json.dumps(row) + "\n")
-    summary = {"status": "SUCCESS", "formal": not args.development, "dataset": args.dataset, "seed": args.seed, "rounds": args.rounds, "eval_every": args.eval_every, "q_hat": q_hat, "budget": budget, "profile_manifest": str(args.profile_manifest), "profile_manifest_sha256": digest(args.profile_manifest), "performance": {name: str(path) for name, path in performance.items()}, "timed": {name: str(path) for name, path in timed.items()}, "initial_times_s": initial, "world_sha256": world.digest()}
-    (args.output_root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    print(args.output_root / "summary.json")
+    print(args.output_root)
     return 0
 
 

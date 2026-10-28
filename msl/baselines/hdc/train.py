@@ -127,7 +127,7 @@ def _encoder_metadata(dataset: str, payload: dict, partition: dict) -> dict[str,
 
 def _source_signature(dest: Path) -> dict[str, dict[str, int]]:
     signature = {}
-    for relative in (Path("dataset.pt"), Path("partition/partition.json")):
+    for relative in (Path("dataset.pt"), Path("partition.json")):
         stat = (dest / relative).stat()
         signature[str(relative)] = {"size": int(stat.st_size), "mtime_ns": int(stat.st_mtime_ns)}
     return signature
@@ -177,7 +177,7 @@ def prepare_hdc_cache(
 
     cache_started = time.perf_counter()
     device_t = resolve_device(device)
-    partition = json.loads((dest / "partition" / "partition.json").read_text())
+    partition = json.loads((dest / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     metadata = _encoder_metadata(dataset, payload, partition)
     raw = reconstruct_clients(partition, payload)
@@ -255,7 +255,7 @@ def _load_hdc_clients(
     cached = torch.load(cache_path, map_location="cpu", weights_only=False)
     if cached.get("cache_version") != CACHE_VERSION or cached.get("dataset") != dataset:
         raise ValueError(f"stale HDC cache: {cache_path}")
-    assignments = None if method == "random" else _load_assignments(dest / "clustering" / "assignments.csv", method)
+    assignments = None if method == "random" else _load_assignments(dest / "discovery" / "assignments.csv", method)
     clients = []
     for client_id, item in sorted(cached["clients"].items()):
         name = str(item["true_modality_name"])
@@ -296,7 +296,7 @@ def train_hdc(
     if any(list(c.encoder.parameters()) for c in clients_list):
         raise RuntimeError("static HDC encoder must have zero parameters")
     clients = {c.client_id: c for c in clients_list}
-    truth = read_true_modality(dest / "partition" / "true-modality.csv")
+    truth = read_true_modality(dest / "formal_modality.csv")
     loaded_groups = canonicalize_groups({c.client_id: int(c.pred_cluster) for c in clients_list})
     groups = loaded_groups if condition != "random" else {}
     q_hat, budget = scheduling_plan(
@@ -305,14 +305,11 @@ def train_hdc(
         groups,
         random_reference_groups=loaded_groups if condition == "random" else None,
     )
-    out = Path(run_root) / dataset / f"M{multiplier}" / f"seed_{seed}" / "hdc.json"
     formal_csv = None if results_root is None else Path(results_root) / dataset / "hdc" / f"seed_{seed}.csv"
     if formal_csv is not None and formal_csv.exists():
         if existing_complete(formal_csv, int(rounds), int(eval_every)):
             return {"csv": str(formal_csv), "completed": True}
         raise ValueError(f"incomplete or invalid result exists: {formal_csv}")
-    if formal_csv is None and out.exists():
-        raise FileExistsError(out)
     if condition != "random":
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
         fusion_name, fusion_groups = "ours", groups
@@ -327,7 +324,6 @@ def train_hdc(
     core = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=num_slots).to(device_t)
     server = ModalityHDCServer(core, hd_dim=HD_DIM).to(device_t)
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"], weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    out.parent.mkdir(parents=True, exist_ok=True)
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
 
@@ -398,17 +394,5 @@ def train_hdc(
             int(rounds),
             int(eval_every),
         )
-        # CachedPackedHDCEncoder is parameter-free; D reference copying and
-        # neural encoder aggregation are explicitly not applicable.
-        formal_csv.with_suffix(".state_sync.json").write_text(
-            json.dumps({"encoder_state": "static_packed_hdc", "d_initialization": "not_applicable", "periodic_encoder_aggregation": "not_applicable", "server_optimizer": "AdamW"}, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        formal_csv.with_suffix(".audit.json").write_text(json.dumps({"rounds": steps, "cache_manifest": cache_manifest}, indent=2) + "\n", encoding="utf-8")
         final["csv"] = str(formal_csv)
-    else:
-        out.write_text(
-            json.dumps({"final": final, "convergence": curves, "rounds": steps}, indent=2) + "\n",
-            encoding="utf-8",
-        )
     return final

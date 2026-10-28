@@ -112,7 +112,7 @@ def main() -> int:
         modality_channels = _hdc_channels(dataset, args.source_root)
         assignments = canonicalize_groups(
             _load_assignments(
-                args.source_root / dataset / "clustering/assignments.csv",
+                args.source_root / dataset / "discovery/assignments.csv",
                 "isodata",
             )
         )
@@ -149,7 +149,7 @@ def main() -> int:
         },
         "source_root": str(args.source_root),
         "dataset_sha256": {dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in args.datasets},
-        "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "clustering" / "assignments.csv") for dataset in args.datasets},
+        "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "discovery" / "assignments.csv") for dataset in args.datasets},
         "model": {
             "neural": "Stage3Server forward+cross_entropy+backward; no optimizer step",
             "hdc": "ModalityHDCServer(Stage3Server) forward+cross_entropy+backward; no optimizer step",

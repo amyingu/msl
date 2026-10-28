@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Restart-safe, CPU-only builder for traceable formal D2D profiles.
-
-Profiles are intentionally written outside the immutable scheduling snapshot.
-No existing profile is overwritten: a completed, validated dataset is skipped.
-"""
+"""CPU-only builder for fixed D2D compute Profiles."""
 from __future__ import annotations
 
 import argparse
@@ -11,7 +7,6 @@ import hashlib
 import json
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,6 +14,51 @@ ROOT = Path(__file__).resolve().parents[2]
 from msl.d2d.measurements.provenance import sha256_file
 from msl.datasets.pipeline import read_true_modality
 from msl.protocol import DATASETS
+
+
+def validate_profile_compatibility(source_root: Path, dataset: str, client_profile: Path) -> dict:
+    """Reject a frozen Profile when model stages, shapes, dtype, or bytes drift."""
+    import torch
+    from msl.d2d.encoder_stages import run_stage, stage_specs
+    from msl.models.encoders import create_encoder
+
+    payload = torch.load(Path(source_root) / dataset / "dataset.pt", map_location="cpu", weights_only=False)
+    rows = json.loads(Path(client_profile).read_text(encoding="utf-8"))["rows"]
+    by_modality: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["dataset"] == dataset:
+            by_modality.setdefault(str(row["modality"]), []).append(row)
+    names = list(payload["modality_names"])
+    if set(by_modality) != set(names):
+        raise ValueError(f"Profile modalities do not match prepared {dataset} data")
+    shapes = payload["modality_input_shapes"]
+    encoder_types = payload["modality_encoder_types"]
+    for index, name in enumerate(names):
+        encoder = create_encoder(dataset, str(encoder_types[index]), list(shapes[index])).eval()
+        specs = stage_specs(encoder)
+        measured = sorted(by_modality[name], key=lambda row: int(row["stage_id"]))
+        if [row["stage_name"] for row in measured] != [spec.name for spec in specs]:
+            raise ValueError(f"Profile legal-stage mismatch for {dataset}/{name}")
+        x = payload["train"]["modalities"][index][:1]
+        length_rows = payload["train"].get("modality_lengths")
+        lengths = None if length_rows is None else length_rows[index][:1]
+        for row, spec in zip(measured, specs):
+            x = run_stage(encoder, spec.stage_id, x, lengths)
+            tensor_bytes = int(x.numel() * x.element_size())
+            parameter_bytes = sum(value.numel() * value.element_size() for value in spec.module.parameters())
+            buffer_bytes = sum(value.numel() * value.element_size() for value in spec.module.buffers())
+            if tensor_bytes != int(float(row["activation_bytes_per_sample"])):
+                raise ValueError(f"Profile input-shape/dtype mismatch for {dataset}/{name}/{spec.name}")
+            if parameter_bytes != int(float(row["parameter_bytes"])) or buffer_bytes != int(float(row["buffer_bytes"])):
+                raise ValueError(f"Profile model-state mismatch for {dataset}/{name}/{spec.name}")
+            if min(float(row["forward_cycles_per_sample"]), float(row["backward_cycles_per_sample"])) <= 0:
+                raise ValueError(f"invalid Profile cycles for {dataset}/{name}/{spec.name}")
+    return {
+        "dataset": dataset,
+        "input_shapes": {name: list(shape) for name, shape in zip(names, shapes)},
+        "encoder_types": dict(zip(names, encoder_types)),
+        "stage_rows": sum(len(value) for value in by_modality.values()),
+    }
 
 
 def atomic_json(path: Path, value: dict) -> None:
@@ -90,7 +130,7 @@ def build_client_reports(source_root: Path, datasets: list[str], profiles: Path)
         rows = json.loads((profiles / f"client_stages_{dataset}.json").read_text())["rows"]
         by_modality = {}
         for row in rows: by_modality.setdefault(str(row["modality"]), []).append(row)
-        truth = read_true_modality(source_root / dataset / "partition" / "true-modality.csv")
+        truth = read_true_modality(source_root / dataset / "formal_modality.csv")
         reports[dataset] = {}
         for client_id, (_index, modality) in truth.items():
             measured = by_modality[modality]
@@ -113,9 +153,8 @@ def build_client_reports(source_root: Path, datasets: list[str], profiles: Path)
     return output
 
 
-def run(command: list[str], log) -> None:
-    log.write("$ " + " ".join(command) + "\n"); log.flush()
-    subprocess.run(command, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+def run(command: list[str]) -> None:
+    subprocess.run(command, cwd=ROOT, check=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -129,47 +168,31 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server-repeats", type=int, default=20)
     parser.add_argument("--hdc-repeats", type=int, default=3)
     args = parser.parse_args(argv)
-    root, profiles = args.output_root, args.output_root / "profiles"
-    root.mkdir(parents=True, exist_ok=True); profiles.mkdir(exist_ok=True)
-    for name in ("SUCCESS", "FAILED"):
-        (root / name).unlink(missing_ok=True)
-    atomic_json(root / "RUNNING", {"started_at_unix": time.time(), "datasets": list(args.datasets)})
-    state = {"status": "RUNNING", "datasets": {dataset: {"status": "PENDING"} for dataset in args.datasets}}
-    atomic_json(root / "status.json", state)
-    try:
-        with (root / "batch.log").open("a", encoding="utf-8") as log:
-            for dataset in args.datasets:
-                output = profiles / f"client_stages_{dataset}.json"
-                if valid_stage(output, dataset):
-                    state["datasets"][dataset] = {"status": "SUCCESS", "profile": str(output), "skipped": True}
-                else:
-                    state["datasets"][dataset] = {"status": "RUNNING", "profile": str(output)}; atomic_json(root / "status.json", state)
-                    run([sys.executable, "-m", "msl.d2d.measurements.client", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)], log)
-                    if not valid_stage(output, dataset):
-                        raise RuntimeError(f"stage profile failed validation: {dataset}")
-                    state["datasets"][dataset] = {"status": "SUCCESS", "profile": str(output)}
-                atomic_json(root / "status.json", state)
-            stage_payloads = [json.loads((profiles / f"client_stages_{dataset}.json").read_text()) for dataset in args.datasets]
-            merged = dict(stage_payloads[0]); merged["rows"] = [row for payload in stage_payloads for row in payload["rows"]]
-            merged["dataset_profile_sha256"] = {dataset: sha256_file(profiles / f"client_stages_{dataset}.json") for dataset in args.datasets}
-            atomic_json(profiles / "client_stages.json", merged)
-            server, hdc = profiles / "server.json", profiles / "hdc.csv"
-            if not valid_server(server, tuple(args.datasets)):
-                run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats), "--datasets", *args.datasets], log)
-            if not valid_server(server, tuple(args.datasets)): raise RuntimeError("server profile failed validation")
-            if not valid_hdc(hdc):
-                run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats), "--datasets", *args.datasets], log)
-            if not valid_hdc(hdc): raise RuntimeError("HDC profile failed validation")
-        reports = build_client_reports(args.source_root, list(args.datasets), profiles)
-        manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "source_root": str(args.source_root), "created_at_unix": time.time(), "profiles": {"client_stages": str(profiles / "client_stages.json"), "client_reports": str(reports), "server": str(profiles / "server.json"), "hdc": str(profiles / "hdc.csv")}, "sha256": {"client_stages": sha256_file(profiles / "client_stages.json"), "client_reports": sha256_file(reports), "server": sha256_file(profiles / "server.json"), "hdc": sha256_file(profiles / "hdc.csv")}}
-        atomic_json(root / "profile_manifest.json", manifest)
-        state["status"] = "SUCCESS"; state["profile_manifest"] = str(root / "profile_manifest.json"); atomic_json(root / "status.json", state)
-        (root / "RUNNING").unlink(missing_ok=True); atomic_json(root / "SUCCESS", {"datasets": list(args.datasets), "profile_manifest": str(root / "profile_manifest.json")})
-        return 0
-    except BaseException as exc:
-        state["status"] = "FAILED"; state["error"] = repr(exc); atomic_json(root / "status.json", state)
-        (root / "RUNNING").unlink(missing_ok=True); atomic_json(root / "FAILED", state)
-        raise
+    profiles = args.output_root
+    profiles.mkdir(parents=True, exist_ok=True)
+    stage_paths = []
+    for dataset in args.datasets:
+        output = profiles / f".client_stages_{dataset}.json"
+        run([sys.executable, "-m", "msl.d2d.measurements.client", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)])
+        if not valid_stage(output, dataset):
+            raise RuntimeError(f"stage profile failed validation: {dataset}")
+        stage_paths.append(output)
+    stage_payloads = [json.loads(path.read_text()) for path in stage_paths]
+    merged = dict(stage_payloads[0]); merged["rows"] = [row for payload in stage_payloads for row in payload["rows"]]
+    atomic_json(profiles / "client_stages.json", merged)
+    for path in stage_paths:
+        path.unlink()
+    server, hdc = profiles / "server.json", profiles / "hdc.csv"
+    run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats), "--datasets", *args.datasets])
+    if not valid_server(server, tuple(args.datasets)):
+        raise RuntimeError("server profile failed validation")
+    run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats), "--datasets", *args.datasets])
+    if not valid_hdc(hdc):
+        raise RuntimeError("HDC profile failed validation")
+    reports = build_client_reports(args.source_root, list(args.datasets), profiles)
+    manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "calibration_source_root": str(args.source_root.resolve()), "profiles": {"client_stages": "client_stages.json", "client_reports": "client_compute_reports.json", "server": "server.json", "hdc": "hdc.csv"}, "sha256": {"client_stages": sha256_file(profiles / "client_stages.json"), "client_reports": sha256_file(reports), "server": sha256_file(server), "hdc": sha256_file(hdc)}}
+    atomic_json(profiles / "profile_manifest.json", manifest)
+    return 0
 
 
 if __name__ == "__main__":

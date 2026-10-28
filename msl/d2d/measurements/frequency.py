@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import os
+import platform
 import time
 from pathlib import Path
 
@@ -36,6 +37,14 @@ def parse_cpuinfo_mhz(text: str, cpu_id: int) -> float:
 
 
 def read_cpu_mhz(cpu_id: int, cpuinfo_path: str | Path = FREQUENCY_SOURCE) -> float:
+    if platform.system() == "Windows":
+        import winreg
+        key_path = rf"HARDWARE\DESCRIPTION\System\CentralProcessor\{int(cpu_id)}"
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
+            value, _kind = winreg.QueryValueEx(key, "~MHz")
+        if float(value) <= 0:
+            raise FrequencyReadError(f"invalid Windows registry CPU frequency for processor {cpu_id}: {value}")
+        return float(value)
     text = Path(cpuinfo_path).read_text(encoding="utf-8", errors="replace")
     return parse_cpuinfo_mhz(text, cpu_id)
 
@@ -59,11 +68,11 @@ def _sampler_process(
     queue: mp.Queue,
 ) -> None:
     try:
-        os.sched_setaffinity(0, {int(monitor_cpu_id)})
-    except (AttributeError, OSError) as exc:
+        from msl.d2d.measurements.environment import pin_current_process
+        bound = pin_current_process(int(monitor_cpu_id))
+    except Exception as exc:
         queue.put(("error", f"frequency monitor failed to pin to CPU {monitor_cpu_id}: {exc}"))
         return
-    bound = set(os.sched_getaffinity(0))
     if bound != {int(monitor_cpu_id)}:
         queue.put(("error", f"frequency monitor affinity is {sorted(bound)}, expected [{monitor_cpu_id}]"))
         return
@@ -100,7 +109,7 @@ class FrequencySampler:
         self.monitor_affinity: list[int] | None = None
 
     def start(self) -> None:
-        ctx = mp.get_context("fork")
+        ctx = mp.get_context("spawn" if platform.system() == "Windows" else "fork")
         self._stop = ctx.Event()
         self._queue = ctx.Queue()
         self._proc = ctx.Process(
@@ -116,7 +125,9 @@ class FrequencySampler:
             daemon=True,
         )
         self._proc.start()
-        deadline = time.time() + 5.0
+        # Windows spawn imports the Python/Torch module graph in the monitor
+        # process; cold startup can exceed five seconds on development hosts.
+        deadline = time.time() + 30.0
         while time.time() < deadline:
             try:
                 message = self._queue.get(timeout=0.1)

@@ -30,6 +30,14 @@ def git_revision() -> str | None:
 
 
 def cpu_model() -> str | None:
+    if platform.system() == "Windows":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+                value, _kind = winreg.QueryValueEx(key, "ProcessorNameString")
+            return str(value).strip()
+        except OSError:
+            return platform.processor() or None
     try:
         for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
             if line.startswith("model name"):

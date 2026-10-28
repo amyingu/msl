@@ -416,5 +416,6 @@ def build_holdout(dataset: str, output_root: Path) -> Path:
     artifact = output_root / dataset
     artifact.mkdir(parents=True, exist_ok=True)
     torch.save(payload, artifact / "dataset.pt")
-    write_partition(artifact / "partition", dataset, payload)
+    write_partition(artifact, dataset, payload)
+    (artifact / "true-modality.csv").replace(artifact / "formal_modality.csv")
     return artifact

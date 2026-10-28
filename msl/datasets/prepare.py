@@ -38,7 +38,7 @@ def prepare(
     root_out.mkdir(parents=True, exist_ok=True)
     for dataset in selected:
         target = root_out / dataset
-        required = (target / "dataset.pt", target / "partition" / "partition.json", target / "partition" / "true-modality.csv")
+        required = (target / "dataset.pt", target / "partition.json", target / "formal_modality.csv")
         if all(path.is_file() for path in required):
             continue
         if target.exists():

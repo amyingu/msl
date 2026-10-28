@@ -75,13 +75,13 @@ def _load_assignments(path: Path, method: str) -> dict[str, int]:
 
 
 def _load_clients(dataset: str, dest: Path, method: str, device: torch.device, spec: dict) -> list[ClientState]:
-    partition = json.loads((dest / "partition" / "partition.json").read_text())
+    partition = json.loads((dest / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     raw = reconstruct_clients(partition, payload)
-    assignments = None if method == "random" else _load_assignments(dest / "clustering" / "assignments.csv", method)
+    assignments = None if method == "random" else _load_assignments(dest / "discovery" / "assignments.csv", method)
     clients = []
     for item in raw:
-        ckpt = torch.load(dest / "fingerprints" / "client_encoders" / f"{item['client_id']}.pt", map_location=device, weights_only=False)
+        ckpt = torch.load(dest / "encoders" / f"{item['client_id']}.pt", map_location=device, weights_only=False)
         encoder = create_encoder(dataset, str(item["encoder_type"]), item["input_shape"])
         encoder.load_state_dict(ckpt["state_dict"])
         encoder.to(device)

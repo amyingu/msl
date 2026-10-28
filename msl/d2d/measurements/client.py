@@ -164,7 +164,7 @@ def profile_dataset(
     if not dataset_path.is_file():
         raise FileNotFoundError(f"missing fresh scheduling dataset: {dataset_path}")
     payload = torch.load(dataset_path, map_location="cpu", weights_only=False)
-    truth = read_true_modality(source_root / dataset / "partition" / "true-modality.csv")
+    truth = read_true_modality(source_root / dataset / "formal_modality.csv")
     batch = int(spec["batch_size"])
     names = list(payload["modality_names"])
     types = payload.get("modality_encoder_types") or ["time_series"] * len(names)
@@ -175,7 +175,7 @@ def profile_dataset(
         lengths = None if train.get("modality_lengths") is None else train["modality_lengths"][mid][:batch]
         encoder = create_encoder(dataset, str(types[mid]), list(x.shape[1:]))
         representative = min(client_id for client_id, (_mid, modality_name) in truth.items() if modality_name == name)
-        checkpoint_path = source_root / dataset / "fingerprints" / "client_encoders" / f"{representative}.pt"
+        checkpoint_path = source_root / dataset / "encoders" / f"{representative}.pt"
         checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
         encoder.load_state_dict(checkpoint["state_dict"])
         encoder.eval()
@@ -231,7 +231,7 @@ def main() -> int:
             device="cpu", benchmark_cpu_id=args.cpu_id, monitor_cpu_id=args.monitor_cpu_id
         ),
         "frequency_sampling": {
-            "source": "/proc/cpuinfo CPU MHz for benchmark_cpu_id",
+            "source": "Windows registry ~MHz or /proc/cpuinfo CPU MHz for benchmark_cpu_id",
             "interval_ms": 20.0,
             "minimum_samples": 3,
         },

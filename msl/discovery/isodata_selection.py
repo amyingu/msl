@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-import csv
-import json
-from pathlib import Path
-
 import numpy as np
 from sklearn.metrics import silhouette_score
 
 from msl.discovery.isodata import ISODATAParams, run_isodata
-from msl.protocol import Q_MAX
 
 
 def build_grid(development_matrices: list[np.ndarray]) -> list[tuple[float, float, float]]:
@@ -68,7 +63,6 @@ def search_isodata_thresholds(
     matrix: np.ndarray,
     client_ids: list[str] | tuple[str, ...],
     unit: str,
-    output_root: str | Path,
 ) -> dict:
     """Select dataset-level thresholds from the complete unlabeled target cohort."""
     x = np.asarray(matrix, dtype=np.float32)
@@ -119,91 +113,8 @@ def search_isodata_thresholds(
     )
     if not np.isfinite(float(selected["aggregate_silhouette"])):
         raise RuntimeError(f"dataset={dataset!r} has no fully valid ISODATA candidate")
-    fixed_parameters = {
-        "initial_clusters": 2,
-        "q_max": Q_MAX,
-        "random_state": 42,
-        "n_init": 10,
-        "min_cluster_size": 2,
-        "max_iter": 20,
-        "p_max": 2,
-        "schedule": "alternate_split_merge",
-    }
-    search_grid = {
-        "split_std_threshold": sorted({row["split_std_threshold"] for row in rows}),
-        "merge_center_distance_threshold": sorted({row["merge_center_distance_threshold"] for row in rows}),
-        "split_gamma": sorted({row["split_gamma"] for row in rows}),
-    }
-    payload = {
-        "dataset": dataset,
-        "unit": str(unit),
+    return {
         "split_std_threshold": selected["split_std_threshold"],
         "merge_center_distance_threshold": selected["merge_center_distance_threshold"],
         "split_gamma": selected["split_gamma"],
-        "fixed_parameters": fixed_parameters,
-        "selection": {
-            "criterion_order": [
-                "highest valid_rate",
-                "highest aggregate_silhouette",
-                "highest structural convergence rate",
-                "highest local 26-neighbor grid silhouette stability",
-                "lower split_std_threshold",
-                "lower merge_center_distance_threshold",
-                "split_gamma closest to 0.5",
-            ],
-            "selected_before_truth_evaluation": True,
-            "selected_aggregate_silhouette": selected["aggregate_silhouette"],
-            "selected_valid_rate": selected["valid_rate"],
-            "selected_structural_convergence_rate": selected["structural_convergence_rate"],
-            "selected_stability": selected["stability"],
-        },
-        "search_provenance": {
-            "parameter_grid": search_grid,
-            "grid_size": len(rows),
-            "calibration_scope": "all uploaded client fingerprints in the target cohort",
-            "client_count": len(ids),
-            "client_ids": ids,
-            "development_fraction": 1.0,
-            "development_seed": None,
-            "development_subset_rule": "full cohort; no client subsampling and no hidden labels",
-            "transductive_unsupervised_calibration": True,
-            "implementation_path": "src/msl/discovery/isodata.py",
-        },
     }
-    root = Path(output_root)
-    root.mkdir(parents=True, exist_ok=True)
-    with (root / "candidates.csv").open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
-    protocol = {
-        "dataset": dataset,
-        "unit": str(unit),
-        "config_scope": "dataset_level",
-        "searchable_parameters": ["split_std_threshold", "merge_center_distance_threshold", "split_gamma"],
-        "fixed_parameters": fixed_parameters,
-        "parameter_grid": search_grid,
-        "grid_size": len(rows),
-        "calibration_scope": "all uploaded client fingerprints in the target cohort",
-        "client_count": len(ids),
-        "client_ids": ids,
-        "development_fraction": 1.0,
-        "development_seed": None,
-        "development_subset_rule": "full cohort; no client subsampling and no hidden labels",
-        "transductive_unsupervised_calibration": True,
-        "selection_criterion": payload["selection"],
-        "true_q_used_for_selection": False,
-        "hidden_modality_used_for_selection": False,
-        "ari_used_for_selection": False,
-        "nmi_used_for_selection": False,
-        "exact_used_for_selection": False,
-        "hungarian_accuracy_used_for_selection": False,
-        "exact_partition_used_for_selection": False,
-        "dataset_specific_calibration": True,
-        "per_unit_tuning": False,
-        "per_fold_tuning": False,
-        "posthoc_truth_diagnostic_only": True,
-    }
-    selection = {**payload, **protocol}
-    (root / "selection.json").write_text(json.dumps(selection, indent=2) + "\n", encoding="utf-8")
-    return payload

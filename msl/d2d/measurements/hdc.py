@@ -146,7 +146,7 @@ def main() -> int:
             "torch_num_interop_threads": torch.get_num_interop_threads(),
         },
         "frequency_sampling": {
-            "source": "/proc/cpuinfo CPU MHz for benchmark_cpu_id",
+            "source": "Windows registry ~MHz or /proc/cpuinfo CPU MHz for benchmark_cpu_id",
             "interval_ms": 20.0, "minimum_samples": 3,
         },
         "source_root": str(args.source_root),

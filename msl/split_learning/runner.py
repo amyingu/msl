@@ -2,7 +2,6 @@
 from __future__ import annotations
 from pathlib import Path
 import torch
-import json
 
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.device import resolve_device
@@ -35,7 +34,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     method = "random" if condition == "random" else condition
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
     clients = {c.client_id: c for c in clients_list}
-    truth = read_true_modality(dest / "partition" / "true-modality.csv")
+    truth = read_true_modality(dest / "formal_modality.csv")
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     test = test_payload(payload)
     names = list(test["modality_names"])
@@ -52,7 +51,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     if condition == "random":
         # ISODATA provides only the scalar B budget, never a client-to-cluster
         # mapping. Random uses slot-free uniform mean fusion.
-        isodata_assignments = _load_assignments(dest / "clustering" / "assignments.csv", "isodata")
+        isodata_assignments = _load_assignments(dest / "discovery" / "assignments.csv", "isodata")
         budget = len(set(isodata_assignments.values()))
         if budget <= 0:
             raise RuntimeError("ISODATA produced no scheduling budget")
@@ -73,7 +72,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
                                  weight_decay=TRAIN_DEFAULTS["weight_decay"])
     binder = CommonLabelBinder(spec["batch_size"], seed)
-    initialization_audit = None if condition == "random" else initialize_reference_encoders(clients, groups)
+    if condition != "random":
+        initialize_reference_encoders(clients, groups)
 
     def measure(index):
         values = evaluate_complete_model(server=server, clients_by_id=clients,
@@ -82,7 +82,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                                          batch_size=spec["batch_size"], device=device_t)
         return {"round": index, **values}
 
-    rows, aggregation_audit = [measure(0)], []
+    rows = [measure(0)]
     for round_index in range(1, int(rounds) + 1):
         ids = scheduler.sample_round()
         weak = binder.bind([clients[cid] for cid in ids])
@@ -91,13 +91,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                             TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
         if round_index % int(eval_every) == 0:
             if condition != "random":
-                aggregation_audit.append({"round": round_index, **aggregate_predicted_clusters(clients, groups)})
+                aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
     result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
-    if condition != "random":
-        audit_path = output.with_suffix(".aggregation.json")
-        audit_path.write_text(json.dumps(aggregation_audit, indent=2) + "\n", encoding="utf-8")
-        output.with_suffix(".initialization.json").write_text(
-            json.dumps(initialization_audit, indent=2) + "\n", encoding="utf-8"
-        )
     return result
