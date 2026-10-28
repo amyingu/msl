@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Restart-safe orchestration of a fresh CSV-native formal reproduction.
+
+This deliberately calls the frozen CLIs instead of reimplementing learning or
+timing.  A run root is self-contained and never accepts snapshots, smoke
+results, or historical JSON as an input.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+from msl.protocol import SEEDS, TRAIN_CONDITIONS, dataset_names  # noqa: E402
+from msl.train.formal_results import existing_complete, validate_formal_csv  # noqa: E402
+
+ALL_STAGES = ("data", "discovery", "profiles", "sl", "baselines", "timing", "audit", "plots")
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def atomic_json(path: Path, value: dict) -> None:
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def git_state() -> dict:
+    return {"commit": subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT, text=True).strip(), "dirty": bool(subprocess.check_output(("git", "status", "--porcelain"), cwd=ROOT, text=True).strip())}
+
+
+def source_root(run_root: Path) -> Path:
+    return run_root / "source_build" / "runs" / "scheduling"
+
+
+def state_path(run_root: Path) -> Path: return run_root / "state.json"
+
+
+def initialize(run_root: Path) -> None:
+    if run_root.exists() and any(run_root.iterdir()):
+        if not (run_root / "manifest.json").is_file():
+            raise FileExistsError(f"refuse non-reproduction directory: {run_root}")
+        return
+    run_root.mkdir(parents=True, exist_ok=True)
+    protocol = ROOT / "FORMAL_PROTOCOL.md"
+    manifest = {"protocol": "formal-reproduction-v1", "created_at_unix": time.time(), "git": git_state(), "formal_protocol_sha256": digest(protocol), "formal_protocol": str(protocol), "source_policy": "fresh artifacts generated below this run root only; snapshots, smoke outputs, and legacy JSON are forbidden", "layout": {"source": "source_build/runs/scheduling", "metrics": "metrics", "profiles": "profiles", "timing": "timing", "reports": "reports", "logs": "logs"}}
+    atomic_json(run_root / "manifest.json", manifest); atomic_json(state_path(run_root), {"status": "RUNNING", "stages": {}})
+    (run_root / "protocol_snapshot.md").write_bytes(protocol.read_bytes())
+    (run_root / "logs").mkdir()
+
+
+def mark(run_root: Path, stage: str, status: str, **details) -> None:
+    state = json.loads(state_path(run_root).read_text())
+    state["stages"][stage] = {"status": status, "updated_at_unix": time.time(), **details}
+    state["status"] = "FAILED" if status == "FAILED" else state.get("status", "RUNNING")
+    atomic_json(state_path(run_root), state)
+
+
+def execute(run_root: Path, key: str, command: list[str], dry_run: bool) -> None:
+    log = run_root / "logs" / f"{key}.log"
+    mark(run_root, key, "RUNNING", command=command, log=str(log))
+    if dry_run:
+        log.write_text("DRY RUN\n$ " + " ".join(command) + "\n", encoding="utf-8"); mark(run_root, key, "SUCCESS", dry_run=True, command=command, log=str(log)); return
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src") + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    try:
+        with log.open("a", encoding="utf-8") as handle:
+            handle.write("$ " + " ".join(command) + "\n"); handle.flush()
+            subprocess.run(command, cwd=ROOT, env=env, stdout=handle, stderr=subprocess.STDOUT, check=True)
+        mark(run_root, key, "SUCCESS", command=command, log=str(log))
+    except BaseException as exc:
+        mark(run_root, key, "FAILED", command=command, log=str(log), error=repr(exc)); raise
+
+
+def prepared(source: Path, datasets: tuple[str, ...]) -> bool:
+    return all((source / dataset / "dataset.pt").is_file() and (source / dataset / "partition" / "partition.json").is_file() for dataset in datasets)
+
+
+def discovered(source: Path, datasets: tuple[str, ...]) -> bool:
+    return prepared(source, datasets) and all((source / dataset / "clustering" / "assignments.csv").is_file() and (source / dataset / "fingerprints" / "client_encoders").is_dir() for dataset in datasets)
+
+
+def metric_complete(root: Path, dataset: str, method: str, seed: int) -> bool:
+    path = root / dataset / method / f"seed_{seed}.csv"
+    return path.is_file() and existing_complete(path, 200, 10)
+
+
+def require_fresh_source(source: Path, run_root: Path) -> None:
+    if not source.resolve().is_relative_to(run_root.resolve()):
+        raise ValueError("formal source must be generated inside --run-root; snapshots are forbidden")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-root", required=True, type=Path)
+    parser.add_argument("--stage", choices=(*ALL_STAGES, "all"), default="all")
+    parser.add_argument("--dataset", choices=dataset_names())
+    parser.add_argument("--seed", choices=SEEDS, type=int)
+    parser.add_argument("--device", default="auto")
+    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(); initialize(args.run_root)
+    datasets = (args.dataset,) if args.dataset else tuple(dataset_names()); seeds = (args.seed,) if args.seed else tuple(SEEDS)
+    stages = ALL_STAGES if args.stage == "all" else (args.stage,); source = source_root(args.run_root); require_fresh_source(source, args.run_root)
+    py = sys.executable
+    for stage in stages:
+        if stage == "data":
+            if prepared(source, datasets): mark(args.run_root, "data", "SUCCESS", skipped=True, source=str(source)); continue
+            execute(args.run_root, "data", [py, "scripts/prepare_data.py", "--results-root", str(args.run_root / "source_build"), "--datasets", *datasets, "--device", args.device], args.dry_run)
+        elif stage == "discovery":
+            if not prepared(source, datasets): mark(args.run_root, "discovery", "BLOCKED", reason="data stage is incomplete"); raise RuntimeError("BLOCKED: data stage is incomplete")
+            if discovered(source, datasets): mark(args.run_root, "discovery", "SUCCESS", skipped=True); continue
+            execute(args.run_root, "discovery", [py, "-m", "msl.workflows.discovery", "--run-root", str(source), "--from-prepared", "--workers", str(args.workers), "--datasets", *datasets], args.dry_run)
+        elif stage == "profiles":
+            if args.dataset is not None:
+                mark(args.run_root, "profiles", "BLOCKED", reason="traceable formal Profile manifest is all-dataset only"); raise RuntimeError("BLOCKED: traceable formal Profile manifest is all-dataset only")
+            if not discovered(source, datasets): mark(args.run_root, "profiles", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            manifest = args.run_root / "profiles" / "profile_manifest.json"
+            if manifest.is_file() and json.loads(manifest.read_text()).get("status") == "SUCCESS": mark(args.run_root, "profiles", "SUCCESS", skipped=True); continue
+            execute(args.run_root, "profiles", [py, "scripts/run_d2d_profile_batch.py", "--source-root", str(source), "--output-root", str(args.run_root / "profiles"), "--cpu-id", "0", "--monitor-cpu-id", "1"], args.dry_run)
+        elif stage == "sl":
+            if not discovered(source, datasets): mark(args.run_root, "sl", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            for dataset in datasets:
+                for method in TRAIN_CONDITIONS:
+                    for seed in seeds:
+                        key = f"sl_{dataset}_{method}_{seed}"
+                        if metric_complete(args.run_root / "metrics", dataset, method, seed): mark(args.run_root, key, "SUCCESS", skipped=True); continue
+                        execute(args.run_root, key, [py, "scripts/run_formal.py", "--dataset", dataset, "--method", method, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--device", args.device], args.dry_run)
+        elif stage == "baselines":
+            if not discovered(source, datasets): mark(args.run_root, "baselines", "BLOCKED", reason="discovery stage is incomplete"); raise RuntimeError("BLOCKED: discovery stage is incomplete")
+            for dataset in datasets:
+                for baseline in ("load_balance", "hdc"):
+                    for seed in seeds:
+                        key = f"{baseline}_{dataset}_{seed}"
+                        if metric_complete(args.run_root / "metrics", dataset, baseline, seed): mark(args.run_root, key, "SUCCESS", skipped=True); continue
+                        execute(args.run_root, key, [py, "scripts/run_formal_baseline.py", "--baseline", baseline, "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--results-root", str(args.run_root / "metrics"), "--run-root", str(args.run_root / "baseline_artifacts"), "--device", args.device], args.dry_run)
+        elif stage == "timing":
+            manifest = args.run_root / "profiles" / "profile_manifest.json"
+            if not manifest.is_file(): mark(args.run_root, "timing", "BLOCKED", reason="successful Profile manifest is required"); raise RuntimeError("BLOCKED: successful Profile manifest is required")
+            for dataset in datasets:
+                for seed in seeds:
+                    required = ("isodata", "load_balance", "hdc")
+                    if not all(metric_complete(args.run_root / "metrics", dataset, method, seed) for method in required): mark(args.run_root, f"timing_{dataset}_{seed}", "BLOCKED", reason="missing real metric CSV"); raise RuntimeError(f"BLOCKED: missing real metric CSV for {dataset}/seed_{seed}")
+                    key = f"timing_{dataset}_{seed}"; output = args.run_root / "timing" / dataset / f"seed_{seed}"
+                    if (output / "summary.json").is_file(): mark(args.run_root, key, "SUCCESS", skipped=True); continue
+                    execute(args.run_root, key, [py, "scripts/run_formal_d2d_timing.py", "--dataset", dataset, "--seed", str(seed), "--source-root", str(source), "--performance-root", str(args.run_root / "metrics"), "--profile-manifest", str(manifest), "--output-root", str(output)], args.dry_run)
+        elif stage == "audit":
+            for dataset in datasets:
+                for method in (*TRAIN_CONDITIONS, "load_balance", "hdc"):
+                    for seed in seeds: validate_formal_csv(args.run_root / "metrics" / dataset / method / f"seed_{seed}.csv", 200, 10)
+            mark(args.run_root, "audit", "SUCCESS", datasets=list(datasets), seeds=list(seeds))
+        elif stage == "plots":
+            execute(args.run_root, "plots", [py, "scripts/summarize_formal_results.py", "--results-root", str(args.run_root / "metrics"), "--output-root", str(args.run_root / "reports"), "--require-complete"], args.dry_run)
+    return 0
+
+
+if __name__ == "__main__": raise SystemExit(main())

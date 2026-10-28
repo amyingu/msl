@@ -81,6 +81,9 @@ encoding time; the summary must distinguish it from online time.
    `scripts/validate_d2d_timed_csv.py` remains a development compatibility
    validator only.
 5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
+6. `scripts/run_reproduction.py`: the fresh-run orchestrator. It creates a
+   run-local manifest and source tree, calls only the entrypoints above, and
+   refuses snapshots, development outputs, legacy JSON, and silent overwrites.
 
 Every command must use a distinct result root and preserves a complete valid CSV
 on safe retry. No model checkpoints are required by the formal protocol.

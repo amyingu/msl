@@ -118,6 +118,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--run-root", type=Path, default=DEFAULT_RUNS)
+    parser.add_argument("--datasets", nargs="+", choices=dataset_names())
     parser.add_argument(
         "--from-fingerprints",
         action="store_true",
@@ -133,11 +134,12 @@ def main() -> int:
         parser.error("--from-fingerprints and --from-prepared are mutually exclusive")
     if not 1 <= args.workers <= 4:
         raise ValueError("workers must be between 1 and 4")
-    initial = [dataset for dataset in dataset_names() if not _complete(args.run_root, dataset)]
+    selected = tuple(args.datasets or dataset_names())
+    initial = [dataset for dataset in selected if not _complete(args.run_root, dataset)]
     workers = min(args.workers, max(1, len(initial)))
     context = mp.get_context("spawn")
     while True:
-        pending = [dataset for dataset in dataset_names() if not _complete(args.run_root, dataset)]
+        pending = [dataset for dataset in selected if not _complete(args.run_root, dataset)]
         if not pending:
             break
         active_workers = min(workers, len(pending))
@@ -171,7 +173,7 @@ def main() -> int:
             raise RuntimeError(f"{len(remaining)} discovery jobs still fail with one worker")
         workers -= 1
         print(f"DISCOVERY_FALLBACK next_workers={workers} remaining={len(remaining)}", flush=True)
-    print(f"DISCOVERY_ALL_DONE completed={len(DATASETS)}/{len(DATASETS)}", flush=True)
+    print(f"DISCOVERY_ALL_DONE completed={len(selected)}/{len(selected)}", flush=True)
     return 0
 
 

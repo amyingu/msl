@@ -1,4 +1,8 @@
-"""Formal four-policy D2D trace simulation and time-to-target reporting."""
+"""Reusable event-clock core; legacy JSON publication adapter is below.
+
+CSV-native formal publication uses the clock functions through
+``scripts/run_formal_d2d_timing.py`` and never calls the legacy adapter.
+"""
 
 from __future__ import annotations
 
@@ -589,6 +593,10 @@ def _round_trace(
         row["world_sha256"] = world.digest()
     return results
 
+
+# ---------------------------------------------------------------------------
+# Historical JSON adapter (archival reproduction only; not a formal publisher)
+# ---------------------------------------------------------------------------
 
 def _curve_path(output_root: Path, dataset: str, multiplier: int, seed: int, policy: str) -> Path:
     if policy in ("ours_no_d2d", "ours_d2d"):
