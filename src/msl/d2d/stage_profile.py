@@ -14,6 +14,7 @@ from torch import nn
 
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
 from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
+from msl.d2d.profiling.provenance import runtime_metadata
 from msl.d2d.stages import run_all_stages, run_stage, stage_specs
 from msl.encoders import create_encoder
 from msl.protocol import DATASETS
@@ -43,7 +44,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int]:
+def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int, int]:
     for _ in range(3):
         fn()
     actual = max(1, int(repeats))
@@ -55,7 +56,7 @@ def _time_forward(fn, repeats: int, sampler: FrequencySampler) -> tuple[float, f
         elapsed_ns = time.perf_counter_ns() - started
         frequencies = sampler.stop()
         if elapsed_ns >= 200_000_000 and len(frequencies) >= 3:
-            return elapsed_ns / actual / 1e9, mean_frequency_hz(frequencies), actual
+            return elapsed_ns / actual / 1e9, mean_frequency_hz(frequencies), actual, len(frequencies)
         actual *= 2
 
 
@@ -67,7 +68,7 @@ def _time_backward(
     repeats: int,
     sampler: FrequencySampler,
     require_input_grad: bool,
-) -> tuple[float, float, int]:
+) -> tuple[float, float, int, int]:
     def one():
         encoder.zero_grad(set_to_none=True)
         inp = x.detach().requires_grad_(require_input_grad)
@@ -85,7 +86,7 @@ def _time_backward(
         wall_ns = time.perf_counter_ns() - wall_started
         frequencies = sampler.stop()
         if wall_ns >= 200_000_000 and len(frequencies) >= 3:
-            return measured_ns / actual / 1e9, mean_frequency_hz(frequencies), actual
+            return measured_ns / actual / 1e9, mean_frequency_hz(frequencies), actual, len(frequencies)
         actual *= 2
 
 
@@ -113,9 +114,9 @@ def profile_encoder(
             with torch.no_grad():
                 run_stage(encoder, sid, tensor, lengths)
         gru_like = "gru" in spec.name.lower()
-        t_fwd, fwd_hz, fwd_repeats = _time_forward(fwd, 2 if gru_like else repeats, sampler)
+        t_fwd, fwd_hz, fwd_repeats, fwd_samples = _time_forward(fwd, 2 if gru_like else repeats, sampler)
         t_bwd_repeats = 3 if gru_like else max(4, repeats // 2)
-        t_bwd, bwd_hz, bwd_repeats = _time_backward(
+        t_bwd, bwd_hz, bwd_repeats, bwd_samples = _time_backward(
             encoder,
             lambda t, lng, sid=spec.stage_id: run_stage(encoder, sid, t, lng),
             xin,
@@ -144,6 +145,8 @@ def profile_encoder(
                 "buffer_bytes": _buffer_bytes(spec.module),
                 "forward_repeats": fwd_repeats,
                 "backward_repeats": bwd_repeats,
+                "forward_frequency_samples": fwd_samples,
+                "backward_frequency_samples": bwd_samples,
             }
         )
     return rows
@@ -224,7 +227,14 @@ def main() -> int:
         "monitor_cpu_id": args.monitor_cpu_id,
         "benchmark_affinity": affinity,
         "threading": threading,
-        "environment": {"platform": platform.platform(), "torch": torch.__version__},
+        "environment": runtime_metadata(
+            device="cpu", benchmark_cpu_id=args.cpu_id, monitor_cpu_id=args.monitor_cpu_id
+        ),
+        "frequency_sampling": {
+            "source": "/proc/cpuinfo CPU MHz for benchmark_cpu_id",
+            "interval_ms": 20.0,
+            "minimum_samples": 3,
+        },
         "source_root": str(args.source_root),
         "rows": rows,
     }

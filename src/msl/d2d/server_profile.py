@@ -11,6 +11,7 @@ import torch
 from torch import nn
 
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
+from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
 from msl.hdc.config import HD_DIM, sequence_layout
 from msl.hdc.models import ModalityHDCServer
 from msl.protocol import DATASETS, NUM_CLASSES, scheduling_multipliers
@@ -139,7 +140,21 @@ def main() -> int:
             }
     payload = {
         "protocol": "server-forward-loss-backward-dynamic-slots-no-optimizer-v3",
-        "benchmark_cpu_id": args.cpu_id,
+        "environment": runtime_metadata(device="cpu", benchmark_cpu_id=args.cpu_id),
+        "threading": {
+            "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+            "torch_num_threads": torch.get_num_threads(),
+            "torch_num_interop_threads": torch.get_num_interop_threads(),
+        },
+        "source_root": str(args.source_root),
+        "dataset_sha256": {dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in DATASETS},
+        "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "clustering" / "assignments.csv") for dataset in DATASETS},
+        "model": {
+            "neural": "Stage3Server forward+cross_entropy+backward; no optimizer step",
+            "hdc": "ModalityHDCServer(Stage3Server) forward+cross_entropy+backward; no optimizer step",
+            "token_dimension": 128,
+            "input": "synthetic tensors matching formal batch, budget, slot count and HDC channel configuration",
+        },
         "rows": rows,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)

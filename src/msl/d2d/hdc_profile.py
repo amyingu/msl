@@ -12,6 +12,8 @@ import torch
 from msl.d2d.profiling.frequency import FrequencySampler, mean_frequency_hz
 from msl.d2d.profiling.environment import configure_single_thread, pin_current_process
 from msl.d2d.profiling.output import write_csv
+from msl.d2d.profiling.provenance import runtime_metadata, sha256_file
+from msl.hdc.config import HD_DIM
 from msl.hdc.encoder import MultimodalHDEncoder
 from msl.hdc.train import _encoder_metadata
 from msl.protocol import DATASETS
@@ -132,6 +134,31 @@ def main() -> int:
         )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     write_csv(args.output, rows)
+    provenance = {
+        "protocol": "hdc-forward-cpu-cycles-v2",
+        "environment": runtime_metadata(
+            device="cpu", benchmark_cpu_id=args.cpu_id, monitor_cpu_id=args.monitor_cpu_id
+        ),
+        "threading": {
+            "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
+            "torch_num_threads": torch.get_num_threads(),
+            "torch_num_interop_threads": torch.get_num_interop_threads(),
+        },
+        "frequency_sampling": {
+            "source": "/proc/cpuinfo CPU MHz for benchmark_cpu_id",
+            "interval_ms": 20.0, "minimum_samples": 3,
+        },
+        "source_root": str(args.source_root),
+        "dataset_sha256": {
+            dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in DATASETS
+        },
+        "encoder": "MultimodalHDEncoder static encoding; packed uint8 output payload",
+        "hd_dim": int(HD_DIM),
+        "csv_sha256": sha256_file(args.output),
+    }
+    args.output.with_suffix(args.output.suffix + ".metadata.json").write_text(
+        json.dumps(provenance, indent=2) + "\n", encoding="utf-8"
+    )
     return 0
 
 

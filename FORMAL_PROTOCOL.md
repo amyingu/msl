@@ -67,11 +67,16 @@ encoding time; the summary must distinguish it from online time.
 1. `scripts/run_formal.py` / `scripts/run_formal_batch.py`: main six-method SL
    metric CSVs.
 2. `scripts/run_formal_baseline.py`: LB or HDC metric CSVs.
-3. `python -m msl.d2d.stage_profile`, `python -m msl.d2d.server_profile`, and
-   `python -m msl.d2d.hdc_profile`: new, independently versioned profiles.
-4. `scripts/validate_d2d_timed_csv.py`: development validation of four real
-   metric CSVs against frozen event clocks. A formal matrix additionally
-   requires traceable v2 profiles for all datasets and server/HDC profiling.
+3. `scripts/run_d2d_profile_batch.py`: restart-safe, CPU-only builder of all
+   traceable v2 Client, Server and HDC profiles. It writes a digest-checked
+   `profile_manifest.json` and is the sole profile-preparation entrypoint for
+   formal timing publication.
+4. `scripts/run_formal_d2d_timing.py`: CSV-native four-policy timing publisher.
+   It requires the successful profile manifest and validated real metric CSVs;
+   it never reads historical convergence JSON. `--development` is required for
+   a short smoke and cannot be mistaken for a formal 200-round result.
+   `scripts/validate_d2d_timed_csv.py` remains a development compatibility
+   validator only.
 5. `scripts/check_formal_results.py`: strict main-SL CSV validation.
 
 Every command must use a distinct result root and preserves a complete valid CSV
