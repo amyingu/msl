@@ -80,8 +80,8 @@ def main() -> int:
     from msl.split_learning.runner import train_formal
 
     for multiplier in multipliers:
-        # M=1 is the main protocol. Larger values are explicit scale ablations.
-        multiplier_metrics = metrics if multiplier == 1 else metrics.parent / "scale" / f"m{multiplier}" / "training"
+        # M is the first result index for all scheduling-scale experiments.
+        multiplier_metrics = metrics / f"M{multiplier}"
         write_schedule_budget(source, multiplier_metrics, names, methods, multiplier)
         for dataset in names:
             for method in methods:

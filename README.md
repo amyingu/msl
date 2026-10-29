@@ -30,13 +30,13 @@ Each prepared dataset contains only the artifacts consumed by later experiments:
 
 ```bash
 python experiment/train.py --dataset uci_har --method isodata --method random --method load_balance --method hdc --seed 101 --device auto --output-root outputs/formal
-# Run the M=1,2,3 scheduling-scale ablation without overwriting M=1.
+# Run the M=1,2,3 scheduling-scale experiment.
 python experiment/train.py --dataset uci_har --clients-per-cluster 1 --clients-per-cluster 2 --clients-per-cluster 3 --device auto --output-root outputs/formal
 ```
 
 Methods are `isodata`, `kmeans_2`, `kmeans_3`, `kmeans_4`, `gmm_bic`, `random`, `load_balance`, and `hdc`. Every neural method uses the same rotating, class-balanced weak-pair order. Clustered methods use stable predicted-cluster slots, lowest-client-ID compatible reference initialization, and within-cluster compatible encoder averaging every ten rounds. Random uses only the ISODATA-discovered count as its sampling budget and performs slot-free mean fusion. LB performs independent ragged-batch training with a non-zero integer workload proportional to each scheduled client's simulated CPU frequency; it has no class-count workload floor, while only its `n_k` prefix masks differ from the shared weak-pair construction. HDC performs independent training with static packed client encoders.
 
-Formal CSVs are written to `outputs/formal/training/<dataset>/<method>/seed_<seed>.csv` with `round,accuracy,macro_f1,weighted_f1`. The matching `schedule_budget.csv` records each method's discovery source, Q-hat, clients-per-cluster, and clients-per-round. The main protocol schedules one client per predicted cluster. The scale ablation uses `--clients-per-cluster 1 --clients-per-cluster 2 --clients-per-cluster 3`; `M=2,3` results are isolated in `outputs/formal/scale/m{2,3}/training/`, while M=1 remains in `training/`. The reusable packed HDC encoding cache is preparation data at `outputs/formal/preparation/hdc/<dataset>/`; it is neither a baseline result nor a reported metric. Short runs are isolated below `outputs/formal/development/` and never treated as formal results.
+Formal CSVs are written to `outputs/formal/training/M{1,2,3}/<dataset>/<method>/seed_<seed>.csv` with `round,accuracy,macro_f1,weighted_f1`. Each M directory has a matching `schedule_budget.csv` recording every method's discovery source, Q-hat, clients-per-cluster, and clients-per-round. The main protocol schedules one client per predicted cluster. The scheduling-scale experiment uses `--clients-per-cluster 1 --clients-per-cluster 2 --clients-per-cluster 3`. The reusable packed HDC encoding cache is preparation data at `outputs/formal/preparation/hdc/<dataset>/`; it is neither a baseline result nor a reported metric. Short runs are isolated below `outputs/formal/development/` and never treated as formal results.
 
 ## 3. Calibrate once, then simulate D2D
 
@@ -70,7 +70,7 @@ python experiment/simulate.py --dataset uci_har --seed 101 --cpu-min-ghz 0.5 --c
 
 Each accepted Owner/Helper/Cut must strictly reduce recomputed complete-round synchronization time. Timing includes Owner prefix, Helper's own task, cut activation, suffix parameters and buffers, suffix output upload, server gradient, Helper suffix backward, cut gradient, suffix parameter gradients, updated buffers, fixed protocol metadata, Owner prefix backward, and one Owner AdamW update. Optimizer state is never transferred. Legal cuts are only after Conv/GRU/Pool or GRU/Pool according to architecture.
 
-Outputs under `outputs/formal/d2d/<dataset>/seed_<seed>/` contain four CSV curves: `ours_no_d2d.csv`, `ours_d2d.csv`, `load_balance.csv`, and `hdc.csv`, plus `ours_d2d_pairings.csv` with the accepted Owner/Helper/Cut records and byte accounting. `--clients-per-cluster 2` and `3` place the corresponding curves under `scale/m2/d2d/` and `scale/m3/d2d/`. Curves contain per-evaluation-window and cumulative time. Both Ours curves use the same ISODATA CSV and therefore have identical classification values. HDC records offline R0 encoding in its cumulative time.
+Outputs under `outputs/formal/d2d/M{1,2,3}/<dataset>/seed_<seed>/` contain four CSV curves: `ours_no_d2d.csv`, `ours_d2d.csv`, `load_balance.csv`, and `hdc.csv`, plus `ours_d2d_pairings.csv` with the accepted Owner/Helper/Cut records and byte accounting. Curves contain per-evaluation-window and cumulative time. Both Ours curves use the same ISODATA CSV and therefore have identical classification values. HDC records offline R0 encoding in its cumulative time.
 
 ## Windows development and Linux formal runs
 

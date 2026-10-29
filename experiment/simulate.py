@@ -83,8 +83,8 @@ def main() -> int:
         "--downlink-bandwidth-mhz", str(args.downlink_bandwidth_mhz),
     ]
     for multiplier in multipliers:
-        multiplier_metrics = metrics if multiplier == 1 else metrics.parent / "scale" / f"m{multiplier}" / "training"
-        multiplier_timing = timing if multiplier == 1 else timing.parent / "scale" / f"m{multiplier}" / "d2d"
+        multiplier_metrics = metrics / f"M{multiplier}"
+        multiplier_timing = timing / f"M{multiplier}"
         for dataset in names:
             for seed in seeds:
                 publish([
