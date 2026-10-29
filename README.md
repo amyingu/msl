@@ -66,7 +66,7 @@ python experiment/simulate.py --dataset uci_har --seed 101 --cpu-min-ghz 0.5 --c
 
 Each accepted Owner/Helper/Cut must strictly reduce recomputed complete-round synchronization time. Timing includes Owner prefix, Helper's own task, cut activation, suffix parameters and buffers, suffix output upload, server gradient, Helper suffix backward, cut gradient, suffix parameter gradients, updated buffers, fixed protocol metadata, Owner prefix backward, and one Owner AdamW update. Optimizer state is never transferred. Legal cuts are only after Conv/GRU/Pool or GRU/Pool according to architecture.
 
-Outputs under `outputs/formal/d2d/<dataset>/seed_<seed>/` contain only four CSV curves: `ours_no_d2d.csv`, `ours_d2d.csv`, `load_balance.csv`, and `hdc.csv`. Both Ours curves use the same ISODATA CSV and therefore have identical classification values. HDC records offline R0 encoding in its cumulative time.
+Outputs under `outputs/formal/d2d/<dataset>/seed_<seed>/` contain four CSV curves: `ours_no_d2d.csv`, `ours_d2d.csv`, `load_balance.csv`, and `hdc.csv`, plus `ours_d2d_pairings.csv` with the accepted Owner/Helper/Cut records and byte accounting. Curves contain per-evaluation-window and cumulative time. Both Ours curves use the same ISODATA CSV and therefore have identical classification values. HDC records offline R0 encoding in its cumulative time.
 
 ## Windows development and Linux formal runs
 
