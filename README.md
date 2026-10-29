@@ -34,7 +34,7 @@ python experiment/train.py --dataset uci_har --method isodata --method random --
 
 Methods are `isodata`, `kmeans_2`, `kmeans_3`, `kmeans_4`, `gmm_bic`, `random`, `load_balance`, and `hdc`. Clustered methods use stable predicted-cluster slots, lowest-client-ID compatible reference initialization, and within-cluster compatible encoder averaging every ten rounds. Random uses only the ISODATA-discovered count as its sampling budget and performs slot-free mean fusion. LB performs independent ragged-batch training with a non-zero integer workload proportional to each scheduled client's simulated CPU frequency; it has no class-count workload floor and rotates the balanced class-prefix order each round. HDC performs independent training with static packed client encoders.
 
-Formal CSVs are written to `outputs/formal/training/<dataset>/<method>/seed_<seed>.csv` with `round,accuracy,macro_f1,weighted_f1`. The only non-CSV training artifact is the reusable packed HDC cache under `outputs/formal/baseline_artifacts/cache/`. Short runs are isolated below `outputs/formal/development/` and never treated as formal results.
+Formal CSVs are written to `outputs/formal/training/<dataset>/<method>/seed_<seed>.csv` with `round,accuracy,macro_f1,weighted_f1`. The reusable packed HDC encoding cache is preparation data at `outputs/formal/preparation/hdc/<dataset>/`; it is neither a baseline result nor a reported metric. Short runs are isolated below `outputs/formal/development/` and never treated as formal results.
 
 ## 3. Calibrate once, then simulate D2D
 

@@ -50,7 +50,9 @@ def main() -> int:
                     result = train_lb(dataset, seed, source, device=args.device, results_root=metrics, rounds=args.rounds, eval_every=args.eval_every)
                     path = Path(result["csv"])
                 else:
-                    result = train_hdc(dataset, "isodata", seed, source, args.output_root / "baseline_artifacts", device=args.device, results_root=metrics, rounds=args.rounds, eval_every=args.eval_every)
+                    # HDC is prepared once from the fixed client split.  Its static
+                    # encoded cache is preparation data, not a training result.
+                    result = train_hdc(dataset, "isodata", seed, source, source, device=args.device, results_root=metrics, rounds=args.rounds, eval_every=args.eval_every)
                     path = Path(result["csv"])
                 validate_formal_csv(path, args.rounds, args.eval_every)
     return 0

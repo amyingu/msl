@@ -154,7 +154,7 @@ def _encode_all(
 
 
 def hdc_cache_path(run_root: Path, dataset: str) -> Path:
-    return Path(run_root) / "cache" / "hdc" / dataset / "encoded.pt"
+    return Path(run_root) / "hdc" / dataset / "encoded.pt"
 
 
 def prepare_hdc_cache(
