@@ -24,7 +24,8 @@ def apply_prefix_workload(weak: WeakBatch, n_of: dict[str, int]) -> WeakBatch:
 class InterleavedCommonLabelBinder(CommonLabelBinder):
     """Same M common-label positions as the main protocol, but labels are interleaved.
 
-    Any prefix 0..n_k-1 has per-class counts that differ by at most one.
+    Any prefix 0..n_k-1 has per-class counts that differ by at most one. The
+    starting class rotates each round so short prefixes remain fair over time.
     """
 
     def bind(self, selected_clients) -> WeakBatch:
@@ -36,7 +37,9 @@ class InterleavedCommonLabelBinder(CommonLabelBinder):
         common_labels = sorted(set.intersection(*label_sets)) if label_sets else []
         if not common_labels:
             return WeakBatch(client_ids, [], {}, [], None, [], torch.zeros((0, 0), dtype=torch.bool), True)
-        targets = interleaved_targets(common_labels, self.batch_size)
+        start = self.remainder_cursor % len(common_labels)
+        targets = interleaved_targets(common_labels, self.batch_size, start=start)
+        self.remainder_cursor = (start + 1) % len(common_labels)
         per_label_counts = {int(label): int(targets.count(int(label))) for label in common_labels}
         samples, lengths = [], []
         for client in selected_clients:

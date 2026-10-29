@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import math
 
-from msl.protocol import NUM_CLASSES
 
-
-def interleaved_targets(common_labels: list[int], batch_size: int) -> list[int]:
+def interleaved_targets(common_labels: list[int], batch_size: int, start: int = 0) -> list[int]:
     labels = [int(v) for v in common_labels]
     if not labels:
         raise ValueError("common_labels must be non-empty")
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
+    offset = int(start) % len(labels)
+    labels = labels[offset:] + labels[:offset]
     out: list[int] = []
     while len(out) < batch_size:
         for label in labels:
@@ -37,7 +37,9 @@ def assign_n_k(capabilities: dict[str, float], selected: list[str], batch_size: 
 
 
 def n_min_for_dataset(dataset: str) -> int:
-    return int(NUM_CLASSES[dataset])
+    """A scheduled client has work, but class count never changes its load."""
+    del dataset
+    return 1
 
 
 def token_coverage(mask_rows: int, n_of: dict[str, int]) -> float:
