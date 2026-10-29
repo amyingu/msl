@@ -81,6 +81,8 @@ def valid_stage(path: Path, dataset: str) -> bool:
             and env["code_revision"]
             and all(row.get("checkpoint_sha256") and row.get("dataset_sha256") for row in rows)
             and all(int(row.get("forward_frequency_samples", 0)) >= 3 and int(row.get("backward_frequency_samples", 0)) >= 3 for row in rows)
+            and all(float(row.get("optimizer_cycles_per_sample", 0.0)) >= 0.0 for row in rows)
+            and any(float(row.get("optimizer_cycles_per_sample", 0.0)) > 0.0 for row in rows)
         )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError, OSError):
         return False
@@ -89,7 +91,7 @@ def valid_stage(path: Path, dataset: str) -> bool:
 def valid_server(path: Path, datasets: tuple[str, ...]) -> bool:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-        return set(value["rows"]) == set(datasets) and bool(value["environment"]["code_revision"]) and bool(value["dataset_sha256"])
+        return value["protocol"] == "server-forward-loss-backward-adamw-dynamic-slots-v4" and set(value["rows"]) == set(datasets) and bool(value["environment"]["code_revision"]) and bool(value["dataset_sha256"])
     except (KeyError, TypeError, ValueError, json.JSONDecodeError, OSError):
         return False
 
@@ -107,7 +109,7 @@ def profile_id(rows: list[dict]) -> str:
     """Opaque client-reported compute-profile identifier, not a modality label."""
     material = [
         {key: row[key] for key in (
-            "stage_id", "stage_name", "forward_cycles_per_sample", "backward_cycles_per_sample",
+            "stage_id", "stage_name", "forward_cycles_per_sample", "backward_cycles_per_sample", "optimizer_cycles_per_sample",
             "activation_bytes_per_sample", "gradient_bytes_per_sample", "parameter_bytes", "buffer_bytes",
         )}
         for row in sorted(rows, key=lambda row: int(row["stage_id"]))
@@ -127,7 +129,10 @@ def build_client_reports(source_root: Path, datasets: list[str], profiles: Path)
     hdc_rows = list(__import__("csv").DictReader((profiles / "hdc.csv").open(encoding="utf-8")))
     hdc_by_key = {(row["dataset"], row["modality"]): row for row in hdc_rows}
     for dataset in datasets:
-        rows = json.loads((profiles / f"client_stages_{dataset}.json").read_text())["rows"]
+        rows = [
+            row for row in json.loads((profiles / "client_stages.json").read_text())["rows"]
+            if row["dataset"] == dataset
+        ]
         by_modality = {}
         for row in rows: by_modality.setdefault(str(row["modality"]), []).append(row)
         truth = read_true_modality(source_root / dataset / "formal_modality.csv")
@@ -172,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     profiles.mkdir(parents=True, exist_ok=True)
     stage_paths = []
     for dataset in args.datasets:
-        output = profiles / f".client_stages_{dataset}.json"
+        output = profiles / f"client_stages_{dataset}.json"
         run([sys.executable, "-m", "msl.d2d.measurements.client", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)])
         if not valid_stage(output, dataset):
             raise RuntimeError(f"stage profile failed validation: {dataset}")

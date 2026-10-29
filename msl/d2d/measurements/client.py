@@ -90,6 +90,32 @@ def _time_backward(
         actual *= 2
 
 
+def _time_optimizer(encoder: nn.Module, x: torch.Tensor, lengths, repeats: int, sampler: FrequencySampler) -> tuple[float, float, int, int]:
+    """Measure one real AdamW update after a full encoder backward pass."""
+    optimizer = torch.optim.AdamW(encoder.parameters(), lr=2e-4, weight_decay=1e-4)
+
+    def one() -> int:
+        optimizer.zero_grad(set_to_none=True)
+        y = encoder(x, lengths)
+        torch.autograd.backward(y, torch.ones_like(y))
+        started_ns = time.perf_counter_ns()
+        optimizer.step()
+        return time.perf_counter_ns() - started_ns
+
+    for _ in range(2):
+        one()
+    actual = max(1, int(repeats))
+    while True:
+        sampler.start()
+        wall_started = time.perf_counter_ns()
+        measured_ns = sum(one() for _ in range(actual))
+        wall_ns = time.perf_counter_ns() - wall_started
+        frequencies = sampler.stop()
+        if wall_ns >= 200_000_000 and len(frequencies) >= 3:
+            return measured_ns / actual / 1e9, mean_frequency_hz(frequencies), actual, len(frequencies)
+        actual *= 2
+
+
 def profile_encoder(
     dataset: str,
     modality: str,
@@ -109,6 +135,9 @@ def profile_encoder(
         current = run_stage(encoder, spec.stage_id, current, lengths)
     rows = []
     sampler = FrequencySampler(cpu_id, monitor_cpu_id, interval_ms=20.0)
+    optimizer_s, optimizer_hz, optimizer_repeats, optimizer_samples = _time_optimizer(
+        encoder, x, lengths, max(3, repeats // 2), sampler
+    )
     for spec, xin in zip(stage_specs(encoder), refs):
         def fwd(tensor=xin, sid=spec.stage_id):
             with torch.no_grad():
@@ -139,6 +168,7 @@ def profile_encoder(
                 "backward_seconds_per_batch": t_bwd,
                 "forward_cycles_per_sample": t_fwd * fwd_hz / batch,
                 "backward_cycles_per_sample": t_bwd * bwd_hz / batch,
+                "optimizer_cycles_per_sample": optimizer_s * optimizer_hz / batch if spec.stage_id == len(stage_specs(encoder)) - 1 else 0.0,
                 "activation_bytes_per_sample": _tensor_bytes(y) / batch,
                 "gradient_bytes_per_sample": _tensor_bytes(y) / batch,
                 "parameter_bytes": _param_bytes(spec.module),
@@ -147,6 +177,8 @@ def profile_encoder(
                 "backward_repeats": bwd_repeats,
                 "forward_frequency_samples": fwd_samples,
                 "backward_frequency_samples": bwd_samples,
+                "optimizer_repeats": optimizer_repeats if spec.stage_id == len(stage_specs(encoder)) - 1 else 0,
+                "optimizer_frequency_samples": optimizer_samples if spec.stage_id == len(stage_specs(encoder)) - 1 else 0,
             }
         )
     return rows

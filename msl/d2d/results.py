@@ -21,7 +21,7 @@ from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, c
 from msl.split_learning.common import scheduling_plan
 from msl.evaluation.csv import validate_formal_csv
 
-_TIMED_FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1", "cumulative_time_s")
+_TIMED_FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1", "round_time_s", "cumulative_time_s")
 
 
 def _write_timed_curve(performance_csv: Path, round_seconds: list[float], output: Path, rounds: int, eval_every: int, initial_time_s: float) -> Path:
@@ -35,7 +35,10 @@ def _write_timed_curve(performance_csv: Path, round_seconds: list[float], output
     output.parent.mkdir(parents=True, exist_ok=True); temporary = output.with_suffix(output.suffix + ".tmp")
     with temporary.open("x", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=_TIMED_FIELDS); writer.writeheader()
-        for row in rows: writer.writerow({**row, "cumulative_time_s": cumulative[int(row["round"])]})
+        for row in rows:
+            point = int(row["round"])
+            elapsed = sum(round_seconds[point - eval_every:point]) if point else 0.0
+            writer.writerow({**row, "round_time_s": elapsed, "cumulative_time_s": cumulative[point]})
         handle.flush(); os.fsync(handle.fileno())
     temporary.replace(output); return output
 
@@ -131,13 +134,16 @@ def main(argv: list[str] | None = None) -> int:
     physical_config = _physical_config(args)
     world = assign_physical_world(sorted(groups), args.seed, physical_config, dataset=args.dataset)
     clocks = {"ours_no_d2d": [], "ours_d2d": [], "load_balance": [], "hdc": []}
+    d2d_pairs: list[dict[str, object]] = []
     for round_index in range(1, args.rounds + 1):
         selected = scheduler.sample_round()
-        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
+        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)), optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
         hdc = {client: (float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), float(hdc_catalog[client_reports[client]]["output_bytes_per_sample"])) for client in selected}
         trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, 1, q_hat)
         for policy in clocks:
             clocks[policy].append(float(trace[policy]["round_s"]))
+        for plan in trace["ours_d2d"]["plans"]:
+            d2d_pairs.append({"round": round_index, **plan})
     base = args.performance_root / args.dataset
     performance = {
         "ours_no_d2d": base / "isodata" / f"seed_{args.seed}.csv",
@@ -150,6 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     hdc_preprocessing = max(compute_seconds(float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), sample_count[client], world.frequency_hz[client]) for client in groups)
     initial = {"ours_no_d2d": 0.0, "ours_d2d": 0.0, "load_balance": 0.0, "hdc": hdc_preprocessing}
     timed = write_four_policy_timed_curves(performance, clocks, args.output_root, rounds=args.rounds, eval_every=args.eval_every, initial_times=initial)
+    pair_path = args.output_root / "ours_d2d_pairings.csv"
+    pair_path.parent.mkdir(parents=True, exist_ok=True)
+    fields = ("round", "owner_id", "helper_id", "cut", "owner_arrival_before_s", "owner_arrival_after_s", "forward_sync_before_s", "forward_sync_after_s", "activation_bytes", "suffix_state_bytes", "reverse_parameter_gradient_bytes", "reverse_buffer_bytes", "protocol_bytes", "distance_m")
+    with pair_path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields); writer.writeheader(); writer.writerows(d2d_pairs)
     print(args.output_root)
     return 0
 

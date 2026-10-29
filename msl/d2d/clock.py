@@ -37,6 +37,7 @@ class StageCost:
     gradient_bytes: float
     parameter_bytes: float
     buffer_bytes: float = 0.0
+    optimizer_cycles: float = 0.0
 
 
 def _mean_sample_std(values: list[float]) -> tuple[float | None, float | None]:
@@ -55,6 +56,11 @@ def compute_seconds(cycles_per_sample: float, n_samples: int, frequency_hz: floa
     if float(cycles_per_sample) < 0 or int(n_samples) < 0 or float(frequency_hz) <= 0:
         raise ValueError("invalid compute-clock input")
     return float(cycles_per_sample) * int(n_samples) / float(frequency_hz)
+
+
+def optimizer_seconds(stages: list[StageCost], n_samples: int, frequency_hz: float) -> float:
+    """One owner-local AdamW update; optimizer state never leaves the owner."""
+    return compute_seconds(sum(stage.optimizer_cycles for stage in stages), n_samples, frequency_hz)
 
 
 def _read_csv_map(path: Path, value_key: str, method: str | None = None) -> dict[str, int]:
@@ -301,8 +307,6 @@ def plan_scheduled_help(
                     after, trial_bars, trial_plans = _forward_schedule(
                         selected, stages_of, n_of, world, round_index, trial
                     )
-                    if after >= current_sync - 1e-12:
-                        continue
                     trial_backward, _ = _backward_schedule(
                         selected, stages_of, n_of, world, round_index, trial_plans
                     )
@@ -316,6 +320,9 @@ def plan_scheduled_help(
             break
         (_total, current_sync, owner, helper, _cut), assignments, bars, plans, current_backward = best
         current_total = current_sync + current_backward
+        # The next greedy decision sees the candidate-specific event clock,
+        # never the stale baseline completion times.
+        own_arrival = {client_id: bars[client_id].arrival_seconds for client_id in selected}
         available.remove(owner)
         available.remove(helper)
     return current_sync, bars, plans if assignments else [], PairingStats(
@@ -355,7 +362,7 @@ def _backward_schedule(
             sum(stage.backward_cycles for stage in stages_of[client_id]),
             n_of[client_id],
             world.frequency_hz[client_id],
-        )
+        ) + optimizer_seconds(stages_of[client_id], n_of[client_id], world.frequency_hz[client_id])
         for client_id in selected
         if client_id not in paired
     ]
@@ -370,7 +377,7 @@ def _backward_schedule(
             sum(stage.backward_cycles for stage in helper_stages),
             n_of[helper],
             world.frequency_hz[helper],
-        )
+        ) + optimizer_seconds(helper_stages, n_of[helper], world.frequency_hz[helper])
         suffix_compute = compute_seconds(
             sum(stage.backward_cycles for stage in owner_stages[cut + 1 :]),
             n_of[owner],
@@ -406,7 +413,7 @@ def _backward_schedule(
         for plan in plans:
             completion.append(
                 max(
-                    reverse_done[f"reverse:{plan.owner_id}"] + prefix_compute[plan.owner_id],
+                    reverse_done[f"reverse:{plan.owner_id}"] + prefix_compute[plan.owner_id] + optimizer_seconds(owner_stages, n_of[owner], world.frequency_hz[owner]),
                     helper_own_done[plan.owner_id],
                 )
             )

@@ -27,17 +27,19 @@ def _one_neural(dataset: str, budget: int, num_slots: int) -> float:
     spec = DATASETS[dataset]
     batch = int(spec["batch_size"])
     server = Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]), num_slots=num_slots)
+    optimizer = torch.optim.AdamW(server.parameters(), lr=2e-4, weight_decay=1e-4)
     tokens = torch.randn(batch, budget, 128, requires_grad=True)
     mask = torch.ones(batch, budget, dtype=torch.bool)
     groups = torch.arange(budget) % num_slots
     labels = torch.arange(batch) % NUM_CLASSES[dataset]
     logits = server(tokens, mask, groups)
     nn.functional.cross_entropy(logits, labels).backward()
-    server.zero_grad(set_to_none=True)
+    optimizer.step(); optimizer.zero_grad(set_to_none=True)
     tokens.grad = None
     started = time.perf_counter_ns()
     logits = server(tokens, mask, groups)
     nn.functional.cross_entropy(logits, labels).backward()
+    optimizer.step()
     elapsed = time.perf_counter_ns() - started
     return elapsed / 1e9
 
@@ -60,14 +62,16 @@ def _one_hdc(dataset: str, channel_counts: list[int], num_slots: int) -> float:
         Stage3Server(NUM_CLASSES[dataset], float(spec["dropout"]), num_slots=num_slots),
         hd_dim=HD_DIM,
     )
+    optimizer = torch.optim.AdamW(server.parameters(), lr=2e-4, weight_decay=1e-4)
     payloads = [torch.randint(0, 256, (batch, channels, HD_DIM // 8), dtype=torch.uint8) for channels in channel_counts]
     mask = torch.ones(batch, budget, dtype=torch.bool)
     groups = torch.arange(budget) % num_slots
     labels = torch.arange(batch) % NUM_CLASSES[dataset]
     nn.functional.cross_entropy(server(payloads, mask, groups), labels).backward()
-    server.zero_grad(set_to_none=True)
+    optimizer.step(); optimizer.zero_grad(set_to_none=True)
     started = time.perf_counter_ns()
     nn.functional.cross_entropy(server(payloads, mask, groups), labels).backward()
+    optimizer.step()
     elapsed = time.perf_counter_ns() - started
     return elapsed / 1e9
 
@@ -140,7 +144,7 @@ def main() -> int:
                 "hdc": hdc,
             }
     payload = {
-        "protocol": "server-forward-loss-backward-dynamic-slots-no-optimizer-v3",
+        "protocol": "server-forward-loss-backward-adamw-dynamic-slots-v4",
         "environment": runtime_metadata(device="cpu", benchmark_cpu_id=args.cpu_id),
         "threading": {
             "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
@@ -151,8 +155,8 @@ def main() -> int:
         "dataset_sha256": {dataset: sha256_file(args.source_root / dataset / "dataset.pt") for dataset in args.datasets},
         "assignment_sha256": {dataset: sha256_file(args.source_root / dataset / "discovery" / "assignments.csv") for dataset in args.datasets},
         "model": {
-            "neural": "Stage3Server forward+cross_entropy+backward; no optimizer step",
-            "hdc": "ModalityHDCServer(Stage3Server) forward+cross_entropy+backward; no optimizer step",
+            "neural": "Stage3Server forward+cross_entropy+backward+AdamW step",
+            "hdc": "ModalityHDCServer(Stage3Server) forward+cross_entropy+backward+AdamW step",
             "token_dimension": 128,
             "input": "synthetic tensors matching formal batch, budget, slot count and HDC channel configuration",
         },

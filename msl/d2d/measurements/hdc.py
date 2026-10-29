@@ -52,7 +52,7 @@ def profile_hdc_dataset(
 ) -> list[dict]:
     spec = DATASETS[dataset]
     dest = output_root / dataset
-    partition = json.loads((dest / "partition" / "partition.json").read_text())
+    partition = json.loads((dest / "partition.json").read_text())
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     metadata = _encoder_metadata(dataset, payload, partition)
     train = payload["train"]
