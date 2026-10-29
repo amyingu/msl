@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, dataset_names
+from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, dataset_names, scheduling_multipliers
 
 
 def parse_args() -> argparse.Namespace:
@@ -18,6 +18,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--stage", choices=("profile", "timing"), default="timing")
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
+    parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), action="append", help="repeat to run scale ablations")
     parser.add_argument("--results-root", type=Path)
     parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
     parser.add_argument("--profile-root", type=Path)
@@ -31,10 +32,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cpu-max-ghz", type=float, default=2.0)
     parser.add_argument("--d2d-radius-m", type=float, default=4.0)
     parser.add_argument("--d2d-carrier-ghz", type=float, default=60.0)
-    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=1.0)
+    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=2.16)
     parser.add_argument("--d2d-transmit-power-dbm", type=float, default=10.0)
-    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=100.0)
-    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=100.0)
+    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=400.0)
+    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=400.0)
     return parser.parse_args()
 
 
@@ -42,6 +43,7 @@ def main() -> int:
     args = parse_args()
     names = tuple(args.dataset or dataset_names())
     seeds = tuple(args.seed or SEEDS)
+    multipliers = tuple(args.clients_per_cluster or (1,))
     source = args.output_root / "preparation"
     profile_root = args.profile_root or args.output_root / "profiles"
     profile_manifest = args.profile_manifest or profile_root / "profile_manifest.json"
@@ -80,16 +82,20 @@ def main() -> int:
         "--uplink-bandwidth-mhz", str(args.uplink_bandwidth_mhz),
         "--downlink-bandwidth-mhz", str(args.downlink_bandwidth_mhz),
     ]
-    for dataset in names:
-        for seed in seeds:
-            publish([
-                "--dataset", dataset, "--seed", str(seed),
-                "--source-root", str(source), "--performance-root", str(metrics),
-                "--profile-manifest", str(profile_manifest),
-                "--output-root", str(timing / dataset / f"seed_{seed}"),
-                "--rounds", str(args.rounds), "--eval-every", str(args.eval_every),
-                *(["--development"] if development else []), *physical,
-            ])
+    for multiplier in multipliers:
+        multiplier_metrics = metrics if multiplier == 1 else metrics.parent / "scale" / f"m{multiplier}" / "training"
+        multiplier_timing = timing if multiplier == 1 else timing.parent / "scale" / f"m{multiplier}" / "d2d"
+        for dataset in names:
+            for seed in seeds:
+                publish([
+                    "--dataset", dataset, "--seed", str(seed),
+                    "--source-root", str(source), "--performance-root", str(multiplier_metrics),
+                    "--profile-manifest", str(profile_manifest),
+                    "--output-root", str(multiplier_timing / dataset / f"seed_{seed}"),
+                    "--rounds", str(args.rounds), "--eval-every", str(args.eval_every),
+                    "--clients-per-cluster", str(multiplier),
+                    *(["--development"] if development else []), *physical,
+                ])
     return 0
 
 

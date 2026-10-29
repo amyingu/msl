@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import torch
 
-from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
+from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, scheduling_multipliers
 from msl.device import resolve_device
 from msl.datasets.pipeline import read_true_modality, test_payload
 from msl.split_learning.common import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
@@ -20,10 +20,13 @@ FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1")
 
 def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  results_root: Path, device: str = "auto", *, rounds: int = ROUNDS,
-                 eval_every: int = EVAL_EVERY) -> Path:
+                 eval_every: int = EVAL_EVERY, multiplier: int = 1) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
     spec = DATASETS[dataset]
+    multiplier = int(multiplier)
+    if multiplier not in scheduling_multipliers():
+        raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
     if output.exists():
@@ -52,7 +55,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         # ISODATA provides only the scalar B budget, never a client-to-cluster
         # mapping. Random uses slot-free uniform mean fusion.
         isodata_assignments = _load_assignments(dest / "discovery" / "assignments.csv", "isodata")
-        budget = len(set(isodata_assignments.values()))
+        budget = multiplier * len(set(isodata_assignments.values()))
         if budget <= 0:
             raise RuntimeError("ISODATA produced no scheduling budget")
         groups = None
@@ -60,7 +63,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         scheduler = RandomScheduler(sorted(clients), budget, seed)
     else:
         groups = discovered
-        _, budget = scheduling_plan(condition, 1, groups)
+        _, budget = scheduling_plan(condition, multiplier, groups)
         slot_count = len(set(groups.values()))
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
     # Random retains its separately defined protocol. Clustered methods share

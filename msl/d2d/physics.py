@@ -24,7 +24,7 @@ def _positive(mapping: dict, key: str, owner: str) -> float:
 
 def validate_config(config: dict) -> dict:
     """Reject incomplete physical parameters and protocol drift."""
-    if config.get("config_version") != "d2d-physical-links-3.1":
+    if config.get("config_version") != "d2d-physical-links-3.2":
         raise ValueError("unsupported D2D config_version")
     if config.get("discovery") != "isodata":
         raise ValueError("D2D discovery must be isodata")

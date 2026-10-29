@@ -16,7 +16,7 @@ from msl.d2d.profiles import validate_profile_compatibility
 from msl.d2d.clock import StageCost
 from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds
 from msl.d2d.wireless import assign_physical_world
-from msl.protocol import EVAL_EVERY, ROUNDS
+from msl.protocol import EVAL_EVERY, ROUNDS, scheduling_multipliers
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.common import scheduling_plan
 from msl.evaluation.csv import validate_formal_csv
@@ -104,10 +104,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cpu-max-ghz", type=float, default=2.0)
     parser.add_argument("--d2d-radius-m", type=float, default=4.0)
     parser.add_argument("--d2d-carrier-ghz", type=float, default=60.0)
-    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=1.0)
+    parser.add_argument("--d2d-bandwidth-ghz", type=float, default=2.16)
     parser.add_argument("--d2d-transmit-power-dbm", type=float, default=10.0)
-    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=1.0)
-    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=20.0)
+    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=400.0)
+    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=400.0)
+    parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), default=1)
     args = parser.parse_args(argv)
     if not args.development and (args.rounds != ROUNDS or args.eval_every != EVAL_EVERY):
         raise ValueError("formal timing requires the frozen 200-round, 10-round-evaluation protocol")
@@ -119,9 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     validate_profile_compatibility(args.source_root, args.dataset, Path(profiles["client_stages"]))
     source = args.source_root / args.dataset
     groups = canonicalize_groups(_read_csv_map(source / "discovery" / "assignments.csv", "pred_cluster", method="isodata"))
-    q_hat, budget = scheduling_plan("isodata", 1, groups)
+    multiplier = int(args.clients_per_cluster)
+    q_hat, budget = scheduling_plan("isodata", multiplier, groups)
     profiled_server = json.loads(Path(profiles["server"]).read_text(encoding="utf-8"))["rows"]
-    if int(profiled_server[args.dataset]["M1"]["q_hat"]) != q_hat:
+    if int(profiled_server[args.dataset][f"M{multiplier}"]["q_hat"]) != q_hat:
         raise ValueError("server Profile slot count is incompatible with current ISODATA discovery")
     scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, args.seed)
     reports = json.loads(Path(profiles["client_reports"]).read_text(encoding="utf-8"))
@@ -139,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         selected = scheduler.sample_round()
         stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)), optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
         hdc = {client: (float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), float(hdc_catalog[client_reports[client]]["output_bytes_per_sample"])) for client in selected}
-        trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, 1, q_hat)
+        trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, multiplier, q_hat)
         for policy in clocks:
             clocks[policy].append(float(trace[policy]["round_s"]))
         for plan in trace["ours_d2d"]["plans"]:

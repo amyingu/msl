@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names
+from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers
 
 METHODS = (*TRAIN_CONDITIONS, "load_balance", "hdc")
 
@@ -20,6 +20,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", choices=SEEDS, type=int, action="append")
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
+    parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), action="append", help="repeat to run scale ablations")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
     return parser.parse_args()
@@ -30,6 +31,7 @@ def main() -> int:
     names = tuple(args.dataset or dataset_names())
     methods = tuple(args.method or METHODS)
     seeds = tuple(args.seed or SEEDS)
+    multipliers = tuple(args.clients_per_cluster or (1,))
     source = args.output_root / "preparation"
     metrics = args.output_root / "training"
     if args.rounds != ROUNDS or args.eval_every != EVAL_EVERY:
@@ -41,20 +43,21 @@ def main() -> int:
     from msl.evaluation.csv import validate_formal_csv
     from msl.split_learning.runner import train_formal
 
-    for dataset in names:
-        for method in methods:
-            for seed in seeds:
-                if method in TRAIN_CONDITIONS:
-                    path = train_formal(dataset, method, seed, source, metrics, args.device, rounds=args.rounds, eval_every=args.eval_every)
-                elif method == "load_balance":
-                    result = train_lb(dataset, seed, source, device=args.device, results_root=metrics, rounds=args.rounds, eval_every=args.eval_every)
-                    path = Path(result["csv"])
-                else:
-                    # HDC is prepared once from the fixed client split.  Its static
-                    # encoded cache is preparation data, not a training result.
-                    result = train_hdc(dataset, "isodata", seed, source, source, device=args.device, results_root=metrics, rounds=args.rounds, eval_every=args.eval_every)
-                    path = Path(result["csv"])
-                validate_formal_csv(path, args.rounds, args.eval_every)
+    for multiplier in multipliers:
+        # M=1 is the main protocol. Larger values are explicit scale ablations.
+        multiplier_metrics = metrics if multiplier == 1 else metrics.parent / "scale" / f"m{multiplier}" / "training"
+        for dataset in names:
+            for method in methods:
+                for seed in seeds:
+                    if method in TRAIN_CONDITIONS:
+                        path = train_formal(dataset, method, seed, source, multiplier_metrics, args.device, multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
+                    elif method == "load_balance":
+                        result = train_lb(dataset, seed, source, device=args.device, multiplier=multiplier, results_root=multiplier_metrics, rounds=args.rounds, eval_every=args.eval_every)
+                        path = Path(result["csv"])
+                    else:
+                        result = train_hdc(dataset, "isodata", seed, source, source, device=args.device, multiplier=multiplier, results_root=multiplier_metrics, rounds=args.rounds, eval_every=args.eval_every)
+                        path = Path(result["csv"])
+                    validate_formal_csv(path, args.rounds, args.eval_every)
     return 0
 
 
