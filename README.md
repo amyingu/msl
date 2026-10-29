@@ -58,7 +58,7 @@ T_transmit = 8 * transferred_bytes / link_rate_bps
 
 This is a modeling assumption: effective work is calibrated on one reference processor, while heterogeneous edge clients are represented mainly by frozen 0.3-2.0 GHz frequencies. It is not a claim that every physical terminal was measured.
 
-Frozen defaults are a 4 m D2D radius, 60 GHz carrier, 1 GHz D2D bandwidth, server FDMA, Rayleigh fading, and 0.3-2.0 GHz CPUs. Sensitivity parameters can be overridden explicitly:
+Frozen defaults are a 4 m D2D radius, 60 GHz carrier, 1 GHz D2D bandwidth, 100 MHz uplink/downlink server FDMA, Rayleigh fading, and 0.3-2.0 GHz CPUs. The 100 MHz NR client-server channel keeps the study focused on heterogeneous edge computation; 60 GHz D2D remains explicitly modeled, including all state and gradient transfers. Sensitivity parameters can be overridden explicitly:
 
 ```bash
 python experiment/simulate.py --dataset uci_har --seed 101 --cpu-min-ghz 0.5 --cpu-max-ghz 1.8 --d2d-bandwidth-ghz 0.8

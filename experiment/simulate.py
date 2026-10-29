@@ -33,8 +33,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--d2d-carrier-ghz", type=float, default=60.0)
     parser.add_argument("--d2d-bandwidth-ghz", type=float, default=1.0)
     parser.add_argument("--d2d-transmit-power-dbm", type=float, default=10.0)
-    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=1.0)
-    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=20.0)
+    parser.add_argument("--uplink-bandwidth-mhz", type=float, default=100.0)
+    parser.add_argument("--downlink-bandwidth-mhz", type=float, default=100.0)
     return parser.parse_args()
 
 
