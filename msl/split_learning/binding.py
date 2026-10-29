@@ -44,14 +44,28 @@ class CommonLabelBinder:
         if not common_labels:
             return WeakBatch(client_ids, [], {}, [], None, [], torch.zeros((0, 0), dtype=torch.bool), True)
 
-        per_label_counts = self._allocate_counts(common_labels)
-        targets_cpu = torch.tensor(
-            [label for label in common_labels for _ in range(per_label_counts[int(label)])],
-            dtype=torch.long,
-        )
+        # Every policy uses the same cyclic, class-balanced target order.  In
+        # particular, a ragged LB prefix is not given a label-order advantage
+        # over the full-batch neural policies.
+        start = self.remainder_cursor % len(common_labels)
+        ordered_labels = common_labels[start:] + common_labels[:start]
+        targets = [ordered_labels[index % len(ordered_labels)] for index in range(self.batch_size)]
+        self.remainder_cursor = (start + 1) % len(common_labels)
+        per_label_counts = {int(label): int(targets.count(int(label))) for label in common_labels}
+        targets_cpu = torch.tensor(targets, dtype=torch.long)
         samples, lengths = [], []
         for client in selected_clients:
-            pick = torch.cat([self._sample_label_indices(client.labels, label, per_label_counts[int(label)]) for label in common_labels])
+            pools = {
+                int(label): self._sample_label_indices(client.labels, int(label), per_label_counts[int(label)])
+                for label in common_labels
+            }
+            cursor = {int(label): 0 for label in common_labels}
+            picked_indices = []
+            for label in targets:
+                label = int(label)
+                picked_indices.append(int(pools[label][cursor[label]].item()))
+                cursor[label] += 1
+            pick = torch.tensor(picked_indices, dtype=torch.long)
             target_device = _module_device(client.encoder)
             samples.append(_move_batch(client.samples[pick], target_device))
             lengths.append(None if client.sequence_lengths is None else _move_batch(client.sequence_lengths[pick], target_device))
@@ -66,17 +80,6 @@ class CommonLabelBinder:
             torch.ones((self.batch_size, len(client_ids)), dtype=torch.bool, device=device),
             False,
         )
-
-    def _allocate_counts(self, common_labels: list[int]) -> dict[int, int]:
-        count = len(common_labels)
-        base, remainder = divmod(self.batch_size, count)
-        counts = {int(label): int(base) for label in common_labels}
-        if remainder:
-            rotated = common_labels[self.remainder_cursor % count :] + common_labels[: self.remainder_cursor % count]
-            for label in rotated[:remainder]:
-                counts[int(label)] += 1
-            self.remainder_cursor = (self.remainder_cursor + remainder) % count
-        return counts
 
     def _sample_label_indices(self, labels: torch.Tensor, label: int, count: int) -> torch.Tensor:
         candidates = torch.nonzero(labels.detach().cpu().long() == int(label), as_tuple=False).reshape(-1)
