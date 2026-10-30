@@ -96,13 +96,15 @@ def valid_server(path: Path, datasets: tuple[str, ...]) -> bool:
         return False
 
 
-def valid_hdc(path: Path) -> bool:
+def hdc_provenance(path: Path) -> dict:
     try:
         metadata = json.loads(path.with_suffix(path.suffix + ".metadata.json").read_text(encoding="utf-8"))
         rows = path.read_text(encoding="utf-8").splitlines()
-        return len(rows) > 1 and metadata["csv_sha256"] == sha256_file(path) and bool(metadata["environment"]["code_revision"])
+        if len(rows) <= 1 or metadata["csv_sha256"] != sha256_file(path) or not metadata["environment"]["code_revision"]:
+            raise ValueError("invalid HDC profile provenance")
+        return metadata
     except (KeyError, TypeError, ValueError, json.JSONDecodeError, OSError):
-        return False
+        raise RuntimeError(f"HDC profile failed validation: {path}") from None
 
 
 def profile_id(rows: list[dict]) -> str:
@@ -117,7 +119,7 @@ def profile_id(rows: list[dict]) -> str:
     return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def build_client_reports(source_root: Path, datasets: list[str], profiles: Path) -> Path:
+def build_client_reports(source_root: Path, measurements: Path, simulation: Path, datasets: list[str]) -> Path:
     """Publish only opaque, client-reportable compute/communication profiles.
 
     The offline builder uses the immutable partition to associate each stored
@@ -126,11 +128,11 @@ def build_client_reports(source_root: Path, datasets: list[str], profiles: Path)
     opaque compute-profile IDs.
     """
     stage_catalog, hdc_catalog, reports = {}, {}, {}
-    hdc_rows = list(__import__("csv").DictReader((profiles / "hdc.csv").open(encoding="utf-8")))
+    hdc_rows = list(__import__("csv").DictReader((measurements / "hdc.csv").open(encoding="utf-8")))
     hdc_by_key = {(row["dataset"], row["modality"]): row for row in hdc_rows}
     for dataset in datasets:
         rows = [
-            row for row in json.loads((profiles / "client_stages.json").read_text())["rows"]
+            row for row in json.loads((measurements / "client_stages.json").read_text())["rows"]
             if row["dataset"] == dataset
         ]
         by_modality = {}
@@ -150,7 +152,7 @@ def build_client_reports(source_root: Path, datasets: list[str], profiles: Path)
                 "output_bytes_per_sample": float(hdc["output_bytes_per_sample"]),
             })
             reports[dataset][str(client_id)] = identifier
-    output = profiles / "client_compute_reports.json"
+    output = simulation / "client_compute_reports.json"
     atomic_json(output, {
         "protocol": "client-reported-opaque-compute-profile-v1",
         "clients": reports, "stage_catalog": stage_catalog, "hdc_catalog": hdc_catalog,
@@ -174,29 +176,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hdc-repeats", type=int, default=3)
     args = parser.parse_args(argv)
     profiles = args.output_root
-    profiles.mkdir(parents=True, exist_ok=True)
+    measurements, simulation = profiles / "measurements", profiles / "simulation"
+    measurements.mkdir(parents=True, exist_ok=True)
+    simulation.mkdir(parents=True, exist_ok=True)
     stage_paths = []
     for dataset in args.datasets:
-        output = profiles / f"client_stages_{dataset}.json"
+        output = measurements / f".client_stages_{dataset}.json"
         run([sys.executable, "-m", "msl.d2d.measurements.client", "--source-root", str(args.source_root), "--dataset", dataset, "--output", str(output), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.stage_repeats)])
         if not valid_stage(output, dataset):
             raise RuntimeError(f"stage profile failed validation: {dataset}")
         stage_paths.append(output)
     stage_payloads = [json.loads(path.read_text()) for path in stage_paths]
     merged = dict(stage_payloads[0]); merged["rows"] = [row for payload in stage_payloads for row in payload["rows"]]
-    atomic_json(profiles / "client_stages.json", merged)
+    client_stages = measurements / "client_stages.json"
+    atomic_json(client_stages, merged)
     for path in stage_paths:
         path.unlink()
-    server, hdc = profiles / "server.json", profiles / "hdc.csv"
+    server, hdc = measurements / "server.json", measurements / "hdc.csv"
     run([sys.executable, "-m", "msl.d2d.measurements.server", "--source-root", str(args.source_root), "--output", str(server), "--cpu-id", str(args.cpu_id), "--repeats", str(args.server_repeats), "--datasets", *args.datasets])
     if not valid_server(server, tuple(args.datasets)):
         raise RuntimeError("server profile failed validation")
     run([sys.executable, "-m", "msl.d2d.measurements.hdc", "--source-root", str(args.source_root), "--output", str(hdc), "--cpu-id", str(args.cpu_id), "--monitor-cpu-id", str(args.monitor_cpu_id), "--repeats", str(args.hdc_repeats), "--datasets", *args.datasets])
-    if not valid_hdc(hdc):
-        raise RuntimeError("HDC profile failed validation")
-    reports = build_client_reports(args.source_root, list(args.datasets), profiles)
-    manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "calibration_source_root": str(args.source_root.resolve()), "profiles": {"client_stages": "client_stages.json", "client_reports": "client_compute_reports.json", "server": "server.json", "hdc": "hdc.csv"}, "sha256": {"client_stages": sha256_file(profiles / "client_stages.json"), "client_reports": sha256_file(reports), "server": sha256_file(server), "hdc": sha256_file(hdc)}}
-    atomic_json(profiles / "profile_manifest.json", manifest)
+    provenance = hdc_provenance(hdc)
+    hdc.with_suffix(hdc.suffix + ".metadata.json").unlink()
+    reports = build_client_reports(args.source_root, measurements, simulation, list(args.datasets))
+    manifest = {"status": "SUCCESS", "protocol": "formal-d2d-profile-manifest-v1", "calibration_source_root": str(args.source_root.resolve()), "profiles": {"client_stages": "measurements/client_stages.json", "client_reports": "simulation/client_compute_reports.json", "server": "measurements/server.json", "hdc": "measurements/hdc.csv"}, "sha256": {"client_stages": sha256_file(client_stages), "client_reports": sha256_file(reports), "server": sha256_file(server), "hdc": sha256_file(hdc)}, "hdc_provenance": provenance}
+    atomic_json(profiles / "manifest.json", manifest)
     return 0
 
 

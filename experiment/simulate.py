@@ -46,7 +46,7 @@ def main() -> int:
     multipliers = tuple(args.clients_per_cluster or (1,))
     source = args.output_root / "preparation"
     profile_root = args.profile_root or args.output_root / "profiles"
-    profile_manifest = args.profile_manifest or profile_root / "profile_manifest.json"
+    profile_manifest = args.profile_manifest or profile_root / "manifest.json"
     metrics = args.results_root or args.output_root / "training"
     timing = args.output_root / "d2d"
     development = args.rounds != ROUNDS or args.eval_every != EVAL_EVERY

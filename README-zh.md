@@ -64,14 +64,11 @@ outputs/formal/
 │   │       ├── assignments.csv
 │   │       ├── metrics.csv
 │   │       └── isodata.json
-│   └── hdc/<dataset>/{encoded.pt,encoded.json}
+│   │   └── hdc/{encoded.pt,encoded.json}
 ├── profiles/
-│   ├── client_stages.json
-│   ├── client_compute_reports.json
-│   ├── server.json
-│   ├── hdc.csv
-│   ├── hdc.csv.metadata.json
-│   └── profile_manifest.json
+│   ├── manifest.json
+│   ├── measurements/{client_stages.json,server.json,hdc.csv}
+│   └── simulation/client_compute_reports.json
 ├── training/
 │   └── M1/
 │       ├── schedule_budget.csv
@@ -102,15 +99,15 @@ outputs/formal/
 - `discovery/isodata.json`：本数据集 ISODATA 搜索得到的分裂/合并阈值。
 - `discovery/assignments.csv`：`client_id,method,pred_cluster`。包含 ISODATA、KMeans-2/3/4、GMM+BIC 五种方法的预测簇标签。
 - `discovery/metrics.csv`：独立聚类审计。字段为 `method,q_hat,true_q,q_correct,ari,nmi,hungarian_acc,exact_partition`；仅用于报告发现质量。
-- `hdc/<dataset>/encoded.pt`：静态 HDC 客户端编码缓存；`encoded.json` 记录输入签名、大小与构建时间。它是准备产物，不是训练性能结果。
+- `hdc/encoded.pt`：静态 HDC 客户端编码缓存；`encoded.json` 记录输入签名、大小与构建时间。它是准备产物，不是训练性能结果。
 
 ### `profiles/`：一次校准、多次时间仿真
 
-- `client_stages.json`：每种客户端编码器合法 stage 的前向/反向 cycles/sample、激活/梯度字节、参数/缓冲区字节和优化器开销。
-- `client_compute_reports.json`：按 `client_id` 分发的**不含真实模态名称**的 opaque compute-profile ID，以及 stage/HDC profile catalog。D2D 调度只消费该文件的 ID 和测量值。
-- `server.json`：神经服务器与 HDC 服务器的测量时间，按数据集和 `M1/M2/M3` 分类。
-- `hdc.csv`：静态 HDC 编码的 cycles/sample 与输出字节数；`hdc.csv.metadata.json` 保存其校验摘要。
-- `profile_manifest.json`：Profile 协议版本、来源 preparation 路径、成功状态和每个 Profile 的 SHA256。时间模拟会校验它。
+- `measurements/client_stages.json`：每种客户端编码器合法 stage 的前向/反向 cycles/sample、激活/梯度字节、参数/缓冲区字节和优化器开销。
+- `measurements/server.json`：神经服务器与 HDC 服务器的测量时间，按数据集和 `M1/M2/M3` 分类。
+- `measurements/hdc.csv`：静态 HDC 编码的 cycles/sample 与输出字节数。
+- `simulation/client_compute_reports.json`：按 `client_id` 分发的**不含真实模态名称**的 opaque compute-profile ID，以及 stage/HDC profile catalog。D2D 调度只消费该文件的 ID 和测量值。
+- `manifest.json`：Profile 协议版本、来源 preparation 路径、成功状态、每个 Profile 的 SHA256 和 HDC 校准来源信息。时间模拟会校验它。
 
 Profile 只要架构、合法切分点、输入形状/序列处理、dtype、协议字节和校准环境不变即可复用。改变模拟 CPU 频率或无线参数无需重新 Profile；改变模型或输入则必须重新校准。
 

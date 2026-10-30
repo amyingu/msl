@@ -89,7 +89,7 @@ python experiment/simulate.py --stage profile --dataset uci_har --output-root ou
 python experiment/simulate.py --stage timing --dataset uci_har --seed 101 --output-root outputs/formal
 ```
 
-Profile calibration is explicit and reusable for fixed architectures and input shapes. It measures client legal encoder stages, server work, and HDC encoding once under `profiles/`, with hashes and environment details in `profile_manifest.json`. Timing rejects missing, changed, or incompatible Profiles. Re-profile after a model, input, protocol, or calibration change, not after a seed or a simulated radio/CPU-frequency change.
+Profile calibration is explicit and reusable for fixed architectures and input shapes. It writes `profiles/manifest.json`, immutable measurements under `profiles/measurements/`, and anonymous client mappings under `profiles/simulation/`. Timing rejects missing, changed, or incompatible Profiles. Re-profile after a model, input, protocol, or calibration change, not after a seed or a simulated radio/CPU-frequency change.
 
 Frozen timing uses 0.3–2.0 GHz simulated client CPUs, a 4 m D2D radius, 60 GHz/2.16 GHz D2D links, 400 MHz FDMA server uplink/downlink, and Rayleigh fading. It charges activation, suffix state/buffers, gradients, parameter-gradients, buffers, and protocol bytes. An Owner executes a legal non-empty prefix; a Helper completes its own forward/upload before helping. Greedy Owner–Helper/Cut choices are retained only when the recomputed complete round strictly improves. Owner AdamW state stays local and is updated once.
 

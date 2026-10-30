@@ -93,10 +93,8 @@ def verify_manifest(path: Path, source_root: Path) -> dict:
         if not actual.is_file() or digest(actual) != manifest["sha256"][name]:
             raise ValueError(f"Profile manifest mismatch or missing file: {name}")
     hdc = Path(manifest["profiles"]["hdc"])
-    if not hdc.is_absolute():
-        hdc = path.parent / hdc
-    metadata = json.loads(hdc.with_suffix(hdc.suffix + ".metadata.json").read_text(encoding="utf-8"))
-    if metadata.get("csv_sha256") != digest(hdc):
+    if not hdc.is_absolute(): hdc = path.parent / hdc
+    if manifest.get("hdc_provenance", {}).get("csv_sha256") != digest(hdc):
         raise ValueError("HDC Profile metadata digest mismatch")
     return manifest
 
