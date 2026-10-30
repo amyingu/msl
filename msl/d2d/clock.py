@@ -411,10 +411,14 @@ def _backward_schedule(
     if reverse_flows:
         reverse_done = simulate_d2d_flows(world, reverse_flows)
         for plan in plans:
+            owner = plan.owner_id
+            owner_stages = stages_of[owner]
             completion.append(
                 max(
-                    reverse_done[f"reverse:{plan.owner_id}"] + prefix_compute[plan.owner_id] + optimizer_seconds(owner_stages, n_of[owner], world.frequency_hz[owner]),
-                    helper_own_done[plan.owner_id],
+                    reverse_done[f"reverse:{owner}"]
+                    + prefix_compute[owner]
+                    + optimizer_seconds(owner_stages, n_of[owner], world.frequency_hz[owner]),
+                    helper_own_done[owner],
                 )
             )
     return max(completion, default=0.0), total_d2d_bytes

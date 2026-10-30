@@ -32,6 +32,11 @@ def _write_timed_curve(performance_csv: Path, round_seconds: list[float], output
         raise ValueError("initial_time_s must be finite and non-negative")
     cumulative = [float(initial_time_s)]
     for value in round_seconds: cumulative.append(cumulative[-1] + float(value))
+    if output.exists():
+        raise FileExistsError(
+            f"refusing to overwrite formal timing output: {output}; "
+            "use a fresh --output-root for a new reproduction"
+        )
     output.parent.mkdir(parents=True, exist_ok=True); temporary = output.with_suffix(output.suffix + ".tmp")
     with temporary.open("x", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=_TIMED_FIELDS); writer.writeheader()
@@ -50,6 +55,13 @@ def write_four_policy_timed_curves(performance: dict[str, Path], clocks: dict[st
         raise ValueError("ours_no_d2d and ours_d2d must use identical performance rows")
     initial_times = {name: 0.0 for name in required} if initial_times is None else initial_times
     if set(initial_times) != required: raise ValueError(f"initial_times must contain exactly {sorted(required)}")
+    occupied = [Path(output_root) / f"{name}.csv" for name in required if (Path(output_root) / f"{name}.csv").exists()]
+    if occupied:
+        raise FileExistsError(
+            "refusing to overwrite formal timing output(s): "
+            + ", ".join(str(path) for path in sorted(occupied))
+            + "; use a fresh --output-root for a new reproduction"
+        )
     return {name: _write_timed_curve(Path(performance[name]), clocks[name], Path(output_root) / f"{name}.csv", rounds, eval_every, float(initial_times[name])) for name in sorted(required)}
 
 
@@ -157,8 +169,13 @@ def main(argv: list[str] | None = None) -> int:
     sample_count = {str(row["client_id"]): len(row["sample_indices"]) for row in partition["clients"]}
     hdc_preprocessing = max(compute_seconds(float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), sample_count[client], world.frequency_hz[client]) for client in groups)
     initial = {"ours_no_d2d": 0.0, "ours_d2d": 0.0, "load_balance": 0.0, "hdc": hdc_preprocessing}
-    timed = write_four_policy_timed_curves(performance, clocks, args.output_root, rounds=args.rounds, eval_every=args.eval_every, initial_times=initial)
     pair_path = args.output_root / "ours_d2d_pairings.csv"
+    if pair_path.exists():
+        raise FileExistsError(
+            f"refusing to overwrite formal pairing output: {pair_path}; "
+            "use a fresh --output-root for a new reproduction"
+        )
+    timed = write_four_policy_timed_curves(performance, clocks, args.output_root, rounds=args.rounds, eval_every=args.eval_every, initial_times=initial)
     pair_path.parent.mkdir(parents=True, exist_ok=True)
     fields = ("round", "owner_id", "helper_id", "cut", "owner_arrival_before_s", "owner_arrival_after_s", "forward_sync_before_s", "forward_sync_after_s", "activation_bytes", "suffix_state_bytes", "reverse_parameter_gradient_bytes", "reverse_buffer_bytes", "protocol_bytes", "distance_m")
     with pair_path.open("w", newline="", encoding="utf-8") as handle:
