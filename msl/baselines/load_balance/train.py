@@ -1,17 +1,17 @@
-"""Load-balancing neural baseline: same schedule and Stage3Server, capability-proportional n_k."""
+"""Load-balancing neural baseline: prefix n_k and sample-count aggregation."""
 
 from __future__ import annotations
 
 import statistics
 import time
+from collections import defaultdict
 from pathlib import Path
 
 import torch
 
-from msl.baselines.load_balance.binding import apply_prefix_workload
+from msl.baselines.load_balance.binding import InterleavedCommonLabelBinder, apply_prefix_workload
 from msl.d2d.physics import load_config
 from msl.d2d.wireless import assign_physical_world
-from msl.baselines.load_balance.binding import InterleavedCommonLabelBinder
 from msl.baselines.load_balance.step import ragged_split_learning_step
 from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset, token_coverage
 from msl.datasets.pipeline import read_true_modality, test_payload
@@ -19,18 +19,70 @@ from msl.device import resolve_device
 from msl.protocol import DATASETS, EVAL_EVERY, FUSION_PROTOCOL, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.evaluation.model import evaluate_complete_model
 from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
-from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
+from msl.split_learning.aggregation import initialize_reference_encoders
 from msl.models.server import Stage3Server
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.common import (
-    DYNAMIC_SERVER_INIT_TAG,
     clustered_server_seed,
     _load_clients,
-    evaluation_panels,
     scheduling_plan,
     seed_all,
-    stable_seed,
 )
+
+
+def aggregate_by_encoded_samples(clients_by_id, assignments, encoded_counts: dict[str, int]) -> dict:
+    """Average compatible float tensors by samples encoded since the last sync.
+
+    A client with no encoded samples is left untouched, including its optimizer
+    state. Clients whose parameters are replaced drop their optimizer state.
+    """
+    buckets = defaultdict(list)
+    for client_id, cluster in assignments.items():
+        buckets[int(cluster)].append(str(client_id))
+    stats = {"aggregated": [], "skipped": [], "updated_clients": []}
+    with torch.no_grad():
+        for cluster, member_ids in sorted(buckets.items()):
+            active = [client_id for client_id in member_ids if int(encoded_counts.get(client_id, 0)) > 0]
+            if len(active) < 2:
+                stats["skipped"].append(cluster)
+                continue
+            members = [clients_by_id[client_id] for client_id in active]
+            weights = [float(encoded_counts[client_id]) for client_id in active]
+            states = [member.encoder.state_dict() for member in members]
+            parameter_names = set().union(*(set(dict(member.encoder.named_parameters())) for member in members))
+            changed = set()
+            for key in sorted(set().union(*(set(state) for state in states))):
+                compatible = [(index, state[key]) for index, state in enumerate(states) if key in state]
+                values = [value for _, value in compatible]
+                if (
+                    len(values) < 2
+                    or not all(value.shape == values[0].shape and value.dtype == values[0].dtype for value in values[1:])
+                    or not torch.is_floating_point(values[0])
+                ):
+                    continue
+                weight = torch.tensor(
+                    [weights[index] for index, _ in compatible],
+                    dtype=torch.float64,
+                    device=values[0].device,
+                )
+                if float(weight.sum()) <= 0.0 or bool((weight <= 0).any()):
+                    raise RuntimeError(f"aggregation weight must be positive for cluster {cluster}")
+                stacked = torch.stack([value.to(dtype=torch.float64) for value in values])
+                view = weight.view(-1, *([1] * (stacked.ndim - 1)))
+                mean = (stacked * view).sum(dim=0) / weight.sum()
+                for index, value in compatible:
+                    if int(encoded_counts[active[index]]) <= 0:
+                        raise RuntimeError("refusing to overwrite a client that encoded no samples")
+                    value.copy_(mean.to(dtype=value.dtype, device=value.device))
+                    if key in parameter_names:
+                        changed.add(index)
+            for index in sorted(changed):
+                optimizer = members[index].optimizer
+                if optimizer is not None:
+                    optimizer.state.clear()
+                stats["updated_clients"].append(active[index])
+            (stats["aggregated"] if changed else stats["skipped"]).append(cluster)
+    return stats
 
 def train_lb(
     dataset: str,
@@ -78,6 +130,7 @@ def train_lb(
     steps, curves = [], []
     training_seconds, updates = 0.0, 0
     coverages = []
+    encoded_counts = {str(client_id): 0 for client_id in clients}
 
     def evaluate(round_index: int) -> None:
         metrics = [evaluate_complete_model(server=server, clients_by_id=clients,
@@ -105,6 +158,8 @@ def train_lb(
         started = time.perf_counter()
         ids = scheduler.sample_round()
         n_of = assign_n_k(freq, ids, batch, n_min)
+        if max(int(value) for value in n_of.values()) != batch:
+            raise RuntimeError("fastest scheduled client must encode the full batch")
         weak = binder.bind([clients[c] for c in ids])
         weak = apply_prefix_workload(weak, n_of)
         gids = torch.tensor([fusion_groups[c] for c in ids], device=device_t)
@@ -113,6 +168,9 @@ def train_lb(
             torch.cuda.synchronize(device_t)
         training_seconds += time.perf_counter() - started
         updates += int(step is not None)
+        if step is not None:
+            for client_id, sample in zip(weak.client_ids, weak.samples):
+                encoded_counts[str(client_id)] += int(sample.shape[0])
         coverages.append(token_coverage(batch, n_of))
         covered = len({truth[c][0] for c in ids})
         steps.append(
@@ -126,7 +184,9 @@ def train_lb(
             }
         )
         if round_index % int(eval_every) == 0:
-            aggregate_predicted_clusters(clients, groups)
+            aggregate_by_encoded_samples(clients, groups, encoded_counts)
+            for client_id in encoded_counts:
+                encoded_counts[client_id] = 0
             evaluate(round_index)
     final = {
         **curves[-1],
@@ -136,7 +196,7 @@ def train_lb(
         "budget": budget,
         "multiplier": multiplier,
         "q_hat": q_hat,
-        "protocol": "load_balance_interleaved_dynamic_slots_v2",
+        "protocol": "load_balance_prefix_sample_weighted_v1",
         "fusion_protocol": FUSION_PROTOCOL,
         "fusion_slots": q_hat,
         "slot_source": "discovered_groups",

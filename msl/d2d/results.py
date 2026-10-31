@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     d2d_pairs: list[dict[str, object]] = []
     for round_index in range(1, args.rounds + 1):
         selected = scheduler.sample_round()
-        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)), optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0))) for row in stage_catalog[client_reports[client]]] for client in selected}
+        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)), optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0)), optimizer_batch=int(row["batch_size"])) for row in stage_catalog[client_reports[client]]] for client in selected}
         hdc = {client: (float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), float(hdc_catalog[client_reports[client]]["output_bytes_per_sample"])) for client in selected}
         trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, multiplier, q_hat)
         for policy in clocks:

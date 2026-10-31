@@ -38,6 +38,7 @@ class StageCost:
     parameter_bytes: float
     buffer_bytes: float = 0.0
     optimizer_cycles: float = 0.0
+    optimizer_batch: int = 0
 
 
 def _mean_sample_std(values: list[float]) -> tuple[float | None, float | None]:
@@ -59,8 +60,23 @@ def compute_seconds(cycles_per_sample: float, n_samples: int, frequency_hz: floa
 
 
 def optimizer_seconds(stages: list[StageCost], n_samples: int, frequency_hz: float) -> float:
-    """One owner-local AdamW update; optimizer state never leaves the owner."""
-    return compute_seconds(sum(stage.optimizer_cycles for stage in stages), n_samples, frequency_hz)
+    """One local AdamW step over every parameter. The step does not shrink with n_k.
+
+    Profiled cycles are stored per measurement sample. Multiplying by that
+    measurement batch recovers the full update. Callers without a recorded
+    batch keep the previous per-sample scaling.
+    """
+    cycles = sum(stage.optimizer_cycles for stage in stages)
+    batches = {int(stage.optimizer_batch) for stage in stages if float(stage.optimizer_cycles) > 0.0}
+    if not batches:
+        counted = int(n_samples)
+    elif len(batches) == 1:
+        counted = batches.pop()
+        if counted <= 0:
+            raise ValueError("optimizer batch size must be positive")
+    else:
+        raise ValueError("optimizer stages disagree on the measurement batch size")
+    return compute_seconds(cycles, counted, frequency_hz)
 
 
 def _read_csv_map(path: Path, value_key: str, method: str | None = None) -> dict[str, int]:
