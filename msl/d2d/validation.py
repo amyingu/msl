@@ -3,17 +3,22 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from pathlib import Path
 
 import torch
 
+from msl.datasets.pipeline import read_true_modality
 from msl.d2d.clock import StageCost, plan_scheduled_help, suffix_gradient_return_bytes, suffix_state_bytes
+from msl.d2d.encoder_stages import legal_cuts
 from msl.d2d.execution import D2DExecutionPlan, d2d_split_learning_step
 from msl.d2d.physics import load_config
 from msl.d2d.wireless import assign_physical_world
 from msl.models.encoders import create_encoder
 from msl.models.server import Stage3Server
-from msl.split_learning.binding import WeakBatch
-from msl.split_learning.common import ClientState
+from msl.protocol import DATASETS, NUM_CLASSES, TRAIN_DEFAULTS
+from msl.split_learning.binding import CommonLabelBinder, WeakBatch
+from msl.split_learning.common import ClientState, _load_clients, clustered_server_seed
+from msl.split_learning.scheduling import canonicalize_groups
 from msl.split_learning.step import split_learning_step
 
 
@@ -80,6 +85,56 @@ def check_execution_equivalence() -> None:
         trace = offloaded.trace
         if trace.activation_bytes != trace.cut_gradient_bytes or trace.suffix_state_bytes != trace.suffix_parameter_gradient_bytes + trace.suffix_buffer_bytes:
             raise AssertionError(f"D2D byte accounting mismatch for channels={channels}, cut={cut}")
+
+
+def check_prepared_cuts(dataset: str, root: Path, seed: int) -> list[dict]:
+    """CPU regression on one real training batch, covering every modality and cut."""
+    spec = DATASETS[dataset]
+    truth = read_true_modality(root / "formal_modality.csv")
+    clients = _load_clients(dataset, root, "isodata", torch.device("cpu"), spec)
+    groups = canonicalize_groups({c.client_id: c.pred_cluster for c in clients})
+    representatives = [min((c for c in clients if truth[c.client_id][1] == name),
+                           key=lambda c: c.client_id) for name in spec["modalities"]]
+    weak = CommonLabelBinder(spec["batch_size"], seed).bind(representatives)
+    if weak.skipped_no_common_labels:
+        raise ValueError("cannot check execution equivalence without a common training label")
+    # Only model/optimizer state needs to be copied for the parallel branches.
+    initial = {c.client_id: replace(c, samples=torch.empty(0), labels=torch.empty(0),
+                                    sequence_lengths=None) for c in representatives}
+    group_ids = torch.tensor([groups[cid] for cid in weak.client_ids])
+    slots = len(set(groups.values()))
+    torch.manual_seed(clustered_server_seed(seed, dataset, slots))
+    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slots)
+
+    def run(plan=None):
+        peers, model = copy.deepcopy((initial, server))
+        optimizer = torch.optim.AdamW(model.parameters(), lr=spec["server_lr"],
+                                      weight_decay=TRAIN_DEFAULTS["weight_decay"])
+        args = (model, optimizer, peers, weak, None, TRAIN_DEFAULTS["max_grad_norm"])
+        torch.manual_seed(seed)
+        if plan is None:
+            result = split_learning_step(*args, group_ids=group_ids)
+        else:
+            result = d2d_split_learning_step(*args, plan=plan, group_ids=group_ids).split
+
+        def state(module, opt):
+            return module.state_dict(), [p.grad for p in module.parameters()], opt.state_dict()
+
+        return (result.logits, result.loss, result.cut_grad_norms, state(model, optimizer),
+                {cid: state(c.encoder, c.optimizer) for cid, c in peers.items()})
+
+    reference = run()
+    checked = []
+    for i, owner in enumerate(representatives):
+        helper = representatives[(i + 1) % len(representatives)]
+        for cut in legal_cuts(owner.encoder):
+            plan = D2DExecutionPlan(owner.client_id, helper.client_id, cut)
+            try:
+                _equal(reference, run(plan))
+            except AssertionError as exc:
+                raise AssertionError(f"execution mismatch for {dataset}/{plan}") from exc
+            checked.append(dict(modality=truth[owner.client_id][1], owner=owner.client_id, cut=cut))
+    return checked
 
 
 def check_clock_invariants() -> None:

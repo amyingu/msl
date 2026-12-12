@@ -9,6 +9,9 @@ DATASETS = data_configs(tuple(_CONFIG["datasets"]))
 
 FORMAL_METHODS = tuple(_CONFIG["formal_discovery_methods"])
 TRAIN_CONDITIONS = tuple(_CONFIG["training_conditions"])
+DEFAULT_TRAIN_METHODS = (*TRAIN_CONDITIONS, "load_balance", "hdc")
+FEDERATED_METHODS = ("fedavg_lf", "cool_inspired")
+COMPARISON_METHODS = (*FEDERATED_METHODS, "mu_splitfed")
 NO_D2D_BASELINES = TRAIN_CONDITIONS
 D2D_POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 CONDITION_LABELS = {

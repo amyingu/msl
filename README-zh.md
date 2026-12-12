@@ -124,6 +124,32 @@ Profile 只要架构、合法切分点、输入形状/序列处理、dtype、协
 
 `isodata`、KMeans、GMM 使用预测簇槽位融合、R0 参考编码器复制和每十轮兼容浮点 state 聚合；`random` 仅借用 ISODATA 的簇数量作为均匀采样预算，采用无槽位均值融合，不进行初始化复制或聚合；LB 使用 ISODATA 组织但以 CPU 频率分配 ragged batch；HDC 使用同一 ISODATA 调度和可训练服务器，但客户端编码器是静态的。
 
+### 投稿对比基线
+
+新增方法按需启用。原来的八种训练条件和四种计时策略仍按默认配置执行。以下示例用已有的 `preparation/` 在独立目录跑 UCI-HAR 的短实验。把两个入口的 `--rounds 10` 和 `--seed 101` 都去掉即可运行默认 200 轮、三个种子。可重复添加 `--dataset`。
+
+```bash
+src=outputs/formal/preparation
+out=outputs/comparisons
+python experiment/train.py --source-root "$src" --output-root "$out" --dataset uci_har \
+  --method fedavg_lf --method cool_inspired --method mu_splitfed --method isodata \
+  --seed 101 --rounds 10 --device auto
+python experiment/simulate.py --stage profile --source-root "$src" --output-root "$out" --dataset uci_har
+python experiment/simulate.py --compare-csfl-g --source-root "$src" --output-root "$out" \
+  --dataset uci_har --seed 101 --rounds 10
+```
+
+| 方法 | 实现和限制 |
+|---|---|
+| `fedavg_lf` | 已知真实模态。在全部客户端中均匀无放回抽样，各模态内按本地训练集大小平均更新，测试时等权平均各模态的类别概率。未参与的模态保留上一轮状态。 |
+| `cool_inspired` | 已知真实模态。使用固定总人数的 MOCS 适配版，按模态容量重分溢出名额。组内等权平均。对当轮共有类别独立加权重采样，每类生成 4 组特征训练注意力融合头。缺模态或无共同类别时只保留本地更新。 |
+| `mu_splitfed` | 继承 ISODATA 分组和调度。单次上传后服务器在同一批特征上更新 5 次，前 4 次分离特征，最后一次回传梯度。客户端只更新一次。 |
+| `--compare-csfl-g` | 仿真对照。早完成的设备先从可达慢设备与合法切点中选择双设备预计节省时间最多的方案，只接受正收益。所有配对一起回放，计入链路竞争。 |
+
+两种联邦方法只读取 ISODATA 簇数作为总人数预算的依据，使用真实模态内 ID 最小客户端的编码器和相同种子的分类头初始化。每轮每名入选者用重置的 AdamW 做一次本地更新。COOL-inspired、MU-SplitFed 和 CSFL-G 都是项目适配版。训练 CSV 旁的 JSON 记录每轮参与者、更新或融合信息。联邦方法另存各模态测试指标，通信字段只包含标注的载荷。更新准备产物或方法后使用新输出目录。
+
+已有校准可通过 `--profile-root` 复用。已有 ISODATA 曲线可用 `--results-root <含 M1 的 training 目录>` 直接回放。新对照在真实训练批次上逐模态、逐合法切点检查 CPU 单步等价性，通过后共享 ISODATA 分类曲线。输出位于 `d2d_csfl_g/M*/<dataset>/seed_<seed>/`，包括无卸载、CSFL-G 和 MSL 三条曲线、逐轮 `rounds.csv` 和来源记录 `comparison.json`。短实验统一放在 `development/r10_e10/` 等目录。模拟轮时延含前向、服务器和反向，未含启动、调度计算与定期聚合。曲线的 `round_time_s` 仍表示整个评估区间，逐轮统计请用 `rounds.csv` 的 `round_s`。
+
 ### 冻结编码器与调度消融
 
 用已有的 `preparation/` 运行四组 M1 配对实验，并汇总第 200 轮的结果。

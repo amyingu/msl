@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import torch
 
+from msl.baselines.audit import save_audit
 from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, scheduling_multipliers
 from msl.device import resolve_device
 from msl.datasets.pipeline import read_true_modality, test_payload
@@ -16,6 +17,7 @@ from msl.evaluation.model import evaluate_complete_model
 from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
 
 EVAL_EVERY = 10
+MU_SERVER_UPDATES = 5
 FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1")
 
 def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
@@ -34,7 +36,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             return output
         raise ValueError(f"incomplete or invalid result exists: {output}")
     device_t = resolve_device(device)
-    method = "random" if condition == "random" else condition
+    method = "isodata" if condition == "mu_splitfed" else condition
+    updates = MU_SERVER_UPDATES if condition == "mu_splitfed" else 1
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
     clients = {c.client_id: c for c in clients_list}
     truth = read_true_modality(dest / "formal_modality.csv")
@@ -86,15 +89,24 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         return {"round": index, **values}
 
     rows = [measure(0)]
+    events = []
     for round_index in range(1, int(rounds) + 1):
         ids = scheduler.sample_round()
         weak = binder.bind([clients[cid] for cid in ids])
         gids = None if groups is None else torch.tensor([groups[cid] for cid in ids], device=device_t, dtype=torch.long)
-        split_learning_step(server, optimizer, clients, weak, None,
-                            TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids)
+        step = split_learning_step(server, optimizer, clients, weak, None,
+                                   TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids, server_updates=updates)
+        if condition == "mu_splitfed":
+            events.append(dict(round=round_index, selected=ids, server_updates=updates if step else 0,
+                               client_updates=step.updated_client_ids if step else [],
+                               server_compute_s=step.server_compute_seconds if step else 0.0,
+                               skipped_no_common_labels=weak.skipped_no_common_labels))
         if round_index % int(eval_every) == 0:
             if condition != "random":
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
+    if condition == "mu_splitfed":
+        save_audit(output, dict(dataset=dataset, method=condition, seed=seed, budget=budget,
+                                batch_size=spec["batch_size"], tau=updates, rounds=events))
     result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
     return result

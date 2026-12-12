@@ -82,6 +82,25 @@ python experiment/train.py --dataset uci_har --clients-per-cluster 1 --clients-p
 
 Each `M*` directory has `schedule_budget.csv` recording discovery source, predicted group count, clients per group, round budget, scheduler, and fusion.
 
+#### Opt-in comparisons
+
+The default training matrix and original timing suite are unchanged. Use a fresh result directory after changing preparation or model settings. For a short check using an existing preparation, run
+
+```bash
+src=outputs/formal/preparation
+out=outputs/comparisons
+python experiment/train.py --source-root "$src" --output-root "$out" --dataset uci_har \
+  --method fedavg_lf --method cool_inspired --method mu_splitfed --method isodata \
+  --seed 101 --rounds 10 --device auto
+python experiment/simulate.py --stage profile --source-root "$src" --output-root "$out" --dataset uci_har
+python experiment/simulate.py --compare-csfl-g --source-root "$src" --output-root "$out" \
+  --dataset uci_har --seed 101 --rounds 10
+```
+
+Both federated methods use known modalities and the ISODATA count for the client budget. They start from the lowest-ID encoder per modality and the same seeded local heads. Each local update uses a fresh AdamW optimizer. FedAvg-LF weights updates by training-set size within a modality and averages class probabilities at inference. COOL-inspired uses discrete capacity-constrained MOCS, equal within-group averaging and attention trained on four detached resamples per shared class. Missing modalities or disjoint labels skip fusion. MU-SplitFed reuses ISODATA scheduling and performs five server updates per upload with a single gradient return. JSON files beside the CSVs record round diagnostics.
+
+The CSFL-G adaptation lets early finishers greedily maximize isolated pair savings over reachable partners and legal cuts. All pairs then share the event clock. After checking single-step CPU equivalence on prepared inputs for every modality and cut, the three execution policies share one ISODATA learning curve. Supply `--results-root` pointing to the training directory containing `M1` or reuse calibration with `--profile-root`. Each run in `d2d_csfl_g/M*/<dataset>/seed_<seed>/` includes three timed curves, `comparison.json` and `rounds.csv`. Use `round_s` in this last file for per-round statistics. Simulated times cover forward, server and backward work, excluding startup, scheduling overhead and periodic aggregation. Short runs use the development subtree. Omit both `--rounds` and `--seed` for the full protocol.
+
 #### Paired encoder and scheduling ablation
 
 Run the four M1 conditions on an existing preparation and summarize the final round.

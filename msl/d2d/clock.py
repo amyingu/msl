@@ -440,6 +440,76 @@ def _backward_schedule(
     return max(completion, default=0.0), total_d2d_bytes
 
 
+def plan_csfl_g(
+    selected: list[str],
+    stages_of: dict[str, list[StageCost]],
+    n_of: dict[str, int],
+    world: FrozenWorld,
+    round_index: int,
+) -> tuple[float, dict[str, ForwardBar], list[AssistPlan], PairingStats]:
+    """CSFL-G adaptation: earliest helper first, maximize isolated two-device savings.
+
+    Score cuts on the two devices alone, including both transfer directions.
+    Replay accepted pairs together to measure actual contention. A local gain
+    need not reduce the global barrier and is never filtered on that basis.
+    """
+    def pair_cost(pair, assignment):
+        forward, _, plans = _forward_schedule(pair, stages_of, n_of, world, round_index, assignment)
+        backward, _ = _backward_schedule(pair, stages_of, n_of, world, round_index, plans)
+        return forward + backward
+
+    _, bars, _ = _forward_schedule(selected, stages_of, n_of, world, round_index, [])
+    arrival = {cid: bars[cid].arrival_seconds for cid in selected}
+    used = set()
+    assignments = []
+    reachable = rejected = 0
+    for helper in sorted(selected, key=lambda cid: (arrival[cid], cid)):
+        if helper in used:
+            continue
+        best = None
+        for owner in sorted(selected):
+            if owner in used or arrival[owner] <= arrival[helper] + 1e-15:
+                continue
+            if not world.has_d2d_edge(owner, helper):
+                rejected += 1
+                continue
+            reachable += 1
+            pair = [helper, owner]
+            standalone = pair_cost(pair, [])
+            for cut in range(len(stages_of[owner]) - 1):
+                saving = standalone - pair_cost(pair, [(owner, helper, cut)])
+                key = (-saving, owner, cut)
+                if saving > 1e-12 and (best is None or key < best):
+                    best = key
+        if best is not None:
+            _, owner, cut = best
+            assignments.append((owner, helper, cut))
+            used.update((owner, helper))
+    forward, bars, plans = _forward_schedule(selected, stages_of, n_of, world, round_index, assignments)
+    return forward, bars, plans, PairingStats(reachable, rejected, len(plans))
+
+
+def neural_trace(policy, selected, stages_of, n_of, world, round_index, server_s):
+    """One shared event clock for full-batch SL, ragged LB and device pairing."""
+    if policy in ("ours_no_d2d", "load_balance"):
+        forward, bars, plans = _forward_schedule(selected, stages_of, n_of, world, round_index, [])
+        pairing = PairingStats(0, 0, 0)
+    else:
+        planner = {"ours_d2d": plan_scheduled_help, "csfl_g": plan_csfl_g}[policy]
+        forward, bars, plans, pairing = planner(selected, stages_of, n_of, world, round_index)
+    backward, reverse_bytes = _backward_schedule(selected, stages_of, n_of, world, round_index, plans)
+    return {
+        "dataset": world.dataset, "seed": world.seed, "round": round_index,
+        "policy": policy, "selected": list(selected), "n_k": n_of,
+        "forward_bars": {cid: asdict(bar) for cid, bar in bars.items()},
+        "plans": [asdict(plan) for plan in plans],
+        "forward_sync_s": forward, "server_s": server_s, "backward_sync_s": backward,
+        "round_s": forward + server_s + backward,
+        "d2d_bytes": sum(plan.activation_bytes + plan.suffix_state_bytes for plan in plans) + reverse_bytes,
+        "pairing": asdict(pairing),
+    }
+
+
 def _round_trace(
     dataset: str,
     seed: int,
@@ -457,30 +527,9 @@ def _round_trace(
     lb_n = assign_n_k(world.frequency_hz, selected, batch, n_min_for_dataset(dataset))
     results = {}
 
-    for policy, n_of in (("ours_no_d2d", full_n), ("load_balance", lb_n)):
-        fwd_sync, bars, _ = _forward_schedule(
-            selected, stages_of, n_of, world, round_index, []
-        )
-        bwd_sync, _ = _backward_schedule(
-            selected, stages_of, n_of, world, round_index, []
-        )
-        server_s = float(server_profile[dataset][f"M{multiplier}"]["neural"]["mean_seconds"])
-        results[policy] = {
-            "dataset": dataset,
-            "seed": seed,
-            "round": round_index,
-            "policy": policy,
-            "selected": list(selected),
-            "n_k": n_of,
-            "forward_bars": {client_id: asdict(bar) for client_id, bar in bars.items()},
-            "plans": [],
-            "forward_sync_s": fwd_sync,
-            "server_s": server_s,
-            "backward_sync_s": bwd_sync,
-            "round_s": fwd_sync + server_s + bwd_sync,
-            "d2d_bytes": 0.0,
-            "pairing": asdict(PairingStats(0, 0, 0)),
-        }
+    server_s = float(server_profile[dataset][f"M{multiplier}"]["neural"]["mean_seconds"])
+    for policy, n_of in (("ours_no_d2d", full_n), ("load_balance", lb_n), ("ours_d2d", full_n)):
+        results[policy] = neural_trace(policy, selected, stages_of, n_of, world, round_index, server_s)
 
     hdc_flows = [
         LinkFlow(
@@ -525,36 +574,6 @@ def _round_trace(
         "pairing": asdict(PairingStats(0, 0, 0)),
     }
 
-    d2d_fwd, d2d_bars, plans, pairing = plan_scheduled_help(
-        selected, stages_of, full_n, world, round_index
-    )
-    d2d_bwd, reverse_bytes = _backward_schedule(
-        selected, stages_of, full_n, world, round_index, plans
-    )
-    # Forward preparation contains both the owner's live suffix state and the
-    # cut activation. Reverse transfer contains cut input gradients, suffix
-    # parameter gradients, changed buffers and its fixed protocol header.
-    d2d_bytes = (
-        sum(plan.activation_bytes + plan.suffix_state_bytes for plan in plans)
-        + reverse_bytes
-    )
-    server_s = float(server_profile[dataset][f"M{multiplier}"]["neural"]["mean_seconds"])
-    results["ours_d2d"] = {
-        "dataset": dataset,
-        "seed": seed,
-        "round": round_index,
-        "policy": "ours_d2d",
-        "selected": list(selected),
-        "n_k": full_n,
-        "forward_bars": {client_id: asdict(bar) for client_id, bar in d2d_bars.items()},
-        "plans": [asdict(plan) for plan in plans],
-        "forward_sync_s": d2d_fwd,
-        "server_s": server_s,
-        "backward_sync_s": d2d_bwd,
-        "round_s": d2d_fwd + server_s + d2d_bwd,
-        "d2d_bytes": d2d_bytes,
-        "pairing": asdict(pairing),
-    }
     for row in results.values():
         row["multiplier"] = int(multiplier)
         row["q_hat"] = int(q_hat)

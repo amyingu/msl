@@ -14,9 +14,9 @@ from pathlib import Path
 from msl.d2d.physics import load_config, validate_config
 from msl.d2d.profiles import validate_profile_compatibility
 from msl.d2d.clock import StageCost
-from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds
+from msl.d2d.clock import _read_csv_map, _round_trace, compute_seconds, neural_trace
 from msl.d2d.wireless import assign_physical_world
-from msl.protocol import EVAL_EVERY, ROUNDS, scheduling_multipliers
+from msl.protocol import DATASETS, EVAL_EVERY, ROUNDS, scheduling_multipliers
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.common import scheduling_plan
 from msl.evaluation.csv import validate_formal_csv
@@ -99,6 +99,61 @@ def verify_manifest(path: Path, source_root: Path) -> dict:
     return manifest
 
 
+def _client_stages(catalog: list[dict]) -> list[StageCost]:
+    return [StageCost(
+        stage_id=int(row["stage_id"]), name=str(row["stage_name"]),
+        forward_cycles=float(row["forward_cycles_per_sample"]),
+        backward_cycles=float(row["backward_cycles_per_sample"]),
+        activation_bytes=float(row["activation_bytes_per_sample"]),
+        gradient_bytes=float(row["gradient_bytes_per_sample"]),
+        parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)),
+        optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0)), optimizer_batch=int(row["batch_size"]),
+    ) for row in catalog]
+
+
+def _compare_csfl_g(args, scheduler, world, stages, server_s):
+    """Compare execution policies without fabricating independent learning curves."""
+    from msl.d2d.validation import check_prepared_cuts
+
+    out = args.output_root
+    if out.exists():
+        raise FileExistsError(f"refusing to overwrite a CSFL-G comparison: {out}")
+    performance = args.performance_root / args.dataset / "isodata" / f"seed_{args.seed}.csv"
+    validate_formal_csv(performance, args.rounds, args.eval_every)
+    checked = check_prepared_cuts(args.dataset, args.source_root / args.dataset, args.seed)
+    clocks = {policy: [] for policy in ("ours_no_d2d", "csfl_g", "ours_d2d")}
+    events = []
+    batch = DATASETS[args.dataset]["batch_size"]
+    for index in range(1, args.rounds + 1):
+        selected = scheduler.sample_round()
+        n_of = dict.fromkeys(selected, batch)
+        for policy, times in clocks.items():
+            trace = neural_trace(policy, selected, stages, n_of, world, index, server_s)
+            times.append(trace["round_s"])
+            events.append(dict(round=index, policy=policy, selected=json.dumps(selected),
+                               forward_sync_s=trace["forward_sync_s"], server_s=server_s,
+                               backward_sync_s=trace["backward_sync_s"], round_s=trace["round_s"],
+                               uplink_feature_bytes=sum(batch * stages[c][-1].activation_bytes for c in selected),
+                               downlink_gradient_bytes=sum(batch * stages[c][-1].gradient_bytes for c in selected),
+                               d2d_bytes=trace["d2d_bytes"], plans=json.dumps(trace["plans"]), **trace["pairing"]))
+    out.mkdir(parents=True, exist_ok=False)
+    for policy, times in clocks.items():
+        _write_timed_curve(performance, times, out / f"{policy}.csv", args.rounds, args.eval_every, 0.0)
+    if events:
+        with (out / "rounds.csv").open("x", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=tuple(events[0]))
+            writer.writeheader()
+            writer.writerows(events)
+    metadata = dict(dataset=args.dataset, seed=args.seed, multiplier=args.clients_per_cluster,
+                    shared_isodata_csv=str(performance.resolve()), performance_sha256=digest(performance),
+                    cpu_checked_cuts=checked, profile_sha256=digest(args.profile_manifest),
+                    world_sha256=world.digest(), physical_config=world.config,
+                    clock="simulated forward + server + backward, excludes startup, scheduling and aggregation")
+    (out / "comparison.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    print(out)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", required=True)
@@ -110,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--rounds", type=int, default=ROUNDS)
     parser.add_argument("--eval-every", type=int, default=EVAL_EVERY)
     parser.add_argument("--development", action="store_true", help="explicitly allow a short, non-formal smoke")
+    parser.add_argument("--compare-csfl-g", action="store_true")
     parser.add_argument("--cpu-min-ghz", type=float, default=0.3)
     parser.add_argument("--cpu-max-ghz", type=float, default=2.0)
     parser.add_argument("--d2d-radius-m", type=float, default=4.0)
@@ -145,11 +201,15 @@ def main(argv: list[str] | None = None) -> int:
     server_profiles = profiled_server
     physical_config = _physical_config(args)
     world = assign_physical_world(sorted(groups), args.seed, physical_config, dataset=args.dataset)
+    all_stages = {cid: _client_stages(stage_catalog[client_reports[cid]]) for cid in groups}
+    if args.compare_csfl_g:
+        server_s = float(server_profiles[args.dataset][f"M{multiplier}"]["neural"]["mean_seconds"])
+        return _compare_csfl_g(args, scheduler, world, all_stages, server_s)
     clocks = {"ours_no_d2d": [], "ours_d2d": [], "load_balance": [], "hdc": []}
     d2d_pairs: list[dict[str, object]] = []
     for round_index in range(1, args.rounds + 1):
         selected = scheduler.sample_round()
-        stages = {client: [StageCost(stage_id=int(row["stage_id"]), name=str(row["stage_name"]), forward_cycles=float(row["forward_cycles_per_sample"]), backward_cycles=float(row["backward_cycles_per_sample"]), activation_bytes=float(row["activation_bytes_per_sample"]), gradient_bytes=float(row["gradient_bytes_per_sample"]), parameter_bytes=float(row["parameter_bytes"]), buffer_bytes=float(row.get("buffer_bytes", 0.0)), optimizer_cycles=float(row.get("optimizer_cycles_per_sample", 0.0)), optimizer_batch=int(row["batch_size"])) for row in stage_catalog[client_reports[client]]] for client in selected}
+        stages = {client: all_stages[client] for client in selected}
         hdc = {client: (float(hdc_catalog[client_reports[client]]["cycles_per_sample"]), float(hdc_catalog[client_reports[client]]["output_bytes_per_sample"])) for client in selected}
         trace = _round_trace(args.dataset, args.seed, round_index, selected, stages, hdc, world, server_profiles, multiplier, q_hat)
         for policy in clocks:

@@ -1,0 +1,55 @@
+﻿任务ID,配对单元,数据集,训练种子,方法,拟用方法标识,服务器模态先验,每轮客户端数,每客户端批量,通信轮次,评估间隔,分类任务,拟用分类轨迹ID,分类指标状态,已有轨迹相对路径,预实验R200准确率(%),预实验R200 Macro-F1(%),预实验R200 Weighted-F1(%),计时状态,含启动200轮总时间(s),平均轮时延(s),P95轮时延(s),达80%轮次,达80%累计时间(s),200轮通信量(MB),主要核验
+M1-001,uci_har-101,uci_har,101,FedAvg-LF,fedavg_lf,已知真实模态,2,64,200,10,新增训练,uci_har-101-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-002,uci_har-101,uci_har,101,RandomSL,random,无模态分组,2,64,200,10,已有轨迹,uci_har-101-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/random/seed_101.csv,88.5307,88.3156,88.1997,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-003,uci_har-101,uci_har,101,COOL-inspired,cool_inspired,已知真实模态,2,64,200,10,新增训练,uci_har-101-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-004,uci_har-101,uci_har,101,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,2,64,200,10,新增训练,uci_har-101-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-005,uci_har-101,uci_har,101,CSFL-G adapted,csfl_g,使用 MSL 预测簇,2,64,200,10,等价后共享,uci_har-101-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-006,uci_har-101,uci_har,101,MSL,msl,自行预测模态簇,2,64,200,10,已有轨迹,uci_har-101-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/isodata/seed_101.csv,90.3631,90.4756,90.3042,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-007,uci_har-202,uci_har,202,FedAvg-LF,fedavg_lf,已知真实模态,2,64,200,10,新增训练,uci_har-202-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-008,uci_har-202,uci_har,202,RandomSL,random,无模态分组,2,64,200,10,已有轨迹,uci_har-202-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/random/seed_202.csv,88.8361,88.7431,88.6115,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-009,uci_har-202,uci_har,202,COOL-inspired,cool_inspired,已知真实模态,2,64,200,10,新增训练,uci_har-202-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-010,uci_har-202,uci_har,202,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,2,64,200,10,新增训练,uci_har-202-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-011,uci_har-202,uci_har,202,CSFL-G adapted,csfl_g,使用 MSL 预测簇,2,64,200,10,等价后共享,uci_har-202-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-012,uci_har-202,uci_har,202,MSL,msl,自行预测模态簇,2,64,200,10,已有轨迹,uci_har-202-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/isodata/seed_202.csv,91.6186,91.6916,91.5244,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-013,uci_har-303,uci_har,303,FedAvg-LF,fedavg_lf,已知真实模态,2,64,200,10,新增训练,uci_har-303-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-014,uci_har-303,uci_har,303,RandomSL,random,无模态分组,2,64,200,10,已有轨迹,uci_har-303-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/random/seed_303.csv,86.3590,86.4107,86.3290,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-015,uci_har-303,uci_har,303,COOL-inspired,cool_inspired,已知真实模态,2,64,200,10,新增训练,uci_har-303-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-016,uci_har-303,uci_har,303,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,2,64,200,10,新增训练,uci_har-303-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-017,uci_har-303,uci_har,303,CSFL-G adapted,csfl_g,使用 MSL 预测簇,2,64,200,10,等价后共享,uci_har-303-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-018,uci_har-303,uci_har,303,MSL,msl,自行预测模态簇,2,64,200,10,已有轨迹,uci_har-303-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/uci_har/isodata/seed_303.csv,90.8042,90.8419,90.7096,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-019,mhealth-101,mhealth,101,FedAvg-LF,fedavg_lf,已知真实模态,4,64,200,10,新增训练,mhealth-101-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-020,mhealth-101,mhealth,101,RandomSL,random,无模态分组,4,64,200,10,已有轨迹,mhealth-101-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/random/seed_101.csv,87.1861,86.7708,85.9111,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-021,mhealth-101,mhealth,101,COOL-inspired,cool_inspired,已知真实模态,4,64,200,10,新增训练,mhealth-101-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-022,mhealth-101,mhealth,101,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,4,64,200,10,新增训练,mhealth-101-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-023,mhealth-101,mhealth,101,CSFL-G adapted,csfl_g,使用 MSL 预测簇,4,64,200,10,等价后共享,mhealth-101-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-024,mhealth-101,mhealth,101,MSL,msl,自行预测模态簇,4,64,200,10,已有轨迹,mhealth-101-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/isodata/seed_101.csv,94.0116,92.9282,94.0849,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-025,mhealth-202,mhealth,202,FedAvg-LF,fedavg_lf,已知真实模态,4,64,200,10,新增训练,mhealth-202-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-026,mhealth-202,mhealth,202,RandomSL,random,无模态分组,4,64,200,10,已有轨迹,mhealth-202-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/random/seed_202.csv,81.6484,81.0824,81.0428,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-027,mhealth-202,mhealth,202,COOL-inspired,cool_inspired,已知真实模态,4,64,200,10,新增训练,mhealth-202-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-028,mhealth-202,mhealth,202,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,4,64,200,10,新增训练,mhealth-202-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-029,mhealth-202,mhealth,202,CSFL-G adapted,csfl_g,使用 MSL 预测簇,4,64,200,10,等价后共享,mhealth-202-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-030,mhealth-202,mhealth,202,MSL,msl,自行预测模态簇,4,64,200,10,已有轨迹,mhealth-202-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/isodata/seed_202.csv,93.7540,93.2397,93.5896,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-031,mhealth-303,mhealth,303,FedAvg-LF,fedavg_lf,已知真实模态,4,64,200,10,新增训练,mhealth-303-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-032,mhealth-303,mhealth,303,RandomSL,random,无模态分组,4,64,200,10,已有轨迹,mhealth-303-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/random/seed_303.csv,67.9974,63.6909,65.0678,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-033,mhealth-303,mhealth,303,COOL-inspired,cool_inspired,已知真实模态,4,64,200,10,新增训练,mhealth-303-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-034,mhealth-303,mhealth,303,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,4,64,200,10,新增训练,mhealth-303-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-035,mhealth-303,mhealth,303,CSFL-G adapted,csfl_g,使用 MSL 预测簇,4,64,200,10,等价后共享,mhealth-303-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-036,mhealth-303,mhealth,303,MSL,msl,自行预测模态簇,4,64,200,10,已有轨迹,mhealth-303-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/mhealth/isodata/seed_303.csv,95.2994,95.5047,95.2829,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-037,pamap2-101,pamap2,101,FedAvg-LF,fedavg_lf,已知真实模态,3,64,200,10,新增训练,pamap2-101-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-038,pamap2-101,pamap2,101,RandomSL,random,无模态分组,3,64,200,10,已有轨迹,pamap2-101-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/random/seed_101.csv,60.2655,46.9438,56.2198,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-039,pamap2-101,pamap2,101,COOL-inspired,cool_inspired,已知真实模态,3,64,200,10,新增训练,pamap2-101-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-040,pamap2-101,pamap2,101,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,3,64,200,10,新增训练,pamap2-101-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-041,pamap2-101,pamap2,101,CSFL-G adapted,csfl_g,使用 MSL 预测簇,3,64,200,10,等价后共享,pamap2-101-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-042,pamap2-101,pamap2,101,MSL,msl,自行预测模态簇,3,64,200,10,已有轨迹,pamap2-101-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/isodata/seed_101.csv,89.3198,90.2109,89.1898,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-043,pamap2-202,pamap2,202,FedAvg-LF,fedavg_lf,已知真实模态,3,64,200,10,新增训练,pamap2-202-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-044,pamap2-202,pamap2,202,RandomSL,random,无模态分组,3,64,200,10,已有轨迹,pamap2-202-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/random/seed_202.csv,67.0883,61.4024,62.4127,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-045,pamap2-202,pamap2,202,COOL-inspired,cool_inspired,已知真实模态,3,64,200,10,新增训练,pamap2-202-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-046,pamap2-202,pamap2,202,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,3,64,200,10,新增训练,pamap2-202-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-047,pamap2-202,pamap2,202,CSFL-G adapted,csfl_g,使用 MSL 预测簇,3,64,200,10,等价后共享,pamap2-202-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-048,pamap2-202,pamap2,202,MSL,msl,自行预测模态簇,3,64,200,10,已有轨迹,pamap2-202-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/isodata/seed_202.csv,88.4280,89.1922,88.3821,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时
+M1-049,pamap2-303,pamap2,303,FedAvg-LF,fedavg_lf,已知真实模态,3,64,200,10,新增训练,pamap2-303-fedavg_lf,待训练,,,,,待补计时,,,,,,,核查按模态聚合与晚期概率融合，同时保存单模态指标
+M1-050,pamap2-303,pamap2,303,RandomSL,random,无模态分组,3,64,200,10,已有轨迹,pamap2-303-random,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/random/seed_303.csv,63.9983,54.8441,59.3465,待补计时,,,,,,,核对均匀抽样序列，按自身选择重建通信与计算事件
+M1-051,pamap2-303,pamap2,303,COOL-inspired,cool_inspired,已知真实模态,3,64,200,10,新增训练,pamap2-303-cool_inspired,待训练,,,,,待补计时,,,,,,,记录实际融合轮次、重采样数与聚合通信量
+M1-052,pamap2-303,pamap2,303,MU-SplitFed adapted,mu_splitfed,使用 MSL 预测簇,3,64,200,10,新增训练,pamap2-303-mu_splitfed,待训练,,,,,待补计时,,,,,,,核对服务器五次更新、客户端一次更新及其耗时
+M1-053,pamap2-303,pamap2,303,CSFL-G adapted,csfl_g,使用 MSL 预测簇,3,64,200,10,等价后共享,pamap2-303-isodata,待验证等价,,,,,待补计时,,,,,,,核验贪心配对、合法切点与更新等价性，独立计时
+M1-054,pamap2-303,pamap2,303,MSL,msl,自行预测模态簇,3,64,200,10,已有轨迹,pamap2-303-isodata,无卸载预实验,outputs/pilot-m1-09z8l21q/training/M1/pamap2/isodata/seed_303.csv,88.7184,89.4809,88.6062,待补计时,,,,,,,核验所有合法切点的更新等价性与整轮净收益，独立计时

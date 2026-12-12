@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run four-policy D2D timing from immutable offline compute Profiles."""
+"""Run the original D2D suite or a matched CSFL-G comparison from offline profiles."""
 from __future__ import annotations
 
 import argparse
@@ -21,6 +21,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), action="append", help="repeat to run scale ablations")
     parser.add_argument("--results-root", type=Path)
     parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
+    parser.add_argument("--source-root", type=Path, help="reuse an existing preparation/ directory read-only")
+    parser.add_argument("--compare-csfl-g", action="store_true",
+                        help="compare CSFL-G with MSL and no offload, using only the ISODATA training CSV")
     parser.add_argument("--profile-root", type=Path)
     parser.add_argument("--profile-manifest", type=Path)
     parser.add_argument("--cpu-id", type=int, default=0)
@@ -44,16 +47,17 @@ def main() -> int:
     names = tuple(args.dataset or dataset_names())
     seeds = tuple(args.seed or SEEDS)
     multipliers = tuple(args.clients_per_cluster or (1,))
-    source = args.output_root / "preparation"
+    source = args.source_root or args.output_root / "preparation"
     profile_root = args.profile_root or args.output_root / "profiles"
     profile_manifest = args.profile_manifest or profile_root / "manifest.json"
     metrics = args.results_root or args.output_root / "training"
-    timing = args.output_root / "d2d"
+    timing_dir = "d2d_csfl_g" if args.compare_csfl_g else "d2d"
+    timing = args.output_root / timing_dir
     development = args.rounds != ROUNDS or args.eval_every != EVAL_EVERY
     if development:
         base = args.output_root / "development" / f"r{args.rounds}_e{args.eval_every}"
         metrics = args.results_root or base / "training"
-        timing = base / "d2d"
+        timing = base / timing_dir
     if any(not (source / name / "discovery" / "assignments.csv").is_file() for name in names):
         raise FileNotFoundError("prepared discovery artifacts are absent; run `python experiment/prepare.py` first")
     if args.stage == "timing" and not profile_manifest.is_file():
@@ -94,7 +98,8 @@ def main() -> int:
                     "--output-root", str(multiplier_timing / dataset / f"seed_{seed}"),
                     "--rounds", str(args.rounds), "--eval-every", str(args.eval_every),
                     "--clients-per-cluster", str(multiplier),
-                    *(["--development"] if development else []), *physical,
+                    *(["--development"] if development else []),
+                    *(["--compare-csfl-g"] if args.compare_csfl_g else []), *physical,
                 ])
     return 0
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train six discovery conditions plus independent LB and HDC baselines."""
+"""Train formal discovery conditions and opt-in comparison baselines."""
 from __future__ import annotations
 
 import argparse
@@ -9,9 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from msl.protocol import EVAL_EVERY, ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers
+from msl.protocol import (COMPARISON_METHODS, DEFAULT_TRAIN_METHODS, EVAL_EVERY, FEDERATED_METHODS,
+                          ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers)
 
-METHODS = (*TRAIN_CONDITIONS, "load_balance", "hdc")
+METHODS = (*DEFAULT_TRAIN_METHODS, *COMPARISON_METHODS)
 
 
 def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...], methods: tuple[str, ...], multiplier: int) -> Path:
@@ -24,7 +25,7 @@ def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...]
             for row in csv.DictReader(handle):
                 discovered.setdefault(str(row["method"]), set()).add(int(row["pred_cluster"]))
         for method in methods:
-            discovery_method = "isodata" if method in {"random", "load_balance", "hdc"} else method
+            discovery_method = method if method in TRAIN_CONDITIONS and method != "random" else "isodata"
             q_hat = len(discovered[discovery_method])
             if q_hat <= 0:
                 raise ValueError(f"no discovered groups for {dataset}/{discovery_method}")
@@ -35,11 +36,19 @@ def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...]
                 "clients_per_cluster": multiplier,
                 "q_hat": q_hat,
                 "clients_per_round": multiplier * q_hat,
-                "scheduling": "uniform_all_clients" if method == "random" else "per_predicted_cluster",
-                "fusion": "uniform_mean" if method == "random" else "predicted_cluster_slots",
+                "scheduling": {"random": "uniform_all_clients", "fedavg_lf": "uniform_all_clients",
+                               "cool_inspired": "known_modality_mocs"}.get(method, "per_predicted_cluster"),
+                "fusion": {"random": "uniform_mean", "fedavg_lf": "known_modality_mean_probability",
+                           "cool_inspired": "class_resampled_attention"}.get(method, "predicted_cluster_slots"),
             })
     path = metrics / "schedule_budget.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
+    # A second invocation can add baselines to an existing training directory.
+    if path.exists():
+        updated = {(row["dataset"], row["method"]) for row in rows}
+        with path.open(newline="", encoding="utf-8") as handle:
+            rows.extend(row for row in csv.DictReader(handle)
+                        if (row["dataset"], row["method"]) not in updated)
     temporary = path.with_suffix(".csv.tmp")
     with temporary.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=tuple(rows[0]))
@@ -59,9 +68,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), action="append", help="repeat to run scale ablations")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
+    parser.add_argument("--source-root", type=Path, help="reuse an existing preparation/ directory read-only")
     parser.add_argument("--encoder-ablation", action="store_true",
                         help="Pair trainable and frozen ISODATA encoders under grouped and uniform sampling (M1)")
     args = parser.parse_args()
+    if args.rounds < 0 or args.eval_every < 1 or args.rounds % args.eval_every:
+        parser.error("rounds must be a non-negative multiple of a positive eval-every")
     if args.encoder_ablation and (args.method or args.clients_per_cluster not in (None, [1])):
         parser.error("--encoder-ablation runs its own four conditions at M1. Omit --method and --clients-per-cluster.")
     return args
@@ -70,10 +82,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     names = tuple(args.dataset or dataset_names())
-    methods = tuple(args.method or METHODS)
+    methods = tuple(args.method or DEFAULT_TRAIN_METHODS)
     seeds = tuple(args.seed or SEEDS)
     multipliers = tuple(args.clients_per_cluster or (1,))
-    source = args.output_root / "preparation"
+    source = args.source_root or args.output_root / "preparation"
     metrics = args.output_root / "training"
     if args.rounds != ROUNDS or args.eval_every != EVAL_EVERY:
         metrics = args.output_root / "development" / f"r{args.rounds}_e{args.eval_every}" / "training"
@@ -90,6 +102,7 @@ def main() -> int:
                                        args.rounds, args.eval_every)
         return 0
     from msl.baselines.hdc.train import train_hdc
+    from msl.baselines.federated import train_federated
     from msl.baselines.load_balance.train import train_lb
     from msl.evaluation.csv import validate_formal_csv
     from msl.split_learning.runner import train_formal
@@ -101,7 +114,10 @@ def main() -> int:
         for dataset in names:
             for method in methods:
                 for seed in seeds:
-                    if method in TRAIN_CONDITIONS:
+                    if method in FEDERATED_METHODS:
+                        path = train_federated(dataset, method, seed, source, multiplier_metrics, args.device,
+                                               multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
+                    elif method in TRAIN_CONDITIONS or method == "mu_splitfed":
                         path = train_formal(dataset, method, seed, source, multiplier_metrics, args.device, multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
                     elif method == "load_balance":
                         result = train_lb(dataset, seed, source, device=args.device, multiplier=multiplier, results_root=multiplier_metrics, rounds=args.rounds, eval_every=args.eval_every)

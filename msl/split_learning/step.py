@@ -45,6 +45,8 @@ def split_learning_step(
     group_ids: torch.Tensor | None = None,
     group_prototypes: torch.Tensor | None = None,
     verify_client_updates: bool = False,
+    *,
+    server_updates: int = 1,
 ) -> SplitStepResult | None:
     """Run one fresh-minibatch Split Learning optimization step.
 
@@ -53,6 +55,8 @@ def split_learning_step(
     every optimization step merely to confirm that ``optimizer.step()`` changed
     them.
     """
+    if server_updates < 1:
+        raise ValueError("server_updates must be positive")
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     originals = []
@@ -83,15 +87,21 @@ def split_learning_step(
         group_ids = group_ids.to(h_set.device)
     if group_prototypes is not None:
         group_prototypes = group_prototypes.to(h_set.device)
-    logits = server(h_set, weak_batch.mask, group_ids, group_prototypes)
     loss_fn = nn.CrossEntropyLoss(weight=class_weights)
-    loss = loss_fn(logits, weak_batch.labels.to(logits.device))
-    server_optimizer.zero_grad()
-    for client, _, _ in originals:
-        client.optimizer.zero_grad()
-    loss.backward()
-    nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
-    server_optimizer.step()
+    # MU-SplitFed adaptation: a single upload, only the final step returns a gradient.
+    for index in range(server_updates):
+        features = h_set if index == server_updates - 1 else h_set.detach()
+        logits = server(features, weak_batch.mask, group_ids, group_prototypes)
+        loss = loss_fn(logits, weak_batch.labels.to(logits.device))
+        if server_updates > 1 and not torch.isfinite(loss):
+            raise FloatingPointError("nonfinite MU-SplitFed loss")
+        server_optimizer.zero_grad()
+        if index == 0:
+            for client, _, _ in originals:
+                client.optimizer.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
+        server_optimizer.step()
     _sync_for_timing(device)
     server_seconds = time.perf_counter() - server_started
     grad_norms = []
