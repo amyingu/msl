@@ -293,6 +293,8 @@ def plan_scheduled_help(
     n_of: dict[str, int],
     world: FrozenWorld,
     round_index: int,
+    *,
+    middle_cut_only: bool = False,
 ) -> tuple[float, dict[str, ForwardBar], list[AssistPlan], PairingStats]:
     """Greedily add reachable pairs only when recomputed makespan decreases."""
     current_sync, bars, _ = _forward_schedule(
@@ -318,7 +320,10 @@ def plan_scheduled_help(
                     rejected_no_edge += 1
                     continue
                 reachable_candidates += 1
-                for cut in range(len(stages) - 1):
+                cuts = range(len(stages) - 1)
+                if middle_cut_only and cuts:
+                    cuts = [cuts[(len(cuts)-1)//2]]
+                for cut in cuts:
                     trial = [*assignments, (owner, helper, cut)]
                     after, trial_bars, trial_plans = _forward_schedule(
                         selected, stages_of, n_of, world, round_index, trial

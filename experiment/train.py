@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from msl.protocol import (COMPARISON_METHODS, DEFAULT_TRAIN_METHODS, EVAL_EVERY, FEDERATED_METHODS,
                           ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers)
 
-METHODS = (*DEFAULT_TRAIN_METHODS, *COMPARISON_METHODS)
+METHODS = (*DEFAULT_TRAIN_METHODS, *COMPARISON_METHODS, "isodata_mean")
 
 
 def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...], methods: tuple[str, ...], multiplier: int) -> Path:
@@ -38,7 +38,8 @@ def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...]
                 "clients_per_round": multiplier * q_hat,
                 "scheduling": {"random": "uniform_all_clients", "fedavg_lf": "uniform_all_clients",
                                "cool_inspired": "known_modality_mocs"}.get(method, "per_predicted_cluster"),
-                "fusion": {"random": "uniform_mean", "fedavg_lf": "known_modality_mean_probability",
+                "fusion": {"random": "uniform_mean", "isodata_mean": "uniform_mean",
+                           "fedavg_lf": "known_modality_mean_probability",
                            "cool_inspired": "class_resampled_attention"}.get(method, "predicted_cluster_slots"),
             })
     path = metrics / "schedule_budget.csv"
@@ -117,7 +118,7 @@ def main() -> int:
                     if method in FEDERATED_METHODS:
                         path = train_federated(dataset, method, seed, source, multiplier_metrics, args.device,
                                                multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
-                    elif method in TRAIN_CONDITIONS or method == "mu_splitfed":
+                    elif method in TRAIN_CONDITIONS or method in ("mu_splitfed", "isodata_mean"):
                         path = train_formal(dataset, method, seed, source, multiplier_metrics, args.device, multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
                     elif method == "load_balance":
                         result = train_lb(dataset, seed, source, device=args.device, multiplier=multiplier, results_root=multiplier_metrics, rounds=args.rounds, eval_every=args.eval_every)

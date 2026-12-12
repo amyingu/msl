@@ -10,6 +10,7 @@ from msl.datasets.pipeline import read_true_modality, test_payload
 from msl.split_learning.common import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
 from msl.split_learning.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.split_learning.binding import CommonLabelBinder
+from msl.split_learning.fusion import UniformMeanFusion
 from msl.models.server import Stage3Server
 from msl.split_learning.step import split_learning_step
 from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
@@ -36,7 +37,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             return output
         raise ValueError(f"incomplete or invalid result exists: {output}")
     device_t = resolve_device(device)
-    method = "isodata" if condition == "mu_splitfed" else condition
+    method = "isodata" if condition in ("mu_splitfed", "isodata_mean") else condition
     updates = MU_SERVER_UPDATES if condition == "mu_splitfed" else 1
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
     clients = {c.client_id: c for c in clients_list}
@@ -75,6 +76,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
              if condition == "random" else clustered_server_seed(seed, dataset, slot_count))
     server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count,
                           fusion_mode="uniform_mean" if condition == "random" else "group_slots").to(device_t)
+    if condition == "isodata_mean":
+        # Initialize the identical shared backbone and consume the identical RNG stream first.
+        server.fusion = UniformMeanFusion()
+        server.fusion_mode = "uniform_mean"
     optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
                                  weight_decay=TRAIN_DEFAULTS["weight_decay"])
     binder = CommonLabelBinder(spec["batch_size"], seed)
