@@ -124,6 +124,21 @@ Profile 只要架构、合法切分点、输入形状/序列处理、dtype、协
 
 `isodata`、KMeans、GMM 使用预测簇槽位融合、R0 参考编码器复制和每十轮兼容浮点 state 聚合；`random` 仅借用 ISODATA 的簇数量作为均匀采样预算，采用无槽位均值融合，不进行初始化复制或聚合；LB 使用 ISODATA 组织但以 CPU 频率分配 ragged batch；HDC 使用同一 ISODATA 调度和可训练服务器，但客户端编码器是静态的。
 
+### 冻结编码器与调度消融
+
+用已有的 `preparation/` 运行四组 M1 配对实验，并汇总第 200 轮的结果。
+
+```bash
+python experiment/train.py --encoder-ablation --dataset uci_har --dataset mhealth --dataset pamap2 --device cuda --output-root outputs/formal
+python -m msl.evaluation.encoder_ablation --results-root outputs/formal/ablations/encoder/M1
+```
+
+四组都使用 ISODATA 分组、簇内参考编码器初始化和分槽融合，调度预算等于预测簇数。`grouped` 每簇轮选一名客户端。`uniform` 在全部客户端中均匀无放回抽取，缺失槽位补零，同簇特征取均值。这里的 `uniform` 与主实验的 `random` 使用不同的融合方式。
+
+同一调度下，`trainable` 运行标准分割学习并定期聚合。`frozen` 固定参考编码器的参数和 BatchNorm 统计量，关闭客户端 Dropout 和聚合，仅训练服务器。两组用相同批次，冻结组回放相同的服务器 Dropout 随机数状态。差值衡量完整微调流程相对固定特征的收益。
+
+输出位于 `ablations/encoder/M1/<dataset>/<grouped|uniform>/`。每个种子的 JSON 保存更新次数、覆盖轮数及状态校验值。汇总文件 `seed_results.csv` 和 `summary.csv` 以百分数记录指标，`paired_effects.csv` 用百分点表示同一种子下的差值及其均值和样本标准差。只跑部分种子时，汇总命令也需指定对应的 `--seed`。更改数据或预训练权重后请使用新的输出目录。
+
 ### `d2d/M*/`：四种策略的时间结果
 
 每个 `<dataset>/seed_<seed>/` 目录都有四条曲线：

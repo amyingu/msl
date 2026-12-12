@@ -59,7 +59,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--clients-per-cluster", type=int, choices=scheduling_multipliers(), action="append", help="repeat to run scale ablations")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--output-root", type=Path, default=Path("outputs/formal"))
-    return parser.parse_args()
+    parser.add_argument("--encoder-ablation", action="store_true",
+                        help="Pair trainable and frozen ISODATA encoders under grouped and uniform sampling (M1)")
+    args = parser.parse_args()
+    if args.encoder_ablation and (args.method or args.clients_per_cluster not in (None, [1])):
+        parser.error("--encoder-ablation runs its own four conditions at M1. Omit --method and --clients-per-cluster.")
+    return args
 
 
 def main() -> int:
@@ -74,6 +79,16 @@ def main() -> int:
         metrics = args.output_root / "development" / f"r{args.rounds}_e{args.eval_every}" / "training"
     if any(not (source / name / "discovery" / "assignments.csv").is_file() for name in names):
         raise FileNotFoundError("prepared discovery artifacts are absent; run `python experiment/prepare.py` first")
+    if args.encoder_ablation:
+        from msl.split_learning.ablation import train_encoder_pair
+
+        destination = metrics.parent / "ablations" / "encoder" / "M1"
+        for name in names:
+            for seed in seeds:
+                for sampling in ("grouped", "uniform"):
+                    train_encoder_pair(name, seed, sampling, source, destination, args.device,
+                                       args.rounds, args.eval_every)
+        return 0
     from msl.baselines.hdc.train import train_hdc
     from msl.baselines.load_balance.train import train_lb
     from msl.evaluation.csv import validate_formal_csv

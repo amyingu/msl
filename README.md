@@ -82,6 +82,21 @@ python experiment/train.py --dataset uci_har --clients-per-cluster 1 --clients-p
 
 Each `M*` directory has `schedule_budget.csv` recording discovery source, predicted group count, clients per group, round budget, scheduler, and fusion.
 
+#### Paired encoder and scheduling ablation
+
+Run the four M1 conditions on an existing preparation and summarize the final round.
+
+```bash
+python experiment/train.py --encoder-ablation --dataset uci_har --dataset mhealth --dataset pamap2 --device cuda --output-root outputs/formal
+python -m msl.evaluation.encoder_ablation --results-root outputs/formal/ablations/encoder/M1
+```
+
+All four conditions share ISODATA groups, reference initialization, slot fusion and a budget equal to the number of predicted groups. `grouped` rotates one participant per group. `uniform` samples that budget across all clients without replacement, pooling repeated slots and zero-filling absent slots. The main `random` baseline uses a different fusion rule.
+
+Within each schedule, `trainable` uses standard split learning and periodic aggregation. `frozen` trains only the server, fixing client weights and BatchNorm statistics with client Dropout and aggregation disabled. It uses features from the same batches and replays the server Dropout RNG state. The contrast measures the full fine-tuning protocol against fixed features.
+
+Each pair writes two curves and a JSON audit under `ablations/encoder/M1/<dataset>/<grouped|uniform>/`. The summary reports percentages in `seed_results.csv` and `summary.csv`, and within-seed differences, means and sample standard deviations in percentage points in `paired_effects.csv`. When selecting a subset of seeds, pass the same `--seed` flags to the summary command. Use a fresh root after changing the preparation.
+
 ### 3. `experiment/simulate.py`
 
 ```bash
