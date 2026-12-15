@@ -4,7 +4,8 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset
 from sklearn.metrics import accuracy_score, f1_score
 
-def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_payload, group_map, batch_size, device):
+def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_payload, group_map, batch_size, device,
+                            video_diagnostics=None, head_diagnostics=None):
     names = list(test_payload["modality_names"])
     modalities = [test_payload["modalities"][name] for name in names]
     lengths_data = test_payload.get("modality_lengths")
@@ -17,6 +18,14 @@ def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_p
     for cid in representative_ids:
         clients_by_id[cid].encoder.eval()
     y_true, y_pred = [], []
+    without_video = []
+    head_scores = []
+    if video_diagnostics is not None:
+        video_index = names.index("video")
+        video = modalities[video_index]
+        if not lengths or not (lengths[video_index] == video.shape[1]).all():
+            raise ValueError("constant-video diagnostics require full-length frame sequences")
+        constant = (video == video[:, :1]).flatten(1).all(1)
     try:
         with torch.no_grad():
             for batch in loader:
@@ -39,13 +48,34 @@ def evaluate_complete_model(*, server, clients_by_id, representative_ids, test_p
                 if all(packed_flags):
                     logits = server(tokens, mask, group_ids)
                 else:
-                    logits = server.forward_projected(torch.stack(tokens, dim=1), mask, group_ids)
+                    projected = torch.stack(tokens, dim=1)
+                    logits = server.forward_projected(projected, mask, group_ids)
+                    if head_diagnostics is not None:
+                        scores, _ = server.group_scores(projected, mask, group_ids)
+                        head_scores.append(scores.cpu())
+                    if video_diagnostics is not None:
+                        keep = mask.clone()
+                        keep[:, video_index] = False
+                        reduced = server.forward_projected(projected, keep, group_ids)
+                        without_video.extend(reduced.argmax(dim=1).cpu().tolist())
                 y_true.extend(batch[-1].tolist())
                 y_pred.extend(logits.argmax(dim=1).cpu().tolist())
     finally:
         server.train(server_mode)
         for cid in representative_ids:
             clients_by_id[cid].encoder.train(states[cid])
+    if head_diagnostics is not None:
+        head_diagnostics.update(logits=torch.cat(head_scores), labels=labels.cpu(),
+                                slot_ids=group_ids.cpu(), modality_names=names)
+    if video_diagnostics is not None:
+        predictions = torch.tensor(y_pred)
+        masked = torch.tensor(without_video)
+        video_diagnostics.update(
+            samples=len(y_true), constant_count=int(constant.sum()),
+            constant_correct=int((predictions[constant] == labels[constant]).sum()),
+            constant_masked_correct=int((masked[constant] == labels[constant]).sum()),
+            mask_constant_accuracy=float(accuracy_score(y_true, torch.where(constant, masked, predictions).tolist())),
+            mask_all_video_accuracy=float(accuracy_score(y_true, without_video)))
     return {"accuracy": float(accuracy_score(y_true, y_pred)),
             "macro_f1": float(f1_score(y_true, y_pred, average="macro", zero_division=0)),
             "weighted_f1": float(f1_score(y_true, y_pred, average="weighted", zero_division=0))}

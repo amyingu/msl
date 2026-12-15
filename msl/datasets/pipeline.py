@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from msl.datasets.iemocap import FEATURE_RECIPE, assert_complete_cache, load_manifest
 from msl.protocol import DATASETS, NUM_CLASSES
 
 PAMAP2_ACTIVITY_IDS = [1, 2, 3, 4, 5, 6, 7, 12, 13, 16, 17, 24]
@@ -29,7 +30,6 @@ MHEALTH_COLUMNS = {
 }
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_ROOT = Path(os.environ.get("MSL_DATA_ROOT", PROJECT_ROOT / "data" / "raw"))
-IEMOCAP_PROCESSED = DATA_ROOT / "IEMOCAP" / "processed" / "mfcc_mobilevit_xs_distilbert_v1"
 
 
 def split_clients(labels: torch.Tensor, num_clients: int, seed: int) -> list[torch.Tensor]:
@@ -60,8 +60,8 @@ def _normalize_from_train(train, test):
     return {**train, "modalities": out_train}, {**test, "modalities": out_test}
 
 
-def _uci(spec: dict) -> dict:
-    root = DATA_ROOT / "UCI-HAR"
+def _uci(spec: dict, data_root: Path = DATA_ROOT) -> dict:
+    root = data_root / "UCI-HAR"
 
     def load(split: str):
         split_dir = root / split
@@ -120,8 +120,8 @@ def _mhealth_windows(features, labels):
     return [np.stack(buckets[name]).astype(np.float32) for name in names], np.asarray(y_windows, dtype=np.int64)
 
 
-def _mhealth(spec: dict) -> dict:
-    root = DATA_ROOT / "MHEALTH"
+def _mhealth(spec: dict, data_root: Path = DATA_ROOT) -> dict:
+    root = data_root / "MHEALTH"
 
     def build(ids):
         mods, ys, sids = [[] for _ in MHEALTH_COLUMNS], [], []
@@ -210,8 +210,8 @@ def _window_pamap2_subject(data: np.ndarray) -> dict:
     return {"modalities": arrays, "labels": torch.tensor(targets, dtype=torch.long)}
 
 
-def _pamap2(spec: dict) -> dict:
-    root = _pamap2_protocol_dir(DATA_ROOT / "PAMAP2")
+def _pamap2(spec: dict, data_root: Path = DATA_ROOT) -> dict:
+    root = _pamap2_protocol_dir(data_root / "PAMAP2")
     mapping = {label: idx for idx, label in enumerate(PAMAP2_ACTIVITY_IDS)}
 
     def build(ids):
@@ -257,14 +257,14 @@ def _standardize_iemocap(train, test):
     return {**train, "modalities": out_train_m}, {**test, "modalities": out_test_m}
 
 
-def _iemocap(spec: dict) -> dict:
-    processed = IEMOCAP_PROCESSED
-    required = [processed / "manifest.json", *(processed / f"{name}.pt" for name in spec["modalities"])]
-    missing = [str(path) for path in required if not path.exists()]
-    if missing:
-        raise FileNotFoundError("IEMOCAP frozen feature cache is incomplete:\n" + "\n".join(missing))
-    manifest = json.loads((processed / "manifest.json").read_text(encoding="utf-8"))
+def _iemocap(spec: dict, cache_root: Path = DATA_ROOT / "IEMOCAP") -> dict:
+    processed = cache_root / "processed" / FEATURE_RECIPE
+    assert_complete_cache(processed)
+    manifest = load_manifest(processed)
     rows = manifest["samples"]
+    sample_ids = [row["utterance_id"] for row in rows]
+    if len(set(sample_ids)) != len(rows):
+        raise ValueError("IEMOCAP manifest contains duplicate utterance IDs")
     labels = torch.tensor([int(row["label"]) for row in rows], dtype=torch.long)
     sessions = torch.tensor([int(row["session_id"]) for row in rows], dtype=torch.long)
     payloads = []
@@ -272,10 +272,16 @@ def _iemocap(spec: dict) -> dict:
         payload = torch.load(
             processed / f"{name}.pt",
             map_location="cpu",
-            weights_only=False,
+            weights_only=True,
         )
+        if payload.get("sample_ids") != sample_ids:
+            raise ValueError(f"IEMOCAP {name} sample order does not match manifest")
         payload["features"] = payload["features"].to(dtype=torch.float32)
         payload["lengths"] = payload["lengths"].to(dtype=torch.long)
+        x, lengths = payload["features"], payload["lengths"]
+        if (x.ndim != 3 or len(x) != len(rows) or lengths.shape != (len(rows),)
+                or (lengths <= 0).any() or (lengths > x.shape[1]).any()):
+            raise ValueError(f"Invalid IEMOCAP {name} feature shape or lengths")
         payloads.append(payload)
 
     def build(ids):
@@ -410,9 +416,13 @@ def test_payload(dataset_payload: dict) -> dict:
     return payload
 
 
-def build_holdout(dataset: str, output_root: Path) -> Path:
+def build_holdout(dataset: str, output_root: Path, *, data_root: Path = DATA_ROOT,
+                  iemocap_cache_root: Path | None = None) -> Path:
     spec = DATASETS[dataset]
-    payload = LOADERS[dataset](spec)
+    loader_root = data_root
+    if dataset == "iemocap":
+        loader_root = iemocap_cache_root or data_root / "IEMOCAP"
+    payload = LOADERS[dataset](spec, loader_root)
     artifact = output_root / dataset
     artifact.mkdir(parents=True, exist_ok=True)
     torch.save(payload, artifact / "dataset.pt")

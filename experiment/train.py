@@ -9,10 +9,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from msl.protocol import (COMPARISON_METHODS, DEFAULT_TRAIN_METHODS, EVAL_EVERY, FEDERATED_METHODS,
-                          ROUNDS, SEEDS, TRAIN_CONDITIONS, dataset_names, scheduling_multipliers)
+from msl.protocol import (COMPARISON_METHODS, DEFAULT_TRAIN_METHODS, EVAL_EVERY, FEDERATED_METHODS, OPTIMIZED_METHODS,
+                          ENCODER_TRIALS, FUSION_TRIALS, PROTOTYPE_TRIALS, RELIABILITY_TRIALS, ROBUST_CONDITIONS, ROUNDS, SEEDS, TRAIN_CONDITIONS,
+                          dataset_names, scheduling_multipliers)
 
-METHODS = (*DEFAULT_TRAIN_METHODS, *COMPARISON_METHODS, "isodata_mean")
+HEAD_TRIALS = (*FUSION_TRIALS, *RELIABILITY_TRIALS, *ENCODER_TRIALS)
+METHODS = (*DEFAULT_TRAIN_METHODS, *COMPARISON_METHODS, "isodata_mean", *OPTIMIZED_METHODS, *PROTOTYPE_TRIALS, *HEAD_TRIALS)
 
 
 def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...], methods: tuple[str, ...], multiplier: int) -> Path:
@@ -26,6 +28,10 @@ def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...]
                 discovered.setdefault(str(row["method"]), set()).add(int(row["pred_cluster"]))
         for method in methods:
             discovery_method = method if method in TRAIN_CONDITIONS and method != "random" else "isodata"
+            if method in ROBUST_CONDITIONS:
+                discovery_method = "robust"
+            if discovery_method not in discovered:
+                raise ValueError(f"{dataset}/{method} requires {discovery_method} assignments in {assignments}")
             q_hat = len(discovered[discovery_method])
             if q_hat <= 0:
                 raise ValueError(f"no discovered groups for {dataset}/{discovery_method}")
@@ -38,9 +44,11 @@ def write_schedule_budget(source: Path, metrics: Path, datasets: tuple[str, ...]
                 "clients_per_round": multiplier * q_hat,
                 "scheduling": {"random": "uniform_all_clients", "fedavg_lf": "uniform_all_clients",
                                "cool_inspired": "known_modality_mocs"}.get(method, "per_predicted_cluster"),
-                "fusion": {"random": "uniform_mean", "isodata_mean": "uniform_mean",
+                "fusion": {**dict.fromkeys((*RELIABILITY_TRIALS, *ENCODER_TRIALS), "group_heads"),
+                           "random": "uniform_mean", "isodata_mean": "uniform_mean",
                            "fedavg_lf": "known_modality_mean_probability",
-                           "cool_inspired": "class_resampled_attention"}.get(method, "predicted_cluster_slots"),
+                           "cool_inspired": "class_resampled_attention",
+                           "msl_heads": "group_heads", "msl_heads_sync": "group_heads"}.get(method, "predicted_cluster_slots"),
             })
     path = metrics / "schedule_budget.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,6 +92,8 @@ def main() -> int:
     args = parse_args()
     names = tuple(args.dataset or dataset_names())
     methods = tuple(args.method or DEFAULT_TRAIN_METHODS)
+    if set(methods).intersection(HEAD_TRIALS) and (names != ("iemocap",) or args.clients_per_cluster not in (None, [1])):
+        raise ValueError("fusion trials require --dataset iemocap and one client per cluster")
     seeds = tuple(args.seed or SEEDS)
     multipliers = tuple(args.clients_per_cluster or (1,))
     source = args.source_root or args.output_root / "preparation"
@@ -118,7 +128,7 @@ def main() -> int:
                     if method in FEDERATED_METHODS:
                         path = train_federated(dataset, method, seed, source, multiplier_metrics, args.device,
                                                multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
-                    elif method in TRAIN_CONDITIONS or method in ("mu_splitfed", "isodata_mean"):
+                    elif method in TRAIN_CONDITIONS or method in ("mu_splitfed", "isodata_mean", *OPTIMIZED_METHODS, *PROTOTYPE_TRIALS, *HEAD_TRIALS):
                         path = train_formal(dataset, method, seed, source, multiplier_metrics, args.device, multiplier=multiplier, rounds=args.rounds, eval_every=args.eval_every)
                     elif method == "load_balance":
                         result = train_lb(dataset, seed, source, device=args.device, multiplier=multiplier, results_root=multiplier_metrics, rounds=args.rounds, eval_every=args.eval_every)

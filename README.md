@@ -4,6 +4,8 @@ This repository implements three paper contributions: unknown-modality discovery
 
 Frozen paper settings have one source of truth: `msl/config.py`. Formal runs use seeds 101/202/303, 200 rounds, evaluation at R0/R10/.../R200, AdamW, ten-client-per-real-modality partitions, and one client per predicted group in each main-protocol round.
 
+The [optimization guide in Chinese](docs/优化版本说明.md) covers opt-in sensor grouping, IEMOCAP training and calibration, communication budgets, reproduction steps and the reference commit. These experiments leave the default training matrix unchanged.
+
 ## Install and raw data
 
 Use Python 3.10 or newer. Install a PyTorch build compatible with the host (including CUDA when wanted), then install the dependencies:
@@ -27,7 +29,7 @@ Use an unused output directory for a new reproduction. Formal training and timin
 
 ## Reproduce the main paper matrix
 
-There are exactly three public experiment commands. With no dataset, method, or seed selection, run all four datasets in this order:
+The default experiment uses three scripts. Run all four datasets in this order by omitting dataset, method and seed selections.
 
 ```bash
 python experiment/prepare.py --data-root data/raw --output-root outputs/formal --device auto
@@ -62,7 +64,7 @@ python experiment/prepare.py --dataset uci_har --stage all --data-root data/raw 
 
 `--stage data` creates frozen holdouts and client assignments. `--stage discovery` requires that output and runs independent client pretraining, standardized fingerprints, ISODATA selection, KMeans-2/3/4, and GMM+BIC. `--stage all` is the default.
 
-It writes `preparation/<dataset>/dataset.pt`, `partition.json`, `formal_modality.csv`, encoder checkpoints, `fingerprint.csv`, and `discovery/{assignments.csv,metrics.csv,isodata.json}`. True modality is used only for data construction, fixed complete-pair test representatives, and the independent ARI/NMI clustering audit. It is not read by discovery selection, server fusion, scheduling, aggregation, or the D2D timing policy.
+It writes `preparation/<dataset>/dataset.pt`, `partition.json`, `formal_modality.csv`, encoder checkpoints, `fingerprint.csv`, and `discovery/{assignments.csv,metrics.csv,isodata.json}`. In unknown-modality MSL, true modality is used for data construction, fixed complete-pair test representatives, and the independent clustering audit. Known-modality baselines and explicit video exclusion controls use modality labels. To append robust assignments to a prepared dataset, run the discovery stage with `--robust-discovery`. A fresh robust-only run creates just the robust assignments.
 
 ### 2. `experiment/train.py`
 
@@ -97,7 +99,7 @@ python experiment/simulate.py --compare-csfl-g --source-root "$src" --output-roo
   --dataset uci_har --seed 101 --rounds 10
 ```
 
-Both federated methods use known modalities and the ISODATA count for the client budget. They start from the lowest-ID encoder per modality and the same seeded local heads. Each local update uses a fresh AdamW optimizer. FedAvg-LF weights updates by training-set size within a modality and averages class probabilities at inference. COOL-inspired uses discrete capacity-constrained MOCS, equal within-group averaging and attention trained on four detached resamples per shared class. Missing modalities or disjoint labels skip fusion. MU-SplitFed reuses ISODATA scheduling and performs five server updates per upload with a single gradient return. JSON files beside the CSVs record round diagnostics.
+Both federated methods use known modalities and the ISODATA count for the client budget in this comparison. The five-fold IEMOCAP trials use the robust group count for the FedAvg-LF budget. Both federated methods start from the lowest-ID encoder per modality and the same seeded local heads. Each local update uses a fresh AdamW optimizer. FedAvg-LF weights updates by training-set size within a modality and averages class probabilities at inference. COOL-inspired uses discrete capacity-constrained MOCS, equal within-group averaging and attention trained on four detached resamples per shared class. Missing modalities or disjoint labels skip fusion. MU-SplitFed reuses ISODATA scheduling and performs five server updates per upload with a single gradient return. JSON files beside the CSVs record round diagnostics.
 
 The CSFL-G adaptation lets early finishers greedily maximize isolated pair savings over reachable partners and legal cuts. All pairs then share the event clock. After checking single-step CPU equivalence on prepared inputs for every modality and cut, the three execution policies share one ISODATA learning curve. Supply `--results-root` pointing to the training directory containing `M1` or reuse calibration with `--profile-root`. Each run in `d2d_csfl_g/M*/<dataset>/seed_<seed>/` includes three timed curves, `comparison.json` and `rounds.csv`. Use `round_s` in this last file for per-round statistics. Simulated times cover forward, server and backward work, excluding startup, scheduling overhead and periodic aggregation. Short runs use the development subtree. Omit both `--rounds` and `--seed` for the full protocol.
 

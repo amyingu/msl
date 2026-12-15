@@ -4,6 +4,26 @@
 
 正式参数的唯一来源是 `msl/config.py`：四个数据集、种子 101/202/303、200 轮、R0/R10/.../R200 评估、AdamW、每个真实模态十个客户端，以及主实验中“每个预测簇每轮一名客户端”。
 
+建议先读[优化版本说明](docs/优化版本说明.md)，了解与原分支的差异、各项优化的取舍、分阶段复现顺序和回退方法。扩展实验使用独立入口或显式参数，默认训练条件保持不变。
+
+传感器优化版的配对结果、缺类分组实验、D2D 流量消融和复现命令见[优化实验](docs/优化实验.md)。使用 `--robust-discovery` 可为传感器或 IEMOCAP 生成分组。传感器主候选用 `--method msl_robust`，另见[类别中心初始化对照](docs/类别中心初始化.md)。
+
+音频、视频和文本的四分类实验见 [IEMOCAP 实验](docs/IEMOCAP实验.md)。该实验使用有效序列长度计算分组统计，单独报告固定测试集上的分类性能、异常视频诊断和设备与网络时延模拟。
+
+后续的 [IEMOCAP 分组融合与逐轮同步](docs/IEMOCAP融合优化.md) 包含独立验证划分、四组消融与最终配对比较。使用 `--dataset iemocap --method msl_heads_sync` 可启用分组分类头和逐轮同步，需先生成 `robust` 分组，适用于每轮每组选择一名客户端的配置。
+
+[IEMOCAP 可靠性与负迁移实验](docs/IEMOCAP可靠性.md) 比较了按组温度校准、质量加权、冲突处理及视频训练对照。校准参数由 Session 4 估计，Session 5 仅用于复核。逐样本分数与标签保存在受限输出目录，分享结果时只使用汇总表。
+
+[IEMOCAP 五折跨会话验证](docs/IEMOCAP五折验证.md) 固定上述主方案，轮流留出五个会话，比较相同校准条件下的 FedAvg-LF，并分开检验训练与推理阶段的视频贡献。
+
+[IEMOCAP 编码器训练优化](docs/IEMOCAP编码器优化.md) 在相同五折划分上比较客户端按类别轮换采样和训练时音频扰动，另提供样本覆盖率重放与校准对照。
+
+[IEMOCAP 收敛、通信与训练时间验证](docs/IEMOCAP系统验证.md) 对齐 MSL 和 FedAvg-LF 的逐轮校准结果，计入逐轮模型同步、预训练及校准开销，并在额外 30 组设备和信道配置上复核 D2D 的模拟收益及流量代价。
+
+[IEMOCAP 通信预算下的自适应卸载](docs/IEMOCAP自适应卸载.md) 通过有效帧传输、同组权重直接交接和按单位流量收益安排卸载，比较相同时间与流量上限下的准确率，并在 GPU 上复核一条完整的 200 轮轨迹。
+
+[IEMOCAP 最终分类准确率](docs/IEMOCAP最终准确率.md) 分解第 200 轮的类别误差，在五折跨会话测试中比较训练损失加权和多种分数校准方法。[连续对话附加实验](docs/IEMOCAP对话上下文.md) 单独评估可使用同一说话人历史预测的场景。
+
 ## 环境与原始数据
 
 使用 Python 3.10+。先安装与主机/CUDA 匹配的 PyTorch，再安装其余依赖：
@@ -21,13 +41,13 @@ data/raw/PAMAP2/
 data/raw/IEMOCAP/IEMOCAP_full/IEMOCAP_full_release/
 ```
 
-IEMOCAP 的外部特征模型缓存位于 `data/raw/IEMOCAP/model_cache/`。原始数据与结果目录均被 Git 忽略。
+IEMOCAP 的外部特征模型缓存默认位于 `data/raw/IEMOCAP/model_cache/`。使用只读数据目录时，可在 `experiment/prepare.py` 传入 `--data-root /path/to/raw --iemocap-cache-root outputs/iemocap_cache`，将模型和处理后的特征写入指定目录。原始数据与结果目录均被 Git 忽略。
 
 一次新的正式复现必须使用新的输出根目录，例如 `outputs/paper-run-01`。训练和时间 CSV 不会静默覆盖已有正式文件。
 
 ## 从原始数据复现主实验
 
-仓库只有三个公开实验入口。默认不指定数据集、方法或种子时，处理四个数据集：
+默认主实验按以下顺序使用三个脚本。不指定数据集、方法或种子时，处理四个数据集。
 
 ```bash
 python experiment/prepare.py --data-root data/raw --output-root outputs/formal --device auto
@@ -93,11 +113,11 @@ outputs/formal/
 
 - `dataset.pt`：由原始数据生成的固定训练/测试张量、标签、输入形状与序列长度。
 - `partition.json`：固定客户端划分、客户端样本索引、编码器类型与模态顺序。
-- `formal_modality.csv`：真实模态审计表。它只允许用于数据构建、完整配对测试代表选择和聚类独立审计，不能用于服务器训练、分组修正、调度或 D2D 决策。
+- `formal_modality.csv` 记录真实模态。未知模态 MSL 用它构建数据、选择完整配对的测试代表和独立审计分组。分组、服务端训练、调度和 D2D 决策不使用真实模态来修正预测组。FedAvg-LF、COOL-inspired 按已知模态训练，指定视频的屏蔽消融也使用模态信息。
 - `encoders/client_XXX.pt`：客户端独立预训练后的编码器 checkpoint；后续神经训练从这里加载。
 - `fingerprint.csv`：标准化后的客户端指纹；第一列为 `client_id`，其余列为类别中心距离特征。
 - `discovery/isodata.json`：本数据集 ISODATA 搜索得到的分裂/合并阈值。
-- `discovery/assignments.csv`：`client_id,method,pred_cluster`。包含 ISODATA、KMeans-2/3/4、GMM+BIC 五种方法的预测簇标签。
+- `discovery/assignments.csv` 的列为 `client_id,method,pred_cluster`。默认包含 ISODATA、KMeans-2/3/4、GMM+BIC 五种方法。单独用 `--robust-discovery` 新建的目录只有 `robust` 分组。在已完成默认准备的目录上追加 `--stage discovery --robust-discovery` 可保留原有分组。
 - `discovery/metrics.csv`：独立聚类审计。字段为 `method,q_hat,true_q,q_correct,ari,nmi,hungarian_acc,exact_partition`；仅用于报告发现质量。
 - `hdc/encoded.pt`：静态 HDC 客户端编码缓存；`encoded.json` 记录输入签名、大小与构建时间。它是准备产物，不是训练性能结果。
 
@@ -146,7 +166,7 @@ python experiment/simulate.py --compare-csfl-g --source-root "$src" --output-roo
 | `mu_splitfed` | 继承 ISODATA 分组和调度。单次上传后服务器在同一批特征上更新 5 次，前 4 次分离特征，最后一次回传梯度。客户端只更新一次。 |
 | `--compare-csfl-g` | 仿真对照。早完成的设备先从可达慢设备与合法切点中选择双设备预计节省时间最多的方案，只接受正收益。所有配对一起回放，计入链路竞争。 |
 
-两种联邦方法只读取 ISODATA 簇数作为总人数预算的依据，使用真实模态内 ID 最小客户端的编码器和相同种子的分类头初始化。每轮每名入选者用重置的 AdamW 做一次本地更新。COOL-inspired、MU-SplitFed 和 CSFL-G 都是项目适配版。训练 CSV 旁的 JSON 记录每轮参与者、更新或融合信息。联邦方法另存各模态测试指标，通信字段只包含标注的载荷。更新准备产物或方法后使用新输出目录。
+上述两种联邦方法使用 ISODATA 簇数确定每轮总人数，IEMOCAP 五折实验中的 FedAvg-LF 改用 `robust` 的簇数。两种方法均使用真实模态内 ID 最小客户端的编码器和相同种子的分类头初始化。每轮每名入选者用重置的 AdamW 做一次本地更新。COOL-inspired、MU-SplitFed 和 CSFL-G 都是项目适配版。训练 CSV 旁的 JSON 记录每轮参与者、更新或融合信息。联邦方法另存各模态测试指标，通信字段只包含标注的载荷。更新准备产物或方法后使用新输出目录。
 
 已有校准可通过 `--profile-root` 复用。已有 ISODATA 曲线可用 `--results-root <含 M1 的 training 目录>` 直接回放。新对照在真实训练批次上逐模态、逐合法切点检查 CPU 单步等价性，通过后共享 ISODATA 分类曲线。输出位于 `d2d_csfl_g/M*/<dataset>/seed_<seed>/`，包括无卸载、CSFL-G 和 MSL 三条曲线、逐轮 `rounds.csv` 和来源记录 `comparison.json`。短实验统一放在 `development/r10_e10/` 等目录。模拟轮时延含前向、服务器和反向，未含启动、调度计算与定期聚合。曲线的 `round_time_s` 仍表示整个评估区间，逐轮统计请用 `rounds.csv` 的 `round_s`。
 

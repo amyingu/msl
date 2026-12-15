@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from collections import defaultdict
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from msl.d2d.wireless import assign_physical_world
 from msl.datasets.pipeline import read_true_modality, test_payload
 from msl.device import resolve_device
 from msl.evaluation.csv import existing_complete, expected_rounds, write_formal_csv_atomic
+from msl.evaluation.history import validate_head_history
 from msl.models.encoders import LATENT_DIM
 from msl.protocol import DATASETS, EVAL_EVERY, FEDERATED_METHODS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS
 from msl.split_learning.common import _load_assignments, _load_clients, seed_all, stable_seed
@@ -54,8 +56,9 @@ def _metrics(target, predictions):
 
 
 @torch.no_grad()
-def _evaluate(models, test, batch, device, fusion, projection):
+def _evaluate(models, test, batch, device, fusion, projection, *, head_diagnostics=None):
     predictions = []
+    head_scores = []
     single = {name: [] for name in models}
     for model in models.values():
         model.eval()
@@ -78,7 +81,13 @@ def _evaluate(models, test, batch, device, fusion, projection):
         output = late_fusion(logits) if fusion is None else fusion(features)
         if not torch.isfinite(output).all():
             raise FloatingPointError("nonfinite federated prediction")
+        if head_diagnostics is not None:
+            head_scores.append(torch.stack(logits, dim=1).cpu())
         predictions.extend(output.argmax(1).tolist())
+    if head_diagnostics is not None:
+        # Slots follow known modality order. Retain raw scores before the LF softmax.
+        head_diagnostics.update(logits=torch.cat(head_scores), labels=test["label"].long().cpu(),
+                                slot_ids=torch.arange(len(models)), modality_names=list(models))
     return _metrics(target, predictions), {name: _metrics(target, pred) for name, pred in single.items()}
 
 
@@ -118,17 +127,35 @@ def _observe(mocs, cid, index, local, reference, hidden, labels, projection):
 
 
 def train_federated(dataset: str, method: str, seed: int, source_root: Path, results_root: Path,
-                    device="auto", *, rounds=ROUNDS, eval_every=EVAL_EVERY, multiplier=1) -> Path:
+                    device="auto", *, rounds=ROUNDS, eval_every=EVAL_EVERY, multiplier=1,
+                    budget_source="isodata", capture_heads=False, capture_history=False) -> Path:
+    if capture_history and not capture_heads:
+        raise ValueError("history requires capture_heads")
     if method not in FEDERATED_METHODS:
         raise ValueError(f"unknown federated method: {method}")
+    if capture_heads and method != "fedavg_lf":
+        raise ValueError("head diagnostics require fedavg_lf")
+    if budget_source not in ("isodata", "robust"):
+        raise ValueError(f"unknown budget source: {budget_source}")
     expected_rounds(rounds, eval_every)
     output = Path(results_root) / dataset / method / f"seed_{seed}.csv"
+    heads = output.with_suffix(".heads.pt")
     if existing_complete(output, rounds, eval_every):
+        audit_path = output.with_suffix(".json")
+        audit = json.loads(audit_path.read_text()) if audit_path.is_file() else {}
+        if audit.get("budget_source", "isodata") != budget_source:
+            raise ValueError(f"existing result uses a different budget source: {output}")
+        if capture_heads and (not audit.get("capture_heads") or not heads.is_file()):
+            raise ValueError(f"existing result lacks head diagnostics: {output}")
+        if capture_history:
+            validate_head_history(output, method, seed, rounds, eval_every)
         return output
     device = resolve_device(device)
     root, spec = Path(source_root) / dataset, DATASETS[dataset]
     # Only the scalar budget comes from discovery. Neither baseline uses predicted memberships.
-    assignments = _load_assignments(root / "discovery" / "assignments.csv", "isodata")
+    assignments = _load_assignments(root / "discovery" / "assignments.csv", budget_source)
+    if not assignments:
+        raise ValueError(f"missing budget assignments for {budget_source}")
     budget = multiplier * len(set(assignments.values()))
     clients = {c.client_id: c for c in _load_clients(dataset, root, "random", device, spec)}
     truth = read_true_modality(root / "formal_modality.csv")
@@ -148,6 +175,8 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
     rng = torch.Generator().manual_seed(seed)
     audit = dict(method=method, dataset=dataset, seed=seed, budget=budget, batch_size=spec["batch_size"],
                  group_references={name: ids[0] for name, ids in groups.items()}, rounds=[], unimodal=[])
+    if capture_heads or budget_source != "isodata":
+        audit.update(budget_source=budget_source, capture_heads=capture_heads)
     if method == "cool_inspired":
         world = assign_physical_world(sorted(clients), seed, load_config(), dataset=dataset)
         audit["world_sha256"] = world.digest()
@@ -159,9 +188,14 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
         projection = nn.functional.normalize(torch.randn(LATENT_DIM, LATENT_DIM, generator=rng), dim=0).to(device)
 
     rows = []
+    head_check = {} if capture_heads else None
+    history = {}
 
     def evaluate(index):
-        metrics, single = _evaluate(models, test, spec["batch_size"], device, fusion, projection)
+        metrics, single = _evaluate(models, test, spec["batch_size"], device, fusion, projection,
+                                    head_diagnostics=head_check if capture_history or index == rounds else None)
+        if capture_history:
+            history[index] = head_check["logits"]
         rows.append(dict(round=index, **metrics))
         audit["unimodal"].append(dict(round=index, metrics=single))
 
@@ -204,4 +238,13 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
         if index % eval_every == 0:
             evaluate(index)
     save_audit(output, audit)
+    if head_check is not None:
+        # Private per-example diagnostics, excluded from shared result archives.
+        if capture_history:
+            head_check["history"] = history
+        tmp = heads.with_suffix(".pt.tmp")
+        with tmp.open("xb") as handle:
+            tmp.chmod(0o600)
+            torch.save(dict(**head_check, seed=seed, method=method, round=rounds), handle)
+        tmp.replace(heads)
     return write_formal_csv_atomic(output, rows, rounds, eval_every)

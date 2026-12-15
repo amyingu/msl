@@ -56,7 +56,7 @@ class CommonLabelBinder:
         samples, lengths = [], []
         for client in selected_clients:
             pools = {
-                int(label): self._sample_label_indices(client.labels, int(label), per_label_counts[int(label)])
+                int(label): self._sample_for_client(client, int(label), per_label_counts[int(label)])
                 for label in common_labels
             }
             cursor = {int(label): 0 for label in common_labels}
@@ -81,6 +81,9 @@ class CommonLabelBinder:
             False,
         )
 
+    def _sample_for_client(self, client, label: int, count: int) -> torch.Tensor:
+        return self._sample_label_indices(client.labels, label, count)
+
     def _sample_label_indices(self, labels: torch.Tensor, label: int, count: int) -> torch.Tensor:
         candidates = torch.nonzero(labels.detach().cpu().long() == int(label), as_tuple=False).reshape(-1)
         if int(candidates.numel()) == 0:
@@ -101,6 +104,46 @@ class CommonLabelBinder:
         if "torch_rng_state" in state:
             self.torch_generator.set_state(state["torch_rng_state"])
         self.remainder_cursor = int(state.get("remainder_cursor", 0))
+
+
+class CyclingLabelBinder(CommonLabelBinder):
+    """Consume a shuffled local class once before starting its next pass.
+
+    Each client's sample ordering and labels must stay fixed across rounds.
+    Only the index selection changes. The common target order is unchanged.
+    """
+    def __init__(self, batch_size: int, seed: int = 101):
+        super().__init__(batch_size, seed)
+        self.pending = {}
+        self.draws = {}
+
+    def _sample_for_client(self, client, label, count):
+        key = (str(client.client_id), label)
+        pool = (client.labels.detach().cpu() == label).nonzero().flatten()
+        n = len(pool)
+        if not n:
+            raise ValueError("empty local class")
+        pending = self.pending.get(key, pool[:0])
+        while len(pending) < count:
+            fresh = pool[torch.randperm(n, generator=self.torch_generator)]
+            if len(pending):
+                # At a cycle boundary, put the current batch's tail last in
+                # the new permutation. Avoid repeats until the class runs out.
+                used = torch.isin(fresh, pending)
+                fresh = torch.cat((fresh[~used], fresh[used]))
+            pending = torch.cat((pending, fresh))
+        self.pending[key] = pending[count:].clone()
+        self.draws[key] = self.draws.get(key, 0) + count
+        return pending[:count]
+
+    def state_dict(self):
+        return dict(super().state_dict(), pending={k: v.clone() for k, v in self.pending.items()},
+                    draws=self.draws.copy())
+
+    def load_state_dict(self, state):
+        super().load_state_dict(state)
+        self.pending = {k: v.clone() for k, v in state["pending"].items()}
+        self.draws = state["draws"].copy()
 
 
 def _module_device(module: torch.nn.Module) -> torch.device:

@@ -338,7 +338,7 @@ def extract_video_features(
     feature_rows = []
     tail_frame_fallback_count = 0
     if progress_path.exists():
-        progress = torch.load(progress_path, map_location="cpu")
+        progress = torch.load(progress_path, map_location="cpu", weights_only=True)
         completed_ids = [str(value) for value in progress.get("sample_ids", [])]
         feature_rows = list(progress.get("features", []))
         tail_frame_fallback_count = int(progress.get("tail_frame_fallback_count", 0))
@@ -426,7 +426,7 @@ def write_metadata(processed_root: Path) -> None:
     manifest = load_manifest(processed_root)
     modalities = {}
     for name in MODALITY_NAMES:
-        payload = torch.load(processed_root / f"{name}.pt", map_location="cpu")
+        payload = torch.load(processed_root / f"{name}.pt", map_location="cpu", weights_only=True)
         modalities[name] = {
             "shape": [int(value) for value in payload["features"].shape],
             "length_min": int(payload["lengths"].min().item()),
@@ -463,13 +463,13 @@ def prepare_iemocap(
     validate_feature_recipe(FEATURE_RECIPE)
     raw_root = Path(raw_root).resolve()
     processed_root = Path(processed_root).resolve()
+    if not raw_root.is_dir():
+        raise FileNotFoundError(f"IEMOCAP full root not found: {raw_root}")
     cache_dir = Path(cache_dir).resolve() if cache_dir is not None else raw_root.parents[1] / "model_cache"
     processed_root.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HOME", str(cache_dir))
     os.environ.setdefault("TORCH_HOME", str(cache_dir / "torch"))
-    if not raw_root.exists():
-        raise FileNotFoundError(f"IEMOCAP full root not found: {raw_root}")
     torch_device = resolve_device(device)
     print(f"IEMOCAP preprocessing runtime device: {torch_device}", flush=True)
 

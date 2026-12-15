@@ -35,6 +35,36 @@ def _sync_for_timing(device: torch.device | None) -> None:
         torch.cuda.synchronize(device)
 
 
+def _update_server(server, server_optimizer, originals, weak_batch, class_weights,
+                   max_grad_norm, group_ids, group_prototypes, server_updates):
+    """Use one upload per client and return only the last update's cut gradient."""
+    cuts = [cut for _, _, cut in originals]
+    h_set = torch.stack(cuts, dim=1)
+    if group_ids is not None:
+        group_ids = group_ids.to(h_set.device)
+    if group_prototypes is not None:
+        group_prototypes = group_prototypes.to(h_set.device)
+    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
+    for index in range(server_updates):
+        features = h_set if index == server_updates - 1 else h_set.detach()
+        if hasattr(server, "supervised_fusion"):
+            logits, loss = server.supervised_fusion(features, weak_batch.mask, group_ids,
+                                                    weak_batch.labels.to(features.device), loss_fn)
+        else:
+            logits = server(features, weak_batch.mask, group_ids, group_prototypes)
+            loss = loss_fn(logits, weak_batch.labels.to(logits.device))
+        if server_updates > 1 and not torch.isfinite(loss):
+            raise FloatingPointError("nonfinite multi-update server loss")
+        server_optimizer.zero_grad()
+        if index == 0:
+            for client, _, _ in originals:
+                client.optimizer.zero_grad()
+        loss.backward()
+        nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
+        server_optimizer.step()
+    return loss, logits
+
+
 def split_learning_step(
     server,
     server_optimizer,
@@ -60,7 +90,6 @@ def split_learning_step(
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     originals = []
-    cuts = []
     forward_seconds: dict[str, float] = {}
     device = None
     for client_id, x, lengths in zip(weak_batch.client_ids, weak_batch.samples, weak_batch.sequence_lengths):
@@ -79,29 +108,10 @@ def split_learning_step(
         forward_seconds[str(client_id)] = time.perf_counter() - started
         cut = h.detach().requires_grad_(True)
         originals.append((client, h, cut))
-        cuts.append(cut)
     _sync_for_timing(device)
     server_started = time.perf_counter()
-    h_set = torch.stack(cuts, dim=1)
-    if group_ids is not None:
-        group_ids = group_ids.to(h_set.device)
-    if group_prototypes is not None:
-        group_prototypes = group_prototypes.to(h_set.device)
-    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
-    # MU-SplitFed adaptation: a single upload, only the final step returns a gradient.
-    for index in range(server_updates):
-        features = h_set if index == server_updates - 1 else h_set.detach()
-        logits = server(features, weak_batch.mask, group_ids, group_prototypes)
-        loss = loss_fn(logits, weak_batch.labels.to(logits.device))
-        if server_updates > 1 and not torch.isfinite(loss):
-            raise FloatingPointError("nonfinite MU-SplitFed loss")
-        server_optimizer.zero_grad()
-        if index == 0:
-            for client, _, _ in originals:
-                client.optimizer.zero_grad()
-        loss.backward()
-        nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
-        server_optimizer.step()
+    loss, logits = _update_server(server, server_optimizer, originals, weak_batch, class_weights,
+                                  max_grad_norm, group_ids, group_prototypes, server_updates)
     _sync_for_timing(device)
     server_seconds = time.perf_counter() - server_started
     grad_norms = []

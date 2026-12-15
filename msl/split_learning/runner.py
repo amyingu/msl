@@ -1,51 +1,153 @@
 """Formal MSL training: discovered groups, ten-round aggregation, paired testing."""
 from __future__ import annotations
+from dataclasses import asdict
+import json
+import math
 from pathlib import Path
 import torch
 
 from msl.baselines.audit import save_audit
-from msl.protocol import DATASETS, NUM_CLASSES, ROUNDS, TRAIN_DEFAULTS, scheduling_multipliers
+from msl.protocol import (DATASETS, NUM_CLASSES, ENCODER_TRIALS, FUSION_TRIALS, OPTIMIZED_METHODS, PROTOTYPE_TRIALS, ROBUST_CONDITIONS,
+                          RELIABILITY_TRIALS, ROUNDS, TRAIN_DEFAULTS, scheduling_multipliers)
 from msl.device import resolve_device
+from msl.d2d.clock import D2D_REVERSE_PROTOCOL_BYTES, D2D_STATE_PROTOCOL_BYTES
+from msl.d2d.execution import D2DExecutionPlan, d2d_split_learning_step
 from msl.datasets.pipeline import read_true_modality, test_payload
 from msl.split_learning.common import _load_assignments, _load_clients, clustered_server_seed, stable_seed, seed_all, scheduling_plan
 from msl.split_learning.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
-from msl.split_learning.binding import CommonLabelBinder
+from msl.models.encoders import ConvGRUSequence
+from msl.split_learning.binding import CommonLabelBinder, CyclingLabelBinder
+from msl.split_learning.style import mix_sequence_style
 from msl.split_learning.fusion import UniformMeanFusion
+from msl.split_learning.group_heads import ActiveEncoderSync, GroupHeadServer
 from msl.models.server import Stage3Server
 from msl.split_learning.step import split_learning_step
+from msl.split_learning.prototypes import prime_server, prime_transition
 from msl.split_learning.aggregation import aggregate_predicted_clusters, initialize_reference_encoders
 from msl.evaluation.model import evaluate_complete_model
+from msl.evaluation.history import validate_head_history
 from msl.evaluation.csv import existing_complete, write_formal_csv_atomic
 
 EVAL_EVERY = 10
 MU_SERVER_UPDATES = 5
+FAST_WARMUP = 20
+REAL_WARMUP = FAST_WARMUP // 2
+SCHEDULED = (*OPTIMIZED_METHODS, *PROTOTYPE_TRIALS, *FUSION_TRIALS, *RELIABILITY_TRIALS, *ENCODER_TRIALS)
 FIELDS = ("round", "accuracy", "macro_f1", "weighted_f1")
+
+
+def multi_update_rounds(condition: str) -> int:
+    if condition == "msl_proto":
+        return 0
+    if condition in ("msl_proto_split", "msl_proto_v2"):
+        return REAL_WARMUP
+    return FAST_WARMUP
+
+
+def fast_schedule(index: int, condition: str = "msl_fast") -> tuple[int, float]:
+    """Server updates and LR multiplier. Short development runs use the same prefix."""
+    if index < 1:
+        raise ValueError("round numbers start at 1")
+    if index <= FAST_WARMUP:
+        return (MU_SERVER_UPDATES if index <= multi_update_rounds(condition) else 1), 1.0
+    progress = min(1.0, (index - FAST_WARMUP) / (ROUNDS - FAST_WARMUP))
+    return 1, 0.55 + 0.45 * math.cos(math.pi * progress)
+
+
+def _offload_manifest(plans, dataset, condition, rounds):
+    if dataset != "iemocap" or condition != "msl_cycle" or not plans:
+        raise ValueError("packed offloading requires a nonempty IEMOCAP msl_cycle schedule")
+    for index, plan in plans.items():
+        if (type(index) is not int or not 1 <= index <= rounds
+                or not isinstance(plan, D2DExecutionPlan) or plan.pack_valid is not True
+                or type(plan.cut) is not int or plan.cut < 0 or plan.owner_id == plan.helper_id):
+            raise ValueError(f"invalid packed offload plan at round {index}")
+    return {str(i): asdict(plan) for i, plan in plans.items()}
+
+
+def _offload_trace(trace):
+    payload = (trace.activation_bytes + trace.cut_gradient_bytes + trace.length_bytes
+               + trace.suffix_state_bytes + trace.suffix_parameter_gradient_bytes + trace.suffix_buffer_bytes)
+    return dict(owner_id=trace.owner_id, helper_id=trace.helper_id, cut=trace.cut,
+                wire_bytes=payload + int(D2D_STATE_PROTOCOL_BYTES + D2D_REVERSE_PROTOCOL_BYTES))
+
+
+def _frequency_weights(counts):
+    """Partially restore natural class proportions in equal-quota minibatches."""
+    counts = torch.as_tensor(counts, dtype=torch.float32)
+    if counts.ndim != 1 or not counts.numel() or not torch.isfinite(counts).all() or (counts <= 0).any():
+        raise ValueError("expected nonempty positive training counts")
+    weights = counts.sqrt()
+    return weights / weights.mean()
+
 
 def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  results_root: Path, device: str = "auto", *, rounds: int = ROUNDS,
-                 eval_every: int = EVAL_EVERY, multiplier: int = 1) -> Path:
+                 eval_every: int = EVAL_EVERY, multiplier: int = 1,
+                 capture_history: bool = False, sqrt_frequency: bool = False,
+                 offload_plans: dict[int, D2DExecutionPlan] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
     spec = DATASETS[dataset]
     multiplier = int(multiplier)
+    cycling = condition in ENCODER_TRIALS
+    reliability = condition in RELIABILITY_TRIALS or cycling
+    if capture_history and not reliability:
+        raise ValueError("history requires a method that exports group logits")
+    if (condition in FUSION_TRIALS or reliability) and (dataset != "iemocap" or multiplier != 1):
+        raise ValueError("fusion trials require IEMOCAP with one selected client per group")
+    active_sync = reliability or condition in ("msl_sync", "msl_heads_sync")
+    group_heads = reliability or condition in ("msl_heads", "msl_heads_sync")
+    server_lr = spec["server_lr"] * (GroupHeadServer.lr_factor if group_heads else 1.)
     if multiplier not in scheduling_multipliers():
         raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if sqrt_frequency:
+        if condition != "msl_cycle" or dataset != "iemocap":
+            raise ValueError("frequency weighting requires IEMOCAP msl_cycle")
+        output = output.with_suffix(".sqrt.csv")
+    if offload_plans is not None:
+        offload_plans = dict(offload_plans)
+        manifest = _offload_manifest(offload_plans, dataset, condition, rounds)
+        # Offloaded and ordinary runs must never consume each other's results.
+        output = output.with_suffix(".d2d.csv")
     if output.exists():
         if existing_complete(output, int(rounds), int(eval_every)):
+            if sqrt_frequency:
+                audit = json.loads(output.with_suffix(".json").read_text())
+                if audit.get("loss_weighting") != "sqrt_frequency":
+                    raise ValueError("incompatible loss weighting")
+            if offload_plans is not None:
+                audit = output.with_suffix(".json")
+                if not audit.is_file() or json.loads(audit.read_text()).get("offload_plans") != manifest:
+                    raise ValueError(f"existing result uses a different offload plan: {output}")
+            if capture_history:
+                validate_head_history(output, condition, seed, int(rounds), int(eval_every))
             return output
         raise ValueError(f"incomplete or invalid result exists: {output}")
     device_t = resolve_device(device)
-    method = "isodata" if condition in ("mu_splitfed", "isodata_mean") else condition
+    method = "isodata" if condition in ("mu_splitfed", "isodata_mean", *OPTIMIZED_METHODS) else condition
+    if condition in ROBUST_CONDITIONS:
+        method = "robust"
     updates = MU_SERVER_UPDATES if condition == "mu_splitfed" else 1
     clients_list = _load_clients(dataset, dest, method, device_t, spec)
+    if method == "robust" and any(c.pred_cluster < 0 for c in clients_list):
+        raise ValueError("cannot schedule an unassigned client")
     clients = {c.client_id: c for c in clients_list}
+    class_weights = None
+    if sqrt_frequency:
+        # The same counts are part of the clients' robust discovery signatures.
+        # Each modality covers the training set, so normalize after aggregation.
+        counts = sum(torch.bincount(c.labels.cpu().long(), minlength=NUM_CLASSES[dataset])
+                     for c in clients_list)
+        class_weights = _frequency_weights(counts).to(device_t)
     truth = read_true_modality(dest / "formal_modality.csv")
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     test = test_payload(payload)
     names = list(test["modality_names"])
-    # Truth is used solely to select the fixed test-input representative.
+    # True modality picks the test panel and the explicit video-exclusion
+    # control only. It is never used to estimate reliability or groups.
     representative_ids = []
     for name in names:
         matching = sorted(cid for cid in clients if str(truth[cid][1]) == str(name))
@@ -74,44 +176,145 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     # a method-label-invariant server/Dropout seed when dataset, seed and K match.
     seed_all(stable_seed(seed, "formal", dataset, condition, slot_count)
              if condition == "random" else clustered_server_seed(seed, dataset, slot_count))
-    server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count,
-                          fusion_mode="uniform_mean" if condition == "random" else "group_slots").to(device_t)
+    if group_heads:
+        server = GroupHeadServer(NUM_CLASSES[dataset], slot_count).to(device_t)
+        if condition == "msl_decoupled":
+            server.auxiliary_weight = 1.
+        elif condition == "msl_at_control":
+            # Oracle diagnostic only. Keep the original weak batch and RNG
+            # sequence while excluding video from both training objectives.
+            server.excluded_slot = groups[representative_ids[names.index("video")]]
+    else:
+        server = Stage3Server(NUM_CLASSES[dataset], spec["dropout"], num_slots=slot_count,
+                              fusion_mode="uniform_mean" if condition == "random" else "group_slots").to(device_t)
     if condition == "isodata_mean":
         # Initialize the identical shared backbone and consume the identical RNG stream first.
         server.fusion = UniformMeanFusion()
         server.fusion_mode = "uniform_mean"
-    optimizer = torch.optim.AdamW(server.parameters(), lr=spec["server_lr"],
+    optimizer = torch.optim.AdamW(server.parameters(), lr=server_lr,
                                  weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    binder = CommonLabelBinder(spec["batch_size"], seed)
+    binder = (CyclingLabelBinder if cycling else CommonLabelBinder)(spec["batch_size"], seed)
+    style_generators = {}
+    if condition == "msl_cycle_style":
+        for cid, client in clients.items():
+            if isinstance(client.encoder, ConvGRUSequence):
+                style_generators[cid] = torch.Generator().manual_seed(stable_seed(seed, "style", cid))
+    style_batches = 0
     if condition != "random":
-        initialize_reference_encoders(clients, groups)
+        sync = initialize_reference_encoders(clients, groups)
+        if (active_sync or condition in ("msl_proto_v2", "msl_proto_ridge")) and any(
+                row["incompatible_clients"] for row in sync["clusters"].values()):
+            raise ValueError("this condition requires compatible encoders within each group")
+    relay = ActiveEncoderSync(clients, groups) if active_sync else None
+    if condition == "msl_proto":
+        priming = prime_server(server, optimizer, clients, groups, NUM_CLASSES[dataset],
+                               spec["batch_size"], FAST_WARMUP * (MU_SERVER_UPDATES - 1),
+                               TRAIN_DEFAULTS["max_grad_norm"])
+    elif condition in PROTOTYPE_TRIALS:
+        # Keep priming gradients and random draws independent of the real minibatches.
+        devices = [device_t] if device_t.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
+            priming = prime_transition(
+                server, clients, groups, NUM_CLASSES[dataset], spec["batch_size"],
+                (FAST_WARMUP - multi_update_rounds(condition)) * (MU_SERVER_UPDATES - 1), spec["server_lr"],
+                stable_seed(seed, dataset, "prototype"), mode=condition)
+
+    video_check = {} if dataset == "iemocap" else None
+    head_check = {} if reliability else None
+    history = {}
 
     def measure(index):
         values = evaluate_complete_model(server=server, clients_by_id=clients,
-                                         representative_ids=representative_ids,
+                                         representative_ids=relay.panel(representative_ids) if relay else representative_ids,
                                          test_payload=test, group_map=groups,
-                                         batch_size=spec["batch_size"], device=device_t)
+                                         batch_size=spec["batch_size"], device=device_t,
+                                         video_diagnostics=video_check if index == rounds else None,
+                                         head_diagnostics=head_check if capture_history or index == rounds else None)
+        if capture_history:
+            history[index] = head_check["logits"]
         return {"round": index, **values}
 
     rows = [measure(0)]
     events = []
     for round_index in range(1, int(rounds) + 1):
         ids = scheduler.sample_round()
+        if relay:
+            relay.prepare(ids)
+        if condition in SCHEDULED:
+            updates, scale = fast_schedule(round_index, condition)
+            for params in optimizer.param_groups:
+                params["lr"] = server_lr * scale
+            for cid in ids:
+                for params in clients[cid].optimizer.param_groups:
+                    params["lr"] = spec["client_lr"] * scale
         weak = binder.bind([clients[cid] for cid in ids])
+        if style_generators and not weak.skipped_no_common_labels:
+            for i, cid in enumerate(weak.client_ids):
+                if cid in style_generators:
+                    weak.samples[i] = mix_sequence_style(weak.samples[i], weak.sequence_lengths[i],
+                                                         style_generators[cid])
+                    style_batches += 1
         gids = None if groups is None else torch.tensor([groups[cid] for cid in ids], device=device_t, dtype=torch.long)
-        step = split_learning_step(server, optimizer, clients, weak, None,
-                                   TRAIN_DEFAULTS["max_grad_norm"], group_ids=gids, server_updates=updates)
-        if condition == "mu_splitfed":
+        plan = offload_plans.get(round_index) if offload_plans is not None else None
+        args = (server, optimizer, clients, weak, class_weights, TRAIN_DEFAULTS["max_grad_norm"])
+        if plan is None:
+            step = split_learning_step(*args, group_ids=gids, server_updates=updates)
+        else:
+            result = d2d_split_learning_step(*args, plan=plan, group_ids=gids, server_updates=updates)
+            if result is None:
+                raise ValueError(f"scheduled offload skipped at round {round_index}")
+            step = result.split
+        if condition in ("mu_splitfed", *SCHEDULED):
             events.append(dict(round=round_index, selected=ids, server_updates=updates if step else 0,
                                client_updates=step.updated_client_ids if step else [],
                                server_compute_s=step.server_compute_seconds if step else 0.0,
                                skipped_no_common_labels=weak.skipped_no_common_labels))
+            if plan is not None:
+                events[-1]["offload"] = _offload_trace(result.trace)
+            if condition in SCHEDULED:
+                events[-1].update(server_lr=server_lr * scale, client_lr=spec["client_lr"] * scale)
         if round_index % int(eval_every) == 0:
-            if condition != "random":
+            if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
-    if condition == "mu_splitfed":
+    if condition in ("mu_splitfed", *SCHEDULED):
+        schedule = ({"tau": updates} if condition == "mu_splitfed" else
+                    {"warmup_rounds": FAST_WARMUP, "warmup_tau": MU_SERVER_UPDATES,
+                     "decay": "cosine", "horizon": ROUNDS, "final_lr_ratio": 0.1})
+        if offload_plans is not None:
+            schedule["offload_plans"] = manifest
+        if sqrt_frequency:
+            schedule.update(loss_weighting="sqrt_frequency", client_class_counts=counts.tolist(),
+                            loss_weights=class_weights.cpu().tolist())
+        if condition in FUSION_TRIALS or reliability:
+            schedule.update(discovery=method, active_sync=active_sync, group_heads=group_heads,
+                            active_sync_bytes_per_direction=relay.bytes_per_round if relay else 0,
+                            auxiliary_weight=server.auxiliary_weight if group_heads else 0,
+                            server_lr=server_lr)
+            if cycling:
+                schedule.update(sampling="cycle_per_client_class", style_batches=style_batches,
+                                sample_draws=sum(binder.draws.values()))
+        elif condition == "msl_proto":
+            schedule.update(warmup_tau=1, priming=priming)
+        elif condition in PROTOTYPE_TRIALS:
+            schedule.update(warmup_rounds=multi_update_rounds(condition),
+                            lr_plateau_rounds=FAST_WARMUP,
+                            priming=priming, discovery=method, fresh_optimizer=True)
         save_audit(output, dict(dataset=dataset, method=condition, seed=seed, budget=budget,
-                                batch_size=spec["batch_size"], tau=updates, rounds=events))
+                                batch_size=spec["batch_size"], rounds=events, **schedule))
+    if head_check is not None:
+        # Private, row-level diagnostics. Never include these in report archives.
+        if capture_history:
+            head_check["history"] = history
+        path = output.with_suffix(".heads.pt")
+        tmp = path.with_suffix(".pt.tmp")
+        with tmp.open("xb") as handle:
+            tmp.chmod(0o600)
+            torch.save(dict(**head_check, seed=seed, method=condition, round=rounds), handle)
+        tmp.replace(path)
+    if video_check is not None:
+        from msl.run import write_json
+        write_json(output.with_suffix(".video.json"), dict(dataset=dataset, seed=seed, method=condition,
+                                                            round=rounds, **video_check))
     result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
     return result

@@ -16,7 +16,8 @@ from msl.d2d.wireless import (
 )
 from msl.baselines.load_balance.allocation import assign_n_k, n_min_for_dataset
 from msl.baselines.hdc.config import HD_DIM
-from msl.protocol import DATASETS
+from msl.protocol import (DATASETS, ENCODER_TRIALS, FUSION_TRIALS, OPTIMIZED_METHODS,
+                          PROTOTYPE_TRIALS, RELIABILITY_TRIALS)
 POLICIES = ("ours_no_d2d", "load_balance", "hdc", "ours_d2d")
 POLICY_LABELS = {
     "ours_no_d2d": "Ours-no-D2D",
@@ -125,6 +126,7 @@ class PairingStats:
 
 D2D_STATE_PROTOCOL_BYTES = 128.0
 D2D_REVERSE_PROTOCOL_BYTES = 128.0
+DEFAULT_TRAFFIC_WEIGHT = 0.02
 
 
 def suffix_state_bytes(stages: list[StageCost], cut: int) -> float:
@@ -295,8 +297,16 @@ def plan_scheduled_help(
     round_index: int,
     *,
     middle_cut_only: bool = False,
+    traffic_weight: float = 0.0,
 ) -> tuple[float, dict[str, ForwardBar], list[AssistPlan], PairingStats]:
-    """Greedily add reachable pairs only when recomputed makespan decreases."""
+    """Greedily reduce the barrier plus an optional price on D2D bytes.
+
+    A two-way transfer of all selected encoders costs traffic_weight times
+    the standalone device barrier. Each candidate pays only its additional
+    bytes. Both scales use the current round and stay fixed across its pairs.
+    """
+    if not math.isfinite(traffic_weight) or traffic_weight < 0:
+        raise ValueError("traffic_weight must be finite and non-negative")
     current_sync, bars, _ = _forward_schedule(
         selected, stages_of, n_of, world, round_index, []
     )
@@ -304,6 +314,13 @@ def plan_scheduled_help(
         selected, stages_of, n_of, world, round_index, []
     )
     current_total = current_sync + current_backward
+    price = 0.0
+    if traffic_weight:
+        reference_bytes = 2 * sum(s.parameter_bytes + s.buffer_bytes
+                                  for cid in selected for s in stages_of[cid])
+        if reference_bytes <= 0:
+            raise ValueError("traffic pricing requires measured encoder sizes")
+        price = traffic_weight * current_total / reference_bytes
     own_arrival = {client_id: bars[client_id].arrival_seconds for client_id in selected}
     available = set(selected)
     assignments: list[tuple[str, str, int]] = []
@@ -324,6 +341,11 @@ def plan_scheduled_help(
                 if middle_cut_only and cuts:
                     cuts = [cuts[(len(cuts)-1)//2]]
                 for cut in cuts:
+                    penalty = 0.0
+                    if price:
+                        reverse, _, _ = suffix_gradient_return_bytes(stages, cut, n_of[owner])
+                        penalty = price * (n_of[owner] * stages[cut].activation_bytes
+                                           + suffix_state_bytes(stages, cut) + reverse)
                     trial = [*assignments, (owner, helper, cut)]
                     after, trial_bars, trial_plans = _forward_schedule(
                         selected, stages_of, n_of, world, round_index, trial
@@ -332,9 +354,9 @@ def plan_scheduled_help(
                         selected, stages_of, n_of, world, round_index, trial_plans
                     )
                     trial_total = after + trial_backward
-                    if trial_total >= current_total - 1e-12:
+                    if trial_total + penalty >= current_total - 1e-12:
                         continue
-                    key = (trial_total, after, owner, helper, cut)
+                    key = (trial_total + penalty, after, owner, helper, cut)
                     if best is None or key < best[0]:
                         best = (key, trial, trial_bars, trial_plans, trial_backward)
         if best is None:
@@ -494,11 +516,15 @@ def plan_csfl_g(
     return forward, bars, plans, PairingStats(reachable, rejected, len(plans))
 
 
-def neural_trace(policy, selected, stages_of, n_of, world, round_index, server_s):
+def neural_trace(policy, selected, stages_of, n_of, world, round_index, server_s, *,
+                 traffic_weight=DEFAULT_TRAFFIC_WEIGHT):
     """One shared event clock for full-batch SL, ragged LB and device pairing."""
     if policy in ("ours_no_d2d", "load_balance"):
         forward, bars, plans = _forward_schedule(selected, stages_of, n_of, world, round_index, [])
         pairing = PairingStats(0, 0, 0)
+    elif policy in (*OPTIMIZED_METHODS, *PROTOTYPE_TRIALS, *FUSION_TRIALS, *RELIABILITY_TRIALS, *ENCODER_TRIALS):
+        forward, bars, plans, pairing = plan_scheduled_help(
+            selected, stages_of, n_of, world, round_index, traffic_weight=traffic_weight)
     else:
         planner = {"ours_d2d": plan_scheduled_help, "csfl_g": plan_csfl_g}[policy]
         forward, bars, plans, pairing = planner(selected, stages_of, n_of, world, round_index)

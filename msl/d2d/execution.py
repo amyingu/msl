@@ -16,8 +16,10 @@ import torch
 from torch import nn
 
 from msl.d2d.encoder_stages import legal_cuts, run_prefix, run_suffix, stage_specs
+from msl.d2d.packing import pack_valid_steps, unpack_valid_steps, validate_lengths
+from msl.models.encoders import ConvGRUSequence, GRUSequence
 from msl.split_learning.binding import WeakBatch
-from msl.split_learning.step import SplitStepResult, _param_changed, _state_signature, _sync_for_timing
+from msl.split_learning.step import SplitStepResult, _param_changed, _state_signature, _sync_for_timing, _update_server
 
 
 def _suffix_modules(encoder: nn.Module, cut: int) -> list[nn.Module]:
@@ -62,6 +64,7 @@ class D2DExecutionPlan:
     owner_id: str
     helper_id: str
     cut: int
+    pack_valid: bool = False
 
 
 @dataclass
@@ -78,6 +81,7 @@ class D2DStepTrace:
     suffix_state_bytes: int
     suffix_parameter_gradient_bytes: int
     suffix_buffer_bytes: int
+    length_bytes: int = 0
 
 
 @dataclass
@@ -101,6 +105,8 @@ def d2d_split_learning_step(
     group_ids: torch.Tensor | None = None,
     group_prototypes: torch.Tensor | None = None,
     verify_client_updates: bool = False,
+    *,
+    server_updates: int = 1,
 ) -> D2DStepResult | None:
     """Run one SL step with the owner's encoder split at ``plan.cut``.
 
@@ -110,6 +116,8 @@ def d2d_split_learning_step(
     applies an update; its suffix gradients and changed buffers are returned
     to the owner before the owner's one optimizer step.
     """
+    if server_updates < 1:
+        raise ValueError("server_updates must be positive")
     if weak_batch.skipped_no_common_labels or weak_batch.labels is None:
         return None
     if plan.owner_id not in weak_batch.client_ids:
@@ -124,8 +132,19 @@ def d2d_split_learning_step(
     if int(plan.cut) not in cuts:
         raise ValueError(f"illegal cut={plan.cut}; legal cuts are {cuts}")
 
+    # Only these suffixes ignore padded frames. TemporalConvGRU runs an
+    # unmasked GRU, so it always stays dense. Validate before mutating buffers.
+    wire_lengths = None
+    if (plan.pack_valid and isinstance(owner.encoder, (ConvGRUSequence, GRUSequence))
+            and stage_specs(owner.encoder)[int(plan.cut)].name in ("conv", "gru")):
+        index = weak_batch.client_ids.index(plan.owner_id)
+        lengths = weak_batch.sequence_lengths[index]
+        if lengths is not None:
+            x = weak_batch.samples[index]
+            validate_lengths(lengths, x.size(1), x.size(0))
+            wire_lengths = lengths.to(dtype=torch.long)
+
     originals = []
-    server_cuts = []
     forward_seconds: dict[str, float] = {}
     device = None
     owner_state = None
@@ -146,13 +165,22 @@ def d2d_split_learning_step(
             _sync_for_timing(device)
             prefix_forward_seconds = time.perf_counter() - started
 
-            remote_input = prefix_output.detach().requires_grad_(True)
+            remote_input = prefix_output.detach()
+            if wire_lengths is not None:
+                payload = pack_valid_steps(remote_input, wire_lengths)
+                activation_bytes = _tensor_bytes(payload)
+                remote_input = unpack_valid_steps(payload, wire_lengths, prefix_output.size(1))
+                del payload
+            else:
+                activation_bytes = _tensor_bytes(remote_input)
+            remote_input.requires_grad_(True)
             # Explicitly materialize the state that the timing model charges
             # from owner to helper; no helper model cache is assumed.
             helper_suffix = _helper_replica(client.encoder, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
-            suffix_output = run_suffix(helper_suffix, int(plan.cut), remote_input, lengths)
+            suffix_output = run_suffix(helper_suffix, int(plan.cut), remote_input,
+                                       wire_lengths if wire_lengths is not None else lengths)
             _sync_for_timing(device)
             suffix_forward_seconds = time.perf_counter() - started
             h = suffix_output
@@ -172,26 +200,14 @@ def d2d_split_learning_step(
             h = padded
         server_cut = h.detach().requires_grad_(True)
         originals.append((client, h, server_cut))
-        server_cuts.append(server_cut)
 
     if owner_state is None:
         raise RuntimeError("D2D owner state was not created")
 
     _sync_for_timing(device)
     server_started = time.perf_counter()
-    h_set = torch.stack(server_cuts, dim=1)
-    if group_ids is not None:
-        group_ids = group_ids.to(h_set.device)
-    if group_prototypes is not None:
-        group_prototypes = group_prototypes.to(h_set.device)
-    logits = server(h_set, weak_batch.mask, group_ids, group_prototypes)
-    loss = nn.CrossEntropyLoss(weight=class_weights)(logits, weak_batch.labels.to(logits.device))
-    server_optimizer.zero_grad(set_to_none=True)
-    for client, _, _ in originals:
-        client.optimizer.zero_grad(set_to_none=True)
-    loss.backward()
-    nn.utils.clip_grad_norm_(server.parameters(), float(max_grad_norm))
-    server_optimizer.step()
+    loss, logits = _update_server(server, server_optimizer, originals, weak_batch, class_weights,
+                                  max_grad_norm, group_ids, group_prototypes, server_updates)
     _sync_for_timing(device)
     server_seconds = time.perf_counter() - server_started
 
@@ -217,14 +233,22 @@ def d2d_split_learning_step(
             suffix_backward_seconds = time.perf_counter() - started
             if remote_input.grad is None:
                 raise RuntimeError("missing D2D cut gradient from helper suffix")
-            owner_cut_gradient_bytes = _tensor_bytes(remote_input.grad)
+            cut_gradient = remote_input.grad.detach()
+            if wire_lengths is not None:
+                # Both peers already know the forward lengths.
+                payload = pack_valid_steps(cut_gradient, wire_lengths)
+                owner_cut_gradient_bytes = _tensor_bytes(payload)
+                cut_gradient = unpack_valid_steps(payload, wire_lengths, prefix_output.size(1))
+                del payload
+            else:
+                owner_cut_gradient_bytes = _tensor_bytes(cut_gradient)
             # Return only suffix gradients and changed buffers. The helper has
             # not stepped, so owner parameters and AdamW state remain sole
             # authority for the update.
             _return_suffix(client.encoder, helper_suffix, int(plan.cut))
             _sync_for_timing(device)
             started = time.perf_counter()
-            prefix_output.backward(remote_input.grad.detach())
+            prefix_output.backward(cut_gradient)
             _sync_for_timing(device)
             prefix_backward_seconds = time.perf_counter() - started
             backward_seconds[str(client.client_id)] = suffix_backward_seconds + prefix_backward_seconds
@@ -257,10 +281,11 @@ def d2d_split_learning_step(
         suffix_forward_seconds=suffix_forward_seconds,
         suffix_backward_seconds=suffix_backward_seconds,
         prefix_backward_seconds=prefix_backward_seconds,
-        activation_bytes=_tensor_bytes(remote_input),
+        activation_bytes=activation_bytes,
         cut_gradient_bytes=owner_cut_gradient_bytes,
         suffix_state_bytes=_state_bytes(owner.encoder, int(plan.cut)),
         suffix_parameter_gradient_bytes=_gradient_bytes(owner.encoder, int(plan.cut)),
         suffix_buffer_bytes=_buffer_bytes(owner.encoder, int(plan.cut)),
+        length_bytes=_tensor_bytes(wire_lengths) if wire_lengths is not None else 0,
     )
     return D2DStepResult(split=split, trace=trace)

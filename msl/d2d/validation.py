@@ -87,7 +87,7 @@ def check_execution_equivalence() -> None:
             raise AssertionError(f"D2D byte accounting mismatch for channels={channels}, cut={cut}")
 
 
-def check_prepared_cuts(dataset: str, root: Path, seed: int) -> list[dict]:
+def check_prepared_cuts(dataset: str, root: Path, seed: int, *, server_updates: int = 1) -> list[dict]:
     """CPU regression on one real training batch, covering every modality and cut."""
     spec = DATASETS[dataset]
     truth = read_true_modality(root / "formal_modality.csv")
@@ -113,9 +113,9 @@ def check_prepared_cuts(dataset: str, root: Path, seed: int) -> list[dict]:
         args = (model, optimizer, peers, weak, None, TRAIN_DEFAULTS["max_grad_norm"])
         torch.manual_seed(seed)
         if plan is None:
-            result = split_learning_step(*args, group_ids=group_ids)
+            result = split_learning_step(*args, group_ids=group_ids, server_updates=server_updates)
         else:
-            result = d2d_split_learning_step(*args, plan=plan, group_ids=group_ids).split
+            result = d2d_split_learning_step(*args, plan=plan, group_ids=group_ids, server_updates=server_updates).split
 
         def state(module, opt):
             return module.state_dict(), [p.grad for p in module.parameters()], opt.state_dict()

@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from msl.config import d2d_config, scheduling_config
-from msl.datasets.pipeline import build_holdout
-from msl.datasets.iemocap import FEATURE_RECIPE, prepare_iemocap
+from msl.datasets.pipeline import DATA_ROOT, build_holdout
+from msl.datasets.iemocap import FEATURE_RECIPE, MODALITY_NAMES, prepare_iemocap
 from msl.protocol import dataset_names
 
 
@@ -17,23 +16,14 @@ def prepare(
     *,
     device: str = "cuda",
     data_root: Path | None = None,
+    iemocap_cache_root: Path | None = None,
 ) -> Path:
     """Create only this run's datasets and partitions from raw source data."""
     selected = tuple(datasets or dataset_names())
-    root = Path(data_root or Path(__file__).resolve().parents[2] / "data" / "raw")
-    os.environ["MSL_DATA_ROOT"] = str(root.resolve())
+    root = Path(data_root or DATA_ROOT)
+    cache = Path(iemocap_cache_root or root / "IEMOCAP")
     scheduling_config()
     d2d_config()
-    if "iemocap" in selected:
-        processed = root / "IEMOCAP" / "processed" / FEATURE_RECIPE
-        required = [processed / name for name in ("manifest.json", "audio.pt", "text.pt", "video.pt")]
-        if not all(path.is_file() for path in required):
-            prepare_iemocap(
-                root / "IEMOCAP" / "IEMOCAP_full" / "IEMOCAP_full_release",
-                processed,
-                cache_dir=root / "IEMOCAP" / "model_cache",
-                device=device,
-            )
     root_out = Path(source_root)
     root_out.mkdir(parents=True, exist_ok=True)
     for dataset in selected:
@@ -43,5 +33,15 @@ def prepare(
             continue
         if target.exists():
             raise FileExistsError(f"incomplete prepared dataset exists: {target}")
-        build_holdout(dataset, root_out)
+        if dataset == "iemocap":
+            processed = cache / "processed" / FEATURE_RECIPE
+            files = [processed / "manifest.json", *(processed / f"{name}.pt" for name in MODALITY_NAMES)]
+            if not all(path.is_file() for path in files):
+                prepare_iemocap(
+                    root / "IEMOCAP" / "IEMOCAP_full" / "IEMOCAP_full_release",
+                    processed,
+                    cache_dir=cache / "model_cache",
+                    device=device,
+                )
+        build_holdout(dataset, root_out, data_root=root, iemocap_cache_root=cache)
     return root_out

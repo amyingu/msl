@@ -49,21 +49,22 @@ def build_fingerprints(dataset: str, output_root: Path) -> Path:
     return fingerprint
 
 
-def build_client_encoders(dataset: str, output_root: Path) -> Path:
+def build_client_encoders(dataset: str, output_root: Path, device: str = "auto", *,
+                          keep_existing: bool = False) -> Path:
     """Rebuild deterministic client encoders required by downstream training."""
     dest = artifact_dir(output_root, dataset)
     partition = json.loads((dest / "partition.json").read_text(encoding="utf-8"))
     payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
     clients = reconstruct_clients(partition, payload)
-    device = resolve_device("auto")
+    device = resolve_device(device)
     encoder_root = dest / "encoders"
     encoder_root.mkdir(parents=True, exist_ok=True)
     for index, client in enumerate(clients):
+        path = encoder_root / f"{client['client_id']}.pt"
+        if keep_existing and path.is_file():
+            continue
         encoder, _ = pretrain_client_encoder(dataset, client, index, device=device)
-        torch.save(
-            checkpoint_payload(dataset, client, encoder),
-            encoder_root / f"{client['client_id']}.pt",
-        )
+        torch.save(checkpoint_payload(dataset, client, encoder), path)
     return encoder_root
 
 
