@@ -1,0 +1,221 @@
+\section{Client Grouping from Class-Conditional Statistics}
+\label{sec:discovery}
+
+The server needs a partition of the clients to schedule complementary
+inputs. Two clients may observe different activities even when they
+measure the same physical quantity. We therefore compare clients
+within each shared class before combining evidence across classes.
+The server infers the partition once, without access to modality
+identifiers or the true number of modalities.
+
+\subsection{Local Fingerprints}
+
+All clients share a label vocabulary $\mathcal Y$. Each client computes
+an 18-dimensional descriptor $\phi(x)$ from each training example.
+For a sensor window, we take second differences over time and subtract
+the temporal mean of each differenced channel. For a resulting
+channel vector $v$ of length $m$, let
+$s(v)=\sqrt{\max\{\|v\|_2^2,10^{-12}\}}$. We summarize the
+log root-mean-square amplitudes $\log(s(v)/\sqrt m)$ across channels
+and the absolute correlations $|v^\top w|/(s(v)s(w))$ across distinct
+channel pairs. Each summary contains nine quantiles at levels
+$0,1/8,\ldots,1$. We use zeros for the second summary with a
+single channel. Permuting channels leaves both summaries unchanged.
+
+For IEMOCAP, the inputs are sequences of frame features. We take the
+same nine quantiles across feature dimensions of the root-mean-square
+temporal first difference computed for each dimension. We also take
+nine quantiles across time of the cosine similarity between successive
+frames. Both summaries exclude padding.
+
+For each class $a$, client $c_k$ reports its count $n_{ka}$ and the
+mean $\mu_{ka}$ of $\phi(x)$ over the corresponding examples in
+$\mathcal D_k$. A zero count masks an absent class. With 64-bit counts
+and 32-bit coordinates, this one-time message uses $80|\mathcal Y|$
+bytes per client before headers. It discloses class frequencies.
+
+\subsection{From Shared Classes to Client Groups}
+
+Let $\bar\mu_a$ be the count-weighted mean of the client means for an
+observed class $a$, and let $r_{ka}=\|\mu_{ka}-\bar\mu_a\|_2$.
+For clients $c_i$ and $c_j$, define $w_{ija}=\min(n_{ia},n_{ja})$
+and $W_{ij}=\sum_a w_{ija}$. We add an undirected edge whenever
+$W_{ij}>0$, with length
+\begin{equation}
+\label{eq:overlap_distance}
+ d_{ij}=\sum_{a:w_{ija}>0}\frac{w_{ija}}{W_{ij}}\,
+ \frac{\|\mu_{ia}-\mu_{ja}\|_2}
+ {\max\{r_{ia}+r_{ja},10^{-6}\}} .
+\end{equation}
+The denominator bounds each relative separation by one. The smaller
+local count limits the influence of a class observed frequently on
+only one client.
+
+\begin{algorithm}[t]
+\small
+\caption{Discovery from local class statistics}
+\label{alg:discovery}
+Collect $(n_{ka},\mu_{ka})$ from all clients\;
+Construct the overlap graph on $K_+$ nonempty clients
+using \eqref{eq:overlap_distance}\;
+Compute all-pairs shortest-path distances $D$\;
+Build an average-linkage tree using $D$\;
+\For{$q=2,\ldots,\min(8,K_+-1)$}{
+  Cut the tree into $q$ groups\;
+  Record their mean silhouette score under $D$\;
+}
+Choose the smallest maximizer $Q^\star$\;
+Order the resulting groups by their sorted client IDs\;
+\end{algorithm}
+
+Algorithm~\ref{alg:discovery} connects clients with disjoint class
+sets through intermediaries. We use shortest paths even for pairs
+with a direct edge. Average linkage merges the two groups with the
+smallest mean distance across their members. We require at least
+three nonempty clients, a connected graph and at least one positive
+distance. Empty clients remain unassigned, and collaborative training
+requires a complete partition.
+
+Each client also pretrains its encoder with a local classifier for
+five epochs. These weights initialize split learning. The proposed
+fingerprints are independent of the weights. The ISODATA control
+instead computes class centroids in the pretrained embedding space,
+stacks all pairwise Euclidean distances between centroids and
+standardizes each coordinate across clients before clustering.
+This control requires every class on each client. We select
+the highest silhouette score~\cite{sil} among valid solutions on
+a $9\times9\times3$ grid of split thresholds, merge thresholds
+and split factors using training fingerprints.
+
+\section{Split Learning with Discovered Groups}
+\label{sec:collaboration}
+
+\subsection{Scheduling and Weak Pairing}
+
+In our main method (\texttt{msl\_robust}), the partition stays fixed
+throughout training. In each group $\mathcal G_q$, the client with
+the lowest ID supplies its pretrained encoder to members with identical state
+keys, shapes and data types. Other clients retain their own weights.
+The server shuffles each group once and rotates through its members
+in round-robin order. The main setting selects one client per group
+for $\xi^{(t)}$. Coverage of the true modalities depends on the
+inferred partition. Ordering the groups by membership makes the
+slot assignment and scheduling independent of the cluster labels.
+
+The selected clients may have observed unrelated events. We construct
+a common sequence of $b$ targets by cycling through their shared
+classes in sorted order, rotating the starting class each time.
+If the intersection is empty, we skip the optimization step.
+Class counts in this sequence differ by at most one. Each client
+independently draws examples for these targets, using replacement
+only when a local class has too few examples. Thus a training row
+shares a label across clients but may mix subjects and events.
+This pairing cannot recover within-event dependencies. At test time,
+MSL-R uses aligned observations of the same event with a fixed
+representative per true modality, chosen by lowest client ID.
+Test labels play no role in pairing.
+
+\subsection{Fusion and End-to-End Updates}
+
+Client $c_k$ uploads its cut activations
+$H_k=E_k(X_k;\Theta_k)\in\mathbb R^{b\times128}$ once per round.
+The server applies a shared linear layer, layer normalization and
+GELU to each row. For each group it averages these projected vectors
+over participating members, filling an absent group with zeros.
+Concatenating the slots in the order of Algorithm~\ref{alg:discovery}
+gives a $128Q^\star$-dimensional input. A linear map reduces this
+to 128 coordinates. A hidden layer with GELU and dropout followed
+by a linear classifier completes $F_{\rm srv}$.
+
+\begin{algorithm}[t]
+\small
+\caption{Split learning with a fixed partition}
+\label{alg:sl_full_modality}
+Initialize compatible encoders from their group reference\;
+\For{$t=1,\ldots,200$}{
+  Select $\xi^{(t)}$ by round-robin scheduling\;
+  \If{the selected clients share at least one class}{
+    Form the target sequence and local batches\;
+    Collect $H_k$ from each selected client\;
+    Take $\tau_t-1$ server steps on detached activations\;
+    Compute the final loss and its gradients\;
+    Update the server and send each $g_k$ to $c_k$\;
+    Update each selected encoder once\;
+  }
+  \If{$t$ is a multiple of ten}{
+    Average compatible encoder tensors within groups\;
+  }
+}
+\end{algorithm}
+
+Algorithm~\ref{alg:sl_full_modality} reuses the uploaded activations
+for $\tau_t=5$ server updates in rounds 1--20 and $\tau_t=1$ thereafter.
+Only the final forward pass produces a gradient for the client.
+For the batch cross-entropy $\mathcal L$ evaluated just before
+the last server update, the returned gradient and local derivative are
+\begin{equation}
+ g_k=\nabla_{H_k}\mathcal L,\qquad
+ \nabla_{\Theta_k}\mathcal L
+ =\left(\frac{\partial\,\mathrm{vec}(H_k)}{\partial\Theta_k}\right)^{\!\top}
+ \mathrm{vec}(g_k).
+\end{equation}
+Both sides use AdamW with weight decay $10^{-4}$ and clip
+parameter gradient norms to five.
+After round 20, both learning rates follow a cosine decay to 10\%
+of their initial values at round 200. With no skipped rounds,
+the schedule takes 280 server steps and 200 exchanges per group.
+The ISODATA control uses one server step per exchange and constant
+learning rates. Matching the exchange budget thus allows different
+amounts of server computation.
+
+Every ten rounds all members of a group, including idle clients,
+equally average floating-point parameters and buffers with matching
+names, shapes and data types. Incompatible tensors and integer buffers
+remain local. Clients clear their optimizer state after receiving
+averaged parameters.
+
+\subsection{IEMOCAP Extension}
+
+\subsubsection{Cyclic sampling and group supervision}
+For IEMOCAP, \texttt{msl\_cycle} retains the grouping and update
+schedule. Each client consumes a shuffled queue per class before
+starting a new pass. In place of periodic averaging, the next
+scheduled member of each group takes the latest encoder state and
+clears its optimizer state. This requires compatible encoders within
+each group. At evaluation, MSL-C maps each stream to its reference
+group and uses the latest encoder state held by that group's active
+client.
+
+The server applies layer normalization without affine parameters to
+the cut vectors and uses a separate linear classifier per group.
+The heads and encoders start at learning rates $10^{-3}$ and
+$10^{-4}$, respectively.
+For a training row, let $z_q$ be group $q$'s logits and $p_q$ their
+softmax. We set $u_q=2-H(p_q)/\log|\mathcal Y|$, where $H$ is
+entropy, and hold $\alpha=u/\|u\|_2$ fixed during backpropagation.
+With cross-entropy $\ell$ and target $y$, the row loss is
+\begin{equation}
+ \frac{0.75}{Q^\star}\sum_q\ell(z_q,y)
+ +0.25\,\ell\!\left(\sum_q\alpha_q z_q,y\right).
+\end{equation}
+The first term directly supervises each group even if another group
+already predicts the label confidently.
+
+\subsubsection{Group-wise temperature calibration}
+The uncalibrated model uses the entropy weights at inference.
+For calibrated predictions, we estimate one inverse temperature per
+group. For each outer test session, we reserve the preceding session
+cyclically for calibration and train on the remaining three.
+Let $\mathcal V_a$ index the validation logits of class $a$ pooled
+over two training seeds. We minimize the class-balanced negative
+log-likelihood separately for each group,
+\begin{equation}
+ \beta_q=\underset{\beta\in[0.05,4]}{\arg\min}\,
+ \frac{1}{|\mathcal Y|}\sum_{a\in\mathcal Y}
+ \frac{1}{|\mathcal V_a|}\sum_{i\in\mathcal V_a}
+ \ell(\beta z_{iq},a).
+\end{equation}
+We freeze these coefficients and retrain on all four non-test
+sessions. For the current utterance, we predict the class with
+the largest component of $\sum_q\beta_q z_q$. No dialogue history
+enters this prediction.

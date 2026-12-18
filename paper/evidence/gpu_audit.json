@@ -1,0 +1,18 @@
+{
+  "dataset": "iemocap",
+  "method": "msl_cycle",
+  "fold": 1,
+  "split": "outer",
+  "seed": 303,
+  "world": 303,
+  "device": "NVIDIA GeForce RTX 4090",
+  "rounds": 200,
+  "offloaded_rounds": 85,
+  "matched_events": 200,
+  "offload_bytes": 3856785576,
+  "checkpoints": 21,
+  "exact_logit_checkpoints": 21,
+  "max_abs_logit_error": 0.0,
+  "matching_metric_rows": 21,
+  "csv_identical": true
+}

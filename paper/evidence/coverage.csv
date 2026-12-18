@@ -1,0 +1,25 @@
+dataset,method,seed,rounds,full,coverage_pct,source
+uci_har,random,101,200,123,61.5,replay checked against records
+uci_har,random,202,200,109,54.5,replay checked against records
+uci_har,random,303,200,104,52.0,replay checked against records
+uci_har,msl_robust,101,200,200,100.0,replay checked against records
+uci_har,msl_robust,202,200,200,100.0,replay checked against records
+uci_har,msl_robust,303,200,200,100.0,replay checked against records
+mhealth,random,101,200,24,12.0,replay checked against records
+mhealth,random,202,200,24,12.0,replay checked against records
+mhealth,random,303,200,24,12.0,replay checked against records
+mhealth,msl_robust,101,200,200,100.0,replay checked against records
+mhealth,msl_robust,202,200,200,100.0,replay checked against records
+mhealth,msl_robust,303,200,200,100.0,replay checked against records
+pamap2,random,101,200,60,30.0,replay checked against records
+pamap2,random,202,200,41,20.5,replay checked against records
+pamap2,random,303,200,45,22.5,replay checked against records
+pamap2,msl_robust,101,200,200,100.0,replay checked against records
+pamap2,msl_robust,202,200,200,100.0,replay checked against records
+pamap2,msl_robust,303,200,200,100.0,replay checked against records
+iemocap,random,101,200,60,30.0,scheduler replay
+iemocap,random,202,200,41,20.5,scheduler replay
+iemocap,random,303,200,45,22.5,scheduler replay
+iemocap,msl_robust,101,200,200,100.0,replay checked against records
+iemocap,msl_robust,202,200,200,100.0,replay checked against records
+iemocap,msl_robust,303,200,200,100.0,replay checked against records

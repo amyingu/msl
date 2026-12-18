@@ -1,0 +1,51 @@
+{
+  "random_full_rounds": [
+    336,
+    72,
+    146,
+    146
+  ],
+  "msl_robust_full_rounds": [
+    600,
+    600,
+    600,
+    600
+  ],
+  "discovery_complete": 89,
+  "assigned": 2609,
+  "clients": 2610,
+  "wins_first": 9,
+  "wins_warm": 8,
+  "wins_full": 6,
+  "wins_accuracy": 2,
+  "priced_lower_cold_s_vs_no_d2d": 9,
+  "priced_lower_d2d_MB_vs_no_d2d": 0,
+  "priced_lower_cold_s_vs_csfl_g": 5,
+  "priced_lower_d2d_MB_vs_csfl_g": 9,
+  "priced_lower_cold_s_vs_unpriced_d2d": 1,
+  "priced_lower_d2d_MB_vs_unpriced_d2d": 9,
+  "temperature_gap_ci": [
+    -0.2552384564549269,
+    -1.7087154571304444,
+    1.1635108315956724
+  ],
+  "prior_gap_ci": [
+    1.847909702165279,
+    0.36131841821273797,
+    3.3627719132402825
+  ],
+  "matrix_prior_gap_ci": [
+    0.27750667425051284,
+    -0.660961475819285,
+    1.1951185667640507
+  ],
+  "same_speaker_gap_ci": [
+    0.5706729058672295,
+    -1.0690964066495212,
+    2.141644034324279
+  ],
+  "worlds_faster_vs_msl_local": 30,
+  "worlds_faster_vs_msl_d2d": 0,
+  "worlds_faster_vs_fedavg_lf": 22,
+  "worlds_faster_vs_fifo": 29
+}

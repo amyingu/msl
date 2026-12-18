@@ -1,0 +1,18 @@
+{
+  "cache": {
+    "manifest.json": "c8d7c0c12fb6ebf05a3caaf3b4573a6cdf18eab80cedd141bc2bf6bd70e6be73",
+    "metadata.json": "6ee2ae5a2531f2da43f5cff79c8ac55d20510a16b3203b1b1f7d78443d4cbd2f",
+    "audio.pt": "8d5edf66ea5f6d8b1ad68db262c44fb3e42c0a5100d47da6fbe447a521a0f956",
+    "video.pt": "d9addfcb5ca483902f4f2704e6f4d1cebe479ebebb4fa1bc71e4271858be6c89",
+    "text.pt": "98b71f87762da2d905201e5a2cd54dcbd2f9714a9929b4ea5898928f8423fdd2"
+  },
+  "inputs": "cfacdf576556bf17e46f3a96f5f1330556ea696fedb57c3f3a61bfb0328b0097",
+  "exact_standardized_folds": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "cpu_threads": 2
+}

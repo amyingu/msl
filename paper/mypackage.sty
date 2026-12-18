@@ -1,0 +1,102 @@
+% mypackage.sty
+\ProvidesPackage{mypackage}
+
+% ---- 数学（须在 newtx 之前加载，避免符号重复定义）----
+\RequirePackage{amsmath}
+\RequirePackage{amssymb}
+\RequirePackage{amsthm}
+
+% ---- 字体：newtx（现代 Times 字体，替代旧 times 包）----
+\RequirePackage[T1]{fontenc}
+\RequirePackage{newtxtext}
+\RequirePackage{newtxmath}
+
+% ---- 图片 ----
+\RequirePackage{graphicx}
+
+% ---- 表格（现代标准宏包，按需使用）----
+\RequirePackage{booktabs}
+\RequirePackage{multirow}
+\RequirePackage{array}
+
+% ---- 算法：algorithm2e（IEEE 论文最常用，行号/框线/控制语句齐全）----
+\RequirePackage[linesnumbered, ruled]{algorithm2e}
+\SetAlgoLined
+\SetKwFor{For}{for}{do}{end}
+\SetKwFor{ForEach}{for each}{do}{end}
+\SetKwFor{While}{while}{do}{end}
+\SetKwIF{If}{ElseIf}{Else}
+{if}{then}{else if}{else}{end}
+
+% ---- 颜色：xcolor（替代旧 color 包）----
+\RequirePackage{xcolor}
+
+
+% ---- Algorithm block colors ----
+
+\definecolor{serverbg}{RGB}{240,232,250}
+\definecolor{clientbg}{RGB}{255,235,240}
+
+
+\newcommand{\ServerName}[1]{%
+\colorbox{serverbg}{#1}%
+}
+
+\newcommand{\ClientName}[1]{%
+\colorbox{clientbg}{#1}%
+}
+
+
+% ---- Server block ----
+
+\newcommand{\ServerBlock}[1]{%
+\noindent
+\colorbox{serverbg}{%
+\parbox{0.7\linewidth}{%
+#1
+}}%
+}
+
+
+% ---- Client block ----
+
+\newcommand{\ClientBlock}[1]{%
+\noindent
+\colorbox{clientbg}{%
+\parbox{0.64\linewidth}{%
+#1
+}}%
+}
+
+
+% ---- 引用 ----
+\RequirePackage{cite}
+
+% ---- 注释环境（中文草稿控制）----
+\RequirePackage{comment}
+
+\newtheorem{proposition}{Proposition}
+
+% ==================================================
+% Chinese draft control
+% ==================================================
+% 默认隐藏中文论文内容、废弃版本英文论文内容
+\excludecomment{cnpaper}
+\excludecomment{otherpaper}
+% 显示中文论文内容或者废弃版本英文论文内容时，注释上一行，取消下一行
+% \includecomment{cnpaper}
+% \includecomment{otherpaper}
+
+% ---- 超链接（保持最后加载）----
+\RequirePackage[colorlinks,
+                linkcolor=black,
+                citecolor=black,
+                urlcolor=black]{hyperref}
+
+\newcommand{\tabincell}[2]{\begin{tabular}{@{}#1@{}}#2\end{tabular}}
+
+% ---- 整段算法标红环境（标题+伪代码都红）----
+% 只想红伪代码、不红标题：在 \caption 之后加 \color{red}
+\newenvironment{redalgorithm}[1][t]
+  {\begin{algorithm}[#1]\color{red}}
+  {\end{algorithm}}

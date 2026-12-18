@@ -1,0 +1,212 @@
+\section{Device-to-Device Execution of Split Encoders}
+\label{sec:execution}
+
+The server waits for the last embedding before processing a batch.
+A device that finishes early can use part of this interval to run
+another device's encoder suffix (Fig.~\ref{fig:d2d_motivation}).
+The extra transfers compete for radio resources, and the helper must
+also backpropagate through two networks. We therefore evaluate each
+assignment over both phases of the round.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figure/method/D2D.pdf}
+    \caption{Illustrative forward timelines. An idle client can execute
+    part of a slower client's workload. The scheduler accounts for the
+    transfers and backward computation omitted from the sketch.}
+    \label{fig:d2d_motivation}
+\end{figure}
+
+\subsection{Execution and Message Sizes}
+
+Fix the participants $\xi^{(t)}$ and their batches in round $t$.
+An assignment $e=(j,i,p)$ pairs an owner $c_j$ with a reachable
+helper $c_i$. The owner executes its encoder through stage $p$,
+leaving a nonempty suffix. The helper receives the intermediate
+activation and a fresh copy of the suffix, runs it, and uploads
+the resulting embedding under the owner's identity. It also processes
+its own batch. This internal cut leaves the client--server split and
+the owner's fusion group unchanged. The two clients may belong to
+different groups. Each client appears at most once in the set
+$\mathcal R$ of assignments.
+
+The server sends both embedding gradients to the helper. After
+differentiating the owner's suffix, the helper returns the gradient
+at the internal cut, the suffix parameter gradients, and the updated
+buffers. The owner completes the prefix backward pass and updates
+its entire encoder once, keeping its optimizer state local.
+This protocol exposes intermediate tensors and model state to the
+helper and provides no formal privacy guarantee.
+
+Let $A_e$ and $G_e$ count the activation and activation-gradient
+bytes for the batch, including any forward length metadata in $A_e$.
+Let $P_e$ and $U_e$ count suffix parameter and buffer bytes.
+With gradients stored at parameter precision and a header of
+$h=128$ bytes in each direction, the peer traffic is
+\begin{equation}
+\label{eq:exec_payload}
+\begin{aligned}
+d_e^\rightarrow &= A_e+P_e+U_e+h,\\
+d_e^\leftarrow  &= G_e+P_e+U_e+h,\\
+d_e &= d_e^\rightarrow+d_e^\leftarrow .
+\end{aligned}
+\end{equation}
+The embedding and its gradient incur separate client--server traffic.
+
+\subsection{Round Latency}
+
+For a stage profiled at $\kappa$ cycles per sample, executing $b$
+samples on $c_i$ takes $b\kappa/f_i$ seconds. We charge one profiled
+optimizer step per local update. A transfer of $d$ bytes released at
+$u$ finishes at $v$ when $\int_u^v R(s)\,ds=8d$, where $R$ is in
+bits per second. At each flow start or completion, we recompute the
+equal bandwidth shares of active client--server flows or the
+interference among simultaneous directional links in the separate
+D2D band.
+
+Let $a_{i,t}(\mathcal R)$ be the arrival time of client $c_i$'s
+embedding at the server. We first simulate local execution to obtain
+$\bar a_{i,t}=a_{i,t}(\varnothing)$. For $e=(j,i,p)$, the forward
+D2D transfer starts at the later of the owner's prefix completion
+and $\bar a_{i,t}$. This reference time stays fixed during search.
+After reception, $c_i$ executes the suffix and releases the additional
+upload. We recompute all upload times jointly to obtain the forward
+duration $F_t(\mathcal R)=\max_{c_i\in\xi^{(t)}}a_{i,t}(\mathcal R)$.
+
+After server computation, all embedding gradients become available
+for download together. Each helper runs two jobs sequentially.
+One job includes its own backward pass and update. The other
+differentiates the owner's suffix. The helper chooses the order
+that finishes both jobs earliest given their gradient arrivals.
+The reverse transfer starts as soon
+as the suffix job finishes and may overlap the helper's own work.
+The owner resumes upon reception. The backward duration
+$B_t(\mathcal R)$ runs from gradient release to the last local update.
+For the executed matching $\mathcal R_t$, the modeled round takes
+\begin{equation}
+\label{eq:exec_round}
+\begin{aligned}
+W_t(\mathcal R)&=F_t(\mathcal R)+B_t(\mathcal R)+C_t(\mathcal R),\\
+L_{\mathrm{round}}^{(t)}
+  &=W_t(\mathcal R_t)+T_t^{\mathrm{srv}}+T_t^{\mathrm{aux}} .
+\end{aligned}
+\end{equation}
+Here $C_t$ is zero unless we pack variable-length tensors.
+$T_t^{\mathrm{srv}}$ covers server model computation.
+$T_t^{\mathrm{aux}}$ includes the applicable selection, planning,
+coordination, control, and state synchronization costs.
+We account for initialization and evaluation separately.
+
+\subsection{Greedy Assignment with a Traffic Price}
+
+Let $S_t$ be twice the total encoder state size of the participants
+in bytes, including buffers. We fix a price
+$\lambda_t=\eta_{\mathrm{tr}} W_t(\varnothing)/S_t$ in seconds per byte
+for this round. The marginal score of a feasible assignment is
+\begin{equation}
+\label{eq:exec_gain}
+\Delta_t(e\mid\mathcal R)=W_t(\mathcal R)
+ -W_t(\mathcal R\cup\{e\})-\lambda_t d_e .
+\end{equation}
+We use $\eta_{\mathrm{tr}}=0.02$ for the priced policy and $\eta_{\mathrm{tr}}=0$ for its
+unpriced counterpart. The price influences selection only. It adds
+no elapsed time to~\eqref{eq:exec_round}.
+
+\begin{algorithm}[t]
+\small
+\caption{Greedy suffix assignment for round $t$}
+\label{alg:d2d}
+\KwIn{Participants, batches, stage profiles, links, $\eta_{\mathrm{tr}}$}
+$\mathcal R\gets\varnothing$, $\mathcal U\gets\xi^{(t)}$\;
+Simulate local execution and fix $\lambda_t$\;
+\While{$|\mathcal U|\ge 2$}{
+    $\mathcal E\gets\varnothing$\;
+    \ForEach{reachable ordered pair $(c_j,c_i)$ in $\mathcal U$}{
+        \If{$a_{i,t}(\mathcal R)<a_{j,t}(\mathcal R)$}{
+            Add $(j,i,p)$ to $\mathcal E$ for every legal cut $p$\;
+        }
+    }
+    \If{$\mathcal E=\varnothing$}{\Return{$\mathcal R$}\;}
+    Replay the round for each $\mathcal R\cup\{e\}$, $e\in\mathcal E$\;
+    $(j,i,p)\gets\arg\max_{e\in\mathcal E}\Delta_t(e\mid\mathcal R)$\;
+    \If{$\Delta_t((j,i,p)\mid\mathcal R)\le 10^{-12}$}{\Return{$\mathcal R$}\;}
+    $\mathcal R\gets\mathcal R\cup\{(j,i,p)\}$, $\mathcal U\gets\mathcal U\setminus\{c_j,c_i\}$\;
+    Retain the selected trial's updated arrival times\;
+}
+\Return{$\mathcal R$}\;
+\end{algorithm}
+
+Algorithm~\ref{alg:d2d} tests each extension with all earlier pairs
+in place. Ties favor a shorter forward phase, then lexicographic
+order of $(j,i,p)$. Each accepted extension lowers the objective
+$W_t(\mathcal R)+\lambda_t\sum_{e\in\mathcal R}d_e$ by more
+than $10^{-12}$ seconds. With $n$ participants
+and at most $m$ cuts per encoder, at most $\lfloor n/2\rfloor$
+extensions require $O(n^3m)$ round simulations in total.
+The greedy search offers no global optimality guarantee.
+For comparison, the slow-first heuristic visits owners in decreasing
+order of $\bar a_{j,t}$ and selects the helper and cut with the
+largest positive saving evaluated on the two devices alone.
+
+\subsection{Traffic Budget for Variable-Length Sequences}
+
+For IEMOCAP, we replay the recorded \texttt{msl\_cycle} schedule
+and reconstruct batch lengths with the same sampler and seed. Selecting one client
+from each of three groups allows at most one pair per round.
+Two distinct uses of D2D enter the traffic budget.
+
+\emph{State handoff.}
+Between checkpoints, the previous participant in a group can pass
+its encoder state directly to its successor. For a state of $z$ bytes,
+we retain it locally if the participant repeats, send $z+h$ bytes
+over a reachable link if $z+h<2z$, and otherwise relay $2z$ bytes
+via the server. We charge uploads, peer transfers, and downloads
+as successive phases, with concurrent flows within each phase.
+Every tenth round ends with a full state upload
+and the next round starts with a server download. Let $s_t$ denote
+the bytes saved on the incoming transition relative to server relay
+with these same checkpoints.
+
+\emph{Suffix execution.}
+At convolutional and recurrent cuts with length masks, we pack the
+valid frames of each sequence and restore the padded shape at the
+receiver. For $b$ sequences of lengths $\ell_k$ and width $w$,
+FP32 frames and 64-bit lengths give
+\begin{equation}
+G_e=4w\sum_{k=1}^{b}\ell_k,\qquad A_e=G_e+8b .
+\end{equation}
+The reverse direction reuses the lengths. We retain padded compute
+costs and charge the measured packing and unpacking cycles $\gamma_p$
+per endpoint as $C_t(\{e\})=\gamma_p(1/f_j+1/f_i)$.
+Other cuts use dense transfers.
+
+\emph{Admission.}
+Starting with zero credit, we add $s_t$ before deciding whether to
+poll. A poll costs $d_{\mathrm{ctl}}=3(8+32)=120$ bytes for length
+totals and decisions, even if no pair is accepted. If credit is
+insufficient, all clients execute locally. Otherwise, we deduct
+$d_{\mathrm{ctl}}$ and run Algorithm~\ref{alg:d2d}.
+If it proposes a pair $e_t$, we record its cost
+$d_t=d_{e_t}$ and time saved per byte
+$\rho_t=[W_t(\varnothing)-W_t(\{e_t\})]/d_t$.
+
+To reserve credit for more efficient proposals, let $\mathcal P_t$
+contain all chronological prefixes of the previous $\min(9,t-1)$
+rounds, including the empty prefix. Set $d_k=\rho_k=0$ for missing
+proposals.
+The reserve is the largest projected deficit
+\begin{equation}
+r_t=\max_{P\in\mathcal P_t}\sum_{k\in P}
+  \bigl(d_{\mathrm{ctl}}-s_k+d_k\mathbf{1}\{\rho_k>\rho_t\}\bigr).
+\end{equation}
+This calculation uses past proposals even when they were declined.
+We accept and debit $d_t$ if at least $r_t$ bytes would remain.
+Setting $r_t=0$ accepts the first affordable proposal.
+For poll and acceptance indicators $I_t$ and $J_t$, respectively,
+the balance obeys $x_0=0$ and
+\begin{equation}
+x_t=x_{t-1}+s_t-I_t d_{\mathrm{ctl}}-J_t d_t\ge 0 .
+\end{equation}
+Summing over rounds shows that cumulative polling and suffix
+traffic cannot exceed realized handoff savings. This bound concerns
+bytes and gives no deadline guarantee.

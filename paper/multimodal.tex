@@ -1,0 +1,236 @@
+% Compile from this directory with pdfLaTeX and BibTeX. See Makefile.
+\documentclass[journal]{IEEEtran}
+\usepackage{mypackage}
+% Expand row files inside tabular without leaving tokens before \bottomrule.
+\makeatletter
+\newcommand{\tablerows}[1]{\@@input generated/#1.tex }
+\makeatother
+\hypersetup{pdftitle={Multimodal Split Learning for Heterogeneous Distributed Systems}}
+\hyphenation{multi-modal multi-modal-ity hetero-geneous}
+\begin{document}
+\title{Multimodal Split Learning for Heterogeneous Distributed Systems}
+\author{}
+\maketitle
+\begin{abstract}
+A synchronous learning system can waste a round in two ways. Several
+participants may supply redundant inputs, or a slow encoder may hold
+up the entire group. We study these effects when each client holds a
+single input stream, the server lacks a modality registry, and local
+examples share class labels across clients without an event identifier.
+Our multimodal split learning (MSL) framework groups clients by
+class-conditional signal statistics, rotates participants within
+groups, and reuses early activations for additional server updates.
+A device-to-device scheduler assigns encoder suffixes by evaluating
+both forward and backward latency and charging for peer traffic.
+We train models on three activity datasets and one audiovisual
+emotion corpus, and replay their schedules in a profiled wireless
+simulator. In all nine paired sensor runs, MSL reaches 80\% test
+accuracy earlier in simulated time than each of five comparators
+that reaches the threshold. Its final accuracy ranks strictly first
+in two runs. Across five held-out IEMOCAP sessions, a cyclic variant
+with calibrated group scores achieves 65.56\% accuracy, compared
+with 65.81\% for late-fusion federated averaging. Adaptive admission
+reduces modeled traffic from 65.00 to 34.35\,GB per calibrated
+model relative to dense offloading, increasing monitored time from
+81.04 to 85.21\,h. These results separate early progress, final
+classification quality, and the cost of device cooperation.
+\end{abstract}
+\begin{IEEEkeywords}
+Multimodal learning, split learning, client selection, device-to-device
+communication, computation offloading.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{A}{n} activity recognizer can use acceleration and
+angular velocity to distinguish similar motions. A server that selects
+two accelerometers in the same round cannot observe a gyroscope
+signal in that update. Selecting one of each solves the coverage
+problem, but the slower of the two clients still sets the pace.
+The distinction matters when a modality requires a long sequence
+encoder and processing speed varies across devices.
+
+These problems interact in split learning~\cite{sl}. A server needs
+a consistent interpretation of each incoming embedding to combine
+heterogeneous streams. It also needs gradients to return to the
+encoders that produced them. Picking the fastest devices can remove
+a useful stream, whereas always waiting for a particular device
+can make a small improvement in accuracy expensive. We ask whether
+a server can arrange complementary participation before training
+and then accelerate the chosen devices without changing the learning
+rule.
+
+We investigate a specific form of distributed supervision. Clients
+can agree on an activity or emotion label, yet generally cannot
+identify the same recorded event across sites. This lets the server
+request class-matched batches. It also limits what fusion can learn.
+For instance, combining two examples of walking preserves the label
+while potentially destroying the phase relation between steps. Our
+evaluation uses aligned test events to measure how well the resulting
+model transfers to joint observations.
+
+The paper makes three contributions. First, it defines a discovery
+procedure based on shared classes and uses the resulting partition to
+assign fusion slots. We test the partition separately from the effects
+of tuning the encoders. Second, it combines a short period of extra
+server updates with a scheduler that evaluates the effect of each
+offload on the entire round. Matched replays isolate the scheduler's
+contribution. Third, it examines an extension for variable-length
+utterances. Direct state transfers fund a bounded amount of peer
+computation, allowing us to compare classification at the same
+communication and time limits. We report where each mechanism
+helps and where the ordering of the methods reverses.
+
+\section{Related Work}
+\subsection{Distributed Learning with Heterogeneous Inputs}
+Federated averaging combines local model updates~\cite{fedavg}.
+Split learning exchanges activations and gradients at a model
+boundary~\cite{sl}, and SplitFed combines partitioned training with
+parallel clients and aggregation~\cite{splitfed}. Combining weights
+across devices requires care when their encoders have different input
+shapes. Our federated comparison therefore maintains one model for
+each known modality. In our split protocol, discovered membership
+governs the exchange of compatible parameters.
+
+FedMultimodal organizes tasks and data partitions for multimodal
+federated learning~\cite{fedmulti}. COOL addresses isolated modalities
+through cloud--fog learning and client selection~\cite{cool}.
+Our experiment shares the isolated-input setting. We give the
+COOL-inspired baseline access to modality identities and compare
+it with discovery from labeled signals. We distinguish access to
+the modality registry from access to aligned evaluation data.
+Both assumptions affect the interpretation of the comparison.
+
+\subsection{Stragglers and Prediction Fusion}
+In MU-SplitFed, the server can take several steps per client
+exchange~\cite{mu}.
+We compare a fixed update ratio with a schedule that concentrates
+the extra work in the first twenty rounds. Collaborative split
+federated learning uses direct communication to move unfinished
+layers to a faster device~\cite{csfl}. In our scheduler, each trial
+assignment changes the bandwidth shares, gradient arrival times and
+available helpers. The resulting score also depends on the size of
+the state and gradients sent between peers.
+
+The cost of transmitting an embedding is distinct from its
+predictive value. Temperature scaling adjusts the magnitude of
+classification logits using held-out examples~\cite{temp}. We
+apply this principle separately to the groups in a speech, video
+and text experiment. We report native and calibrated accuracy
+separately and include calibration in the IEMOCAP system costs.
+
+\section{System Model}
+\label{sec:model}
+\subsection{Clients and Server}
+A server coordinates $K$ clients $\mathcal C=\{c_1,\ldots,c_K\}$.
+Client $c_k$ holds a labeled training set $\mathcal D_k$ and one
+local encoder $E_k(\cdot;\Theta_k)$. All clients use the same
+class vocabulary $\mathcal Y$. Each client knows how to process
+its own stream. We withhold the modality map $m(k)$ and its
+cardinality $Q$ from discovery. This setting permits the local
+architectures and the server's synchronization code to know tensor
+shapes. It does not assume that modality identity is secret.
+
+The server first infers groups
+$\mathcal G_1,\ldots,\mathcal G_{Q^\star}$.
+It then selects a subset $\xi^{(t)}$ of clients at each
+communication round $t$. The clients upload embeddings and the
+server computes a fused prediction using $F_{\rm srv}$. All
+participants finish their updates before the next round begins.
+The observation unit at evaluation is one fully aligned example
+with a stream from each modality. The evaluator knows the true
+map to route streams to compatible clients. Discovery at training
+time therefore leaves a separate input-routing requirement at
+deployment.
+
+\subsection{Computation and Wireless Links}
+A device with effective clock frequency $f_k$ runs an ordered
+sequence of encoder stages. We profile their costs in CPU cycles
+and permit offloading only at explicit stage boundaries. A separate
+server processes the fusion network. We assume that the scheduler
+has the stage profiles and current link conditions when it makes
+a decision.
+
+For a client--server flow with allocated bandwidth $w$, transmit
+power $P$, power gain $g$, and noise spectral density $N_0$, we
+use the rate
+\begin{equation}
+ R=w\log_2\!\left(1+\frac{Pg}{N_0 w}\right).
+\end{equation}
+Active uploads divide the uplink equally and active downloads
+share a separate downlink. For a directional peer link the
+denominator additionally includes the received interference from
+concurrent peers. Device locations and clock frequencies stay
+fixed within a run. Client--server fading changes each round.
+These assumptions describe an execution simulator. They omit
+retransmissions, contention from unrelated applications and
+uncertainty in the profiles.
+
+\section{Learning and Scheduling Objectives}
+\label{sec:objective}
+For a selected set, let $\mathcal A_t$ be the intersection of its
+observed class sets. A training row draws $y$ from a balanced
+sequence over $\mathcal A_t$. Conditional on this label, each
+selected device samples $x_k$ from its empirical
+$\widehat P_k(x\mid y)$. The resulting product of marginal
+distributions defines the training objective
+\begin{equation}
+\label{eq:risk}
+ \mathbb E_{t,y,\{x_k\}}
+ \left[\ell\!\left(
+ F_{\rm srv}\!\left(\{E_k(x_k;\Theta_k)\}_{c_k\in\xi^{(t)}}\right),
+ y\right)\right],
+\end{equation}
+where $\ell$ is cross-entropy for the main model. The expectation
+is over usable rounds. Joint dependencies between sensors within
+a real event can violate this product assumption. Evaluating on
+aligned holdouts tests the consequences of this mismatch.
+
+A diagnostic of participation is the fraction of rounds with
+$\{m(k):c_k\in\xi^{(t)}\}=\{1,\ldots,Q\}$.
+For the same number of clients, a higher coverage rate changes
+the inputs available to the classifier. It does not guarantee a
+lower value of~\eqref{eq:risk} or better generalization.
+
+For fixed participants and local batches we next seek a feasible
+matching $\mathcal R$ that minimizes
+\begin{equation}
+ W_t(\mathcal R)+\lambda_t\sum_{e\in\mathcal R}d_e .
+\end{equation}
+Here $W_t$ is device and network time, $d_e$ is the peer payload
+of assignment $e$, and $\lambda_t$ prices a byte in seconds.
+Every assignment must preserve the owner of the encoder update.
+We use a greedy approximation, then charge the actual planning
+overhead in the simulated time. Sections~\ref{sec:discovery}
+and~\ref{sec:collaboration} describe the learning protocol.
+Section~\ref{sec:execution} gives the execution model.
+
+\input{method_learning}
+\input{method_execution}
+\input{experiments}
+
+\section{Conclusion}
+Grouping by class-conditional statistics recovered the input
+partition on the main splits and kept complementary streams
+present during training. Under identical partitions the learning
+curves agreed, which limits the improvement attributable to
+discovery itself. The staged updates and lower preparation costs
+help explain why MSL-R reached the sensor accuracy target early
+even when another method finished with higher accuracy.
+On IEMOCAP, calibrated split and federated models were close in
+accuracy. The advantage of adaptive cooperation depended on both
+the traffic budget and the device configuration. A deployment
+study with independent clients, measured radio links and a fresh
+test cohort would directly test these assumptions.
+
+\newpage
+\section*{Reproducibility}
+The accompanying archive contains checkpoint metrics, per-seed
+costs, session-level comparisons and scripts for checking the
+tables. Source paths and SHA-256 digests distinguish new runs
+from reused records. The archive excludes individual utterances,
+transcripts, feature tensors and model states. Repeating the
+IEMOCAP training requires authorized access to the feature cache.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

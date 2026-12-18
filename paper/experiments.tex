@@ -1,0 +1,532 @@
+\section{Experimental Evaluation}
+\label{sec:evaluation}
+
+We ask how reliably discovery identifies complementary clients,
+whether coverage improves final predictions, how rapidly each
+method reaches an accuracy target, and how much traffic cooperation
+requires. We measure classification performance on trained networks
+and estimate execution costs in a simulator.
+
+\subsection{Data and Protocol}
+\begin{table}[t]
+\centering
+\caption{Fixed splits. $C$ counts classes, $Q$ streams and $K$ simulated clients. Counts are windows or utterances.}
+\label{tab:data}
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+Dataset & $C$ & $Q$ & $K$ & Train & Test\\
+\midrule
+\tablerows{datasets}
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsubsection{Activity recognition}
+Table~\ref{tab:data} lists the fixed splits. We use the official
+UCI-HAR split~\cite{uci} and combine body and total acceleration
+into one input, with gyroscope measurements as the other.
+MHEALTH~\cite{mhealth} provides acceleration, angular velocity,
+magnetic field and electrocardiogram streams. We hold out subjects
+8--10 and use windows of 128 samples with stride 64, keeping
+non-background majority classes covering at least 60\% of a
+window. For PAMAP2~\cite{pamap} we use the hand, chest and ankle
+placements as separate streams. Each contains nine inertial and
+magnetic channels. Subjects 101--106 form the training set and
+107--108 the test set. We exclude 109, interpolate interior gaps
+and retain finite, single-activity windows of 512 samples with
+stride 100. In this experiment discovery distinguishes placements
+of similar sensors.
+
+\subsubsection{Emotion recognition}
+For IEMOCAP~\cite{iemocap}, we use 5,531 utterances from 151
+dialogues. We merge happiness and excitement and retain anger,
+sadness and neutral speech. We use cached MFCC, MobileViT-XS
+and DistilBERT features. The respective sequences have at most
+1,200, 16 and 64 steps, with widths 40, 384 and 768. S5 denotes
+the split that trains on sessions 1--4 and tests on session 5.
+We keep all 39 S5 examples whose 16 video feature vectors are
+constant over time. This property was checked in feature space.
+We also rotate the held-out session through all five choices,
+holding out two speakers at a time. S5 contributes to both views
+and provides no additional independent fold.
+
+\subsubsection{Client simulation}
+Each split separates training and test subjects. We keep the
+supplied UCI-HAR signals. On the other datasets we estimate
+normalization statistics on training observations only, excluding
+padding for IEMOCAP. Within each stream we shuffle indices by
+class using seed 42 plus the zero-based stream index and divide
+each class among ten clients. These are simulated clients.
+Corresponding views can originate from the same source event
+although the training sampler only coordinates labels.
+Preprocessing and test routing use modality metadata that
+discovery cannot access.
+
+\subsubsection{Implementation}
+For activity data, three temporal convolutional layers have kernel
+sizes 7, 5 and 3 and widths 64, 128 and 128, with final width 256
+on PAMAP2. Audio uses a convolutional front end, while the video
+and text branches start with recurrent layers. All encoders use
+a two-layer bidirectional gated recurrent unit with attention
+pooling. Hidden sizes are 128 per direction for sensors and
+256 for IEMOCAP. Each encoder produces 128 features.
+We use batch sizes of 64 for sensors and 32 for utterances.
+Local pretraining uses Adam for five epochs with learning
+rates $5\times10^{-4}$ on UCI-HAR and MHEALTH,
+$3\times10^{-4}$ on PAMAP2 and $2\times10^{-4}$ on IEMOCAP.
+We use inverse square root class weighting except on UCI-HAR.
+For split training, initial client and standard server rates are
+$2\times10^{-4}$ on UCI-HAR and MHEALTH and $10^{-4}$ on PAMAP2
+and IEMOCAP. Section~\ref{sec:collaboration} specifies the
+group-head exception.
+
+We train for 200 rounds with seeds 101, 202 and 303 and evaluate
+at round zero and every ten rounds. All seeds in a split share
+the partition and pretrained client checkpoints. We report the
+last checkpoint, without ensembling seeds. Fixed-split summaries
+give the mean and sample standard deviation across the three
+runs. We first average seeds within each held-out session in
+five-fold experiments and then report the mean and sample
+standard deviation across sessions. Macro-F1 averages the
+class-specific F1 scores. Unweighted average recall (UAR) gives
+each class equal weight in computing recall.
+
+\subsection{Comparators and Information Available}
+\label{sec:comparisons}
+All methods use the same per-round participant count within a
+split. This budget equals the inferred number of groups, which
+matches the stream count on the main splits. Methods differ in
+metadata, computation and bytes exchanged. The following are
+adaptations to our data and infrastructure.
+
+\begin{itemize}
+\item \emph{RandomSL} draws clients uniformly without replacement,
+pools projected features by a mean and performs one update per
+side. It has no group-specific slots or encoder synchronization.
+\item \emph{FedAvg-LF} adapts federated averaging~\cite{fedavg}
+using the known modality of each client. It samples
+uniformly, updates a local encoder and classifier, and averages
+participating states within each modality by local dataset size.
+At native inference it averages the class probabilities.
+\item \emph{COOL-inspired} also knows the modality identities~\cite{cool}.
+It allocates participants dynamically, aggregates local models
+within each stream, and resamples class-matched embeddings for
+an attention-based fusion head. Its fusion loss does not update
+the local encoders. We abstract away the cloud--fog hierarchy.
+\item Our \emph{MU-SplitFed} adaptation~\cite{mu} uses the ISODATA partition and the same
+slot-based fusion protocol as our base model. The server takes
+five steps per exchange throughout training, giving 1,000 server
+updates in a complete run.
+\item Our \emph{CSFL-G} adaptation~\cite{csfl} lets earlier finishers pick a reachable
+partner and cut using the improvement predicted for that pair.
+It shares an ISODATA learning trajectory with our base model.
+We reuse this trajectory when only the execution plan changes.
+\end{itemize}
+
+\emph{MSL-Base} uses ISODATA, one server step per round and
+unpriced whole-round scheduling. \emph{MSL-Stage} retains ISODATA
+and adds staged updates and priced execution. \emph{MSL-R}
+uses the statistical discovery method with those same updates
+and execution policy. \emph{MSL-C} designates the cyclic
+IEMOCAP extension, including the modified group supervision
+and state handoff. We mark calibrated results explicitly.
+
+\begin{table*}[t]
+\centering
+\caption{Fixed-split classification at round 200, mean $\pm$ seed SD (\%). FedAvg-LF and COOL-inspired know the modality map. The shared MSL-Base and CSFL-G row represents one set of learned models.}
+\label{tab:fixed}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{8}{c}@{}}
+\toprule
+&\multicolumn{2}{c}{UCI-HAR}&\multicolumn{2}{c}{MHEALTH}&\multicolumn{2}{c}{PAMAP2}&\multicolumn{2}{c}{IEMOCAP (S5)}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Method & Accuracy & Macro-F1 & Accuracy & Macro-F1 & Accuracy & Macro-F1 & Accuracy & Macro-F1\\
+\midrule
+\tablerows{fixed}
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=.94\textwidth]{generated/convergence.pdf}
+\caption{Fixed-split test accuracy at the recorded checkpoints. The horizontal axis counts communication rounds. The early server update budgets differ between methods.}
+\label{fig:learning}
+\end{figure*}
+
+\subsection{Discovery, Coverage and End-to-End Training}
+The two discovery procedures produce the same partition on
+all 90 sensor clients in the main splits. We trained MSL-Stage
+and MSL-R independently. Accuracy, macro-F1 and weighted F1 agree
+at every one of the 189 matched checkpoints. Under the same
+membership and training rule, changing the fingerprint changes
+preparation cost but leaves the observed learning trajectory
+unchanged.
+
+To test sensitivity to missing classes, we redivide sensor
+training data under five conditions, including reduced sample
+counts, imbalanced group sizes and Dirichlet class allocations
+with concentration 1 or 0.1. We use six partitions per condition
+and dataset. Of 90 trials, the first 45 informed development and
+the remaining 45 reuse the same training corpora with additional
+partitions. Statistical discovery assigns 2,609 of 2,610 client
+instances. The adjusted Rand index is 1 on the assigned clients
+in every trial. The one incomplete partition contains an empty
+client. In the first 45 trials the centroid control cannot form a
+complete fingerprint in 18 cases with missing classes. We count
+these as failures and leave the corresponding clustering scores
+undefined.
+
+For MSL-R all 600 scheduled rounds per fixed split cover every
+stream. In the dataset order of Table~\ref{tab:data}, the
+corresponding RandomSL counts are 336, 72, 146 and 146. We
+reconstructed the S5 random schedule from the seed and budget.
+The sensor participation records and the grouped S5 selections
+were available for direct checks. Coverage describes what the
+server sees within a round. The rounds in a run are dependent.
+
+\begin{table}[t]
+\centering
+\caption{Controlled sensor ablation. Mean round-200 accuracy (\%) with ISODATA slots and one server update per round.}
+\label{tab:encoder}
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Uniform sampling}&\multicolumn{2}{c}{Group rotation}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Dataset & Frozen & Tuned & Frozen & Tuned\\
+\midrule
+\tablerows{encoders}
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Table~\ref{tab:encoder} separates participation from feature
+learning using the base training rule. Uniform sampling here
+retains the slots, unlike RandomSL. Within a sampling rule we
+pair initialization and batches. Freezing keeps the pretrained
+encoder in evaluation mode, disables encoder synchronization and
+holds normalization statistics fixed. Tuning under group rotation
+raises mean accuracy by 0.48, 0.19 and 3.19 percentage points
+on UCI-HAR, MHEALTH and PAMAP2, respectively. Only PAMAP2
+improves for all three seeds. With tuned encoders, uniform
+sampling has higher mean accuracy on UCI-HAR and essentially
+ties group rotation on MHEALTH.
+
+\subsection{Final Predictions and Learning Curves}
+Table~\ref{tab:fixed} summarizes 72 training trajectories.
+MSL-R improves on MSL-Base by less than half a percentage
+point in mean final accuracy on each fixed split. On PAMAP2,
+MSL-R has the highest mean accuracy at 89.04\%, with seed
+variability larger than its lead over MSL-Base. COOL-inspired
+leads on UCI-HAR. FedAvg-LF leads on MHEALTH and S5, where
+its advantage over MSL-R is particularly clear.
+
+Figure~\ref{fig:learning} illustrates why one early checkpoint
+can give a different impression. On S5 the MSL-R and MSL-Base
+means at round 20 are 57.56\% and 50.01\%. By round 200 the
+gap has narrowed to 0.32 points. The additional server steps
+reuse the same activations. The comparison therefore holds
+communication rounds fixed while allowing extra server work.
+
+\subsection{Time to Target and Communication}
+\label{sec:timing}
+\subsubsection{Timing protocol}
+Classification runs execute on a single GPU. For each dataset
+and seed we replay policies in a common simulated environment.
+Single-core CPU profiles provide device costs. We randomly
+assign equally spaced clock frequencies from 0.3 to 2.0\,GHz.
+Devices are uniform in area within a 4\,m disk whose center
+lies 1,004--1,996\,m from the base station. The uplink and
+downlink each use 400\,MHz with powers 0.2 and 1\,W, respectively.
+Client--server power gain follows inverse-square distance loss
+with a $-30$\,dB reference gain at 1\,m and independent unit-mean
+exponential fading power. Peer links have 4\,m range, 60\,GHz
+carrier, 2.16\,GHz bandwidth, 10\,dBm transmit power and ideal
+alignment on the desired link.
+
+\begin{table*}[t]
+\centering
+\caption{Simulated sensor costs. $T_{80}$ is time to the first recorded 80\% test accuracy. Parentheses give the number of seeds reaching the target when fewer than three succeed. $T_{200}$ and GB cover the entire run. All columns include initialization.}
+\label{tab:time}
+\footnotesize
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l*{9}{r}@{}}
+\toprule
+&\multicolumn{3}{c}{UCI-HAR}&\multicolumn{3}{c}{MHEALTH}&\multicolumn{3}{c}{PAMAP2}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Method & $T_{80}$ (s) & $T_{200}$ (s) & GB & $T_{80}$ (s) & $T_{200}$ (s) & GB & $T_{80}$ (s) & $T_{200}$ (s) & GB\\
+\midrule
+\tablerows{sensor_time}
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+We charge parallel pretraining on the slowest client, applicable
+fingerprint computation and upload, clustering and initial
+distribution. Training includes selection, planning, label
+coordination, computation, communication and synchronization.
+Sensor costs exclude checkpoint evaluation, disk access and
+offline profiling. Traffic comprises modeled payloads in both
+directions and peer transfers, in decimal units. We report
+\begin{equation}
+ T_{80}=\min_{r\in\{0,10,\ldots,200\}:\,A_r\ge0.8}
+ \left(T_{\rm init}+\sum_{t=1}^r L_{\rm round}^{(t)}\right),
+\end{equation}
+where $A_r$ is test accuracy as a fraction. A missing crossing
+is recorded as unreached. The metric is retrospective. It does
+not trigger early stopping or select weights.
+
+\subsubsection{End-to-end costs}
+Table~\ref{tab:time} shows that MSL-R has the earliest observed
+crossing in all nine dataset--seed comparisons against the five
+external comparators, counting an unreached target as slower.
+Removing initialization reduces this count to eight. Over all 200
+rounds it is fastest in six comparisons and strictly first in
+final accuracy in two. These paired counts share datasets and
+initializations. They describe the runs without treating them
+as independent trials.
+
+Relative to MSL-Base, the reductions in mean $T_{80}$ are
+13.23\%, 33.05\% and 14.92\% in dataset order. MSL-Stage and
+MSL-R reach the target in the same communication round within
+each pair. The difference in modeled $T_{80}$ equals the difference in
+startup time in this replay. On UCI-HAR, $T_{80}$ drops from
+384.82 to 358.28\,s. RandomSL transmits little because it omits
+encoder averaging. It fails to reach the target in all three
+PAMAP2 runs. We do not transfer the 80\% threshold to the
+four-class emotion task.
+
+\begin{table*}[t]
+\centering
+\caption{Execution-only sensor replay with MSL-R training fixed. Entries are mean total time including startup (s) and peer payload (MB) through round 200. CSFL-G uses the MSL-R workload here.}
+\label{tab:replay}
+\footnotesize
+\begin{tabular*}{.91\textwidth}{@{\extracolsep{\fill}}l*{6}{r}@{}}
+\toprule
+&\multicolumn{2}{c}{UCI-HAR}&\multicolumn{2}{c}{MHEALTH}&\multicolumn{2}{c}{PAMAP2}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Policy & Time & Peer MB & Time & Peer MB & Time & Peer MB\\
+\midrule
+\tablerows{replay}
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\subsubsection{Isolating the scheduler}
+For Table~\ref{tab:replay}, we hold the trained trajectory,
+participants, startup, server, coordination and synchronization
+terms fixed. We replace only device and network time, planner
+time and peer payload using matched event records. The priced
+scheduler is faster than local execution in all nine pairs,
+with additional peer traffic. It is faster than the CSFL-G
+scheduler in five pairs and sends fewer peer bytes in all nine.
+Pricing reduces mean peer traffic relative to unpriced scheduling
+by 44.13--46.98\% across the datasets. Mean total time increases
+slightly on each. This trade-off explains why the gains in
+Table~\ref{tab:time} cannot be attributed to the offloading
+policy alone.
+
+\subsection{Five-Session Emotion Recognition}
+\label{sec:fivefold}
+\begin{table}[t]
+\centering
+\caption{Native IEMOCAP inference at round 200. Entries are mean $\pm$ session SD (\%), with three seeds per session.}
+\label{tab:native}
+\footnotesize
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcc@{}}
+\toprule
+Method & Accuracy & Macro-F1\\
+\midrule
+\tablerows{native}
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsubsection{Native inference}
+We next compare six methods across all five held-out sessions
+(Table~\ref{tab:native}). This analysis contains 90 training
+trajectories. We completed the missing 48 runs for RandomSL,
+COOL-inspired, MU-SplitFed and MSL-R on sessions 1--4 and
+checked their inputs against the existing folds. The two
+discovery methods select three groups in each fold. ISODATA
+misassigns one of 30 clients in each of folds 3 and 4, giving
+an adjusted Rand index of 0.898 in each. We retain these groups
+for MU-SplitFed. It covers all three modalities in 545 of 600
+rounds on session 3 and 546 of 600 on session 4. MSL-R recovers
+the reference partition in all five folds and covers every
+modality in all 600 rounds of each affected fold.
+MSL-R and MU-SplitFed both take five server steps in the early
+rounds. With identical partitions, accuracy, macro-F1 and weighted
+F1 match at rounds 0, 10 and 20 for all seeds in sessions
+1, 2 and 5. With different partitions, none of the six matched
+runs in sessions 3 and 4 agrees at every early checkpoint.
+After round 20 the update schedules diverge, so the final
+difference also reflects the server workload.
+
+MSL-C improves on MSL-R by combining cyclic sampling, group
+supervision and a different encoder handoff. This comparison
+does not isolate any one of those changes. Mean native accuracy
+is 63.73\% for MSL-C and 63.77\% for FedAvg-LF. MSL-C scores higher on sessions
+2--4 and lower on sessions 1 and 5.
+
+\begin{table}[t]
+\centering
+\caption{IEMOCAP fusion variants at round 200 (\%). Accuracy includes session SD. History requires additional dialogue metadata.}
+\label{tab:calibrated}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}llcrr@{}}
+\toprule
+Method & Rule & Accuracy & Macro-F1 & UAR\\
+\midrule
+\tablerows{calibrated}
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{generated/sessions.pdf}
+\caption{MSL-C minus FedAvg-LF accuracy by held-out session at
+round 200. Each point averages three paired seeds. History adds
+past predictions by the same speaker to the calibrated scores.}
+\label{fig:sessions}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{generated/tradeoff.pdf}
+\caption{Simulated IEMOCAP costs through round 200. (a) Mean monitored time and traffic per calibrated model across five folds and three seeds. (b) Each point is one additional device and channel configuration. We average $100(1-T_{\rm Adaptive}/T_{\rm ref})$ over its 15 matched runs, using monitored time. Diamonds denote means over configurations. Positive values favor Adaptive.}
+\label{fig:system}
+\end{figure*}
+
+\subsubsection{Calibration and class balance}
+Table~\ref{tab:calibrated} applies identical calibration protocols
+to the two systems with separate group logits. In each fold we
+fit temperatures on a single inner session using seeds 101 and
+202. The test session is excluded from both the inner training
+and calibration sets. For FedAvg-LF the calibrated logit sum
+replaces probability averaging. With temperature scaling, MSL-C
+has higher UAR (66.65\% versus 65.26\%) and slightly lower
+accuracy (65.56\% versus 65.81\%). Computing the difference
+before rounding gives $-0.26$ percentage points. A paired 95\% percentile interval
+is $[-1.71,1.16]$ points. We average the three correctness
+indicators per utterance and resample entire dialogues within
+each session 10,000 times, using the same draw for both methods.
+The interval is conditional on the fitted models and sessions.
+Figure~\ref{fig:sessions} shows how the mean hides differences
+between speaker pairs. The calibrated gap ranges from $-2.24$
+points on S1 to $+2.30$ on S4. Calibration reverses the ordering
+on S3 and S5.
+
+The prior variant adds the log training-class frequencies to
+the calibrated scores. It raises MSL-C accuracy to 65.82\% and
+lowers FedAvg-LF accuracy to 63.97\%. The matrix variant adds
+an affine correction of the group scores fitted with a balanced
+log loss and a quadratic penalty of weight 0.1 before applying
+the prior. This was the designated comparison in the separate
+calibration study. It gives a gap of $+0.28$ points with interval
+$[-0.66,1.20]$ and reduces both accuracies relative to temperature
+scaling. We retain temperature scaling for the system analysis
+because the corresponding training and calibration costs were
+profiled for both methods.
+
+\subsubsection{Contribution of each stream}
+We also hold the calibrated heads fixed and omit one term from
+the logit sum at inference. Removing text, audio or video reduces
+MSL-C accuracy by 14.55, 6.55 or 0.68 percentage points,
+respectively. The corresponding drops for FedAvg-LF are 13.96,
+7.46 and 0.53 points. Video contributes the smallest mean gain,
+yet omitting it lowers MSL-C accuracy in every session. These
+differences measure reliance on a stream in the fitted model.
+Retraining with an absent stream could change the other heads.
+
+\subsubsection{Additional dialogue information}
+A separate inference experiment assumes segmented dialogue,
+speaker identity and timestamps. For each utterance we accumulate
+the independent probability vectors of earlier turns by the same
+speaker in the same dialogue, restricted to turns completed by
+the current start time. We use exponential decay with a 20\,s
+half-life and one uniform pseudo-observation. The log of this
+normalized vector is added to the temperature-scaled scores.
+No earlier gold label is used. A total of 5,230 utterances have
+at least one eligible earlier turn. Accuracy rises to 71.76\% for
+MSL-C and 71.19\% for FedAvg-LF. This setting changes the
+available information. The paired interval for the between-method
+gap is $[-1.07,2.14]$ points.
+
+\subsection{Communication Budgets on IEMOCAP}
+\begin{table}[t]
+\centering
+\caption{IEMOCAP full costs and accuracy (\%) at joint time and traffic caps. Hours include evaluation. The caps use model-ready costs.}
+\label{tab:system}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+&\multicolumn{2}{c}{Round 200}&\multicolumn{3}{c}{Fraction of FedAvg-LF caps}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-6}
+Policy & Hours & GB & 50\% & 75\% & 100\%\\
+\midrule
+\tablerows{system}
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\subsubsection{Accounting}
+The first seven rows of Table~\ref{tab:system} replay the same
+calibrated MSL-C trajectories. Every one of these policies gives
+65.56\% mean accuracy at round 200. The full monitored time
+includes startup, two inner training runs per fitted model,
+calibration, outer training and 21 checkpoint evaluations.
+Evaluation data reside at the server and incur no modeled
+network transfers. These hours have a broader scope than the
+sensor times. For example, Adaptive takes 17.74\,h of outer
+collaboration, 83.86\,h until model readiness and 85.21\,h
+including monitoring.
+
+\subsubsection{Cost of cooperation}
+Local executes encoders on their owners and relays states through
+the server. Dense D2D offloads suffixes. Packed sends only valid
+frames during offloading. Direct hands states to successors
+without offloading. Unlimited combines packing and handoff without
+an admission budget. FIFO accepts the first affordable proposal
+and Adaptive reserves credit as described in
+Section~\ref{sec:execution}. Compared with Dense D2D, Unlimited
+reduces traffic to 40.19\,GB with very similar monitored time.
+Adaptive further reduces traffic to 34.35\,GB at a cost of
+about four additional hours. Of 30 further device and channel
+configurations, Adaptive is faster than Local in 30, FedAvg-LF
+in 22, FIFO in 29 and Dense D2D in none (Fig.~\ref{fig:system}).
+Each configuration reuses the fitted models.
+
+\subsubsection{Prediction under joint limits}
+For each fold and seed we scale the time and byte costs of
+preparing the calibrated FedAvg-LF model through round 200 by
+the same fraction. We take the last checkpoint satisfying both
+limits, excluding monitoring, without consulting test scores.
+Each checkpoint uses temperatures fitted from the two inner runs
+at that same round.
+At 75\% Adaptive attains 64.92\% accuracy against 63.66\% for
+FedAvg-LF. At the full limits Adaptive reaches round 193.3 on
+average and trails FedAvg-LF by 0.29 points. The ranking therefore
+depends on the resource constraints.
+
+\subsection{Validation and Limitations}
+We tested one complete logical offload trajectory on an RTX 4090
+using the session 1 outer run with seed 303. Of 200 rounds,
+85 executed a suffix on a logical helper. All 21 checkpoint
+logit tensors were identical to the local reference. This check
+covers that execution path on a single machine. All radio times,
+transferred volumes and distributed completion times are modeled.
+
+We reused test curves during method development. Fixed splits
+have few seeds, and the five training sets overlap in the
+session study. The added baseline runs complete paired comparisons
+on existing splits. They do not supply a new blind test set.
+The data also impose a common label ontology, and the benchmark
+constructs isolated clients from aligned corpora. Performance on
+independent sites with different label conventions or incomplete
+test streams remains open.
