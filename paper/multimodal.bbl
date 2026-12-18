@@ -67,6 +67,12 @@ P.~J. Rousseeuw, ``Silhouettes: A graphical aid to the interpretation and
   validation of cluster analysis,'' \emph{J. Comput. Appl. Math.}, vol.~20, pp.
   53--65, 1987.
 
+\bibitem{cui2021client}
+Y.~Cui, K.~Cao, G.~Cao, M.~Qiu, and T.~Wei, ``Client scheduling and resource
+  management for efficient training in heterogeneous iot-edge federated
+  learning,'' \emph{IEEE Transactions on Computer-Aided Design of Integrated
+  Circuits and Systems}, vol.~41, no.~8, pp. 2407--2420, 2022.
+
 \bibitem{uci}
 J.~Reyes-Ortiz, D.~Anguita, A.~Ghio, L.~Oneto, and X.~Parra, ``Human activity
   recognition using smartphones,'' UCI Machine Learning Repository, doi:

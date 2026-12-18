@@ -24,10 +24,11 @@ A device-to-device scheduler assigns encoder suffixes by evaluating
 both forward and backward latency and charging for peer traffic.
 We train models on three activity datasets and one audiovisual
 emotion corpus, and replay their schedules in a profiled wireless
-simulator. In all nine paired sensor runs, MSL reaches 80\% test
+simulator. In all nine comparisons with class-stratified sensor
+clients, MSL-R reaches 80\% test
 accuracy earlier in simulated time than each of five comparators
 that reaches the threshold. Its final accuracy ranks strictly first
-in two runs. Across five held-out IEMOCAP sessions, a cyclic variant
+in two of these comparisons. Across five held-out IEMOCAP sessions, a cyclic variant
 with calibrated group scores achieves 65.56\% accuracy, compared
 with 65.81\% for late-fusion federated averaging. Adaptive admission
 reduces modeled traffic from 65.00 to 34.35\,GB per calibrated
@@ -216,7 +217,10 @@ curves agreed, which limits the improvement attributable to
 discovery itself. The staged updates and lower preparation costs
 help explain why MSL-R reached the sensor accuracy target early
 even when another method finished with higher accuracy.
-On IEMOCAP, calibrated split and federated models were close in
+Under label skew, MSL-R recovered the groups in both exploratory
+runs but trailed FedAvg-LF in final accuracy. The labels
+shared by the participants often covered only a subset of the
+classes. On IEMOCAP, calibrated split and federated models were close in
 accuracy. The advantage of adaptive cooperation depended on both
 the traffic budget and the device configuration. A deployment
 study with independent clients, measured radio links and a fresh

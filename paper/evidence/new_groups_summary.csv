@@ -1,0 +1,7 @@
+method,label,trials,full_cases,full_complete,missing_cases,missing_complete,complete,correct_k,exact,ari,common_cases,common_ari
+isodata,ISODATA,45,27,27,18,0,27,24,24,0.9381204950360397,24,0.9588943288453693
+kmeans_sil,K-means (Sil.),45,27,27,18,0,27,24,24,0.9381204950360397,24,0.9588943288453693
+ward_sil,Ward (Sil.),45,27,27,18,0,27,24,24,0.9381204950360397,24,0.9588943288453693
+gmm_bic,GMM (BIC),45,27,24,18,0,24,5,5,0.594183037207844,24,0.594183037207844
+kmeans_true_k,K-means (true $Q$),45,27,27,18,0,27,27,26,0.9974637792769204,24,1.0
+msl_robust,MSL-R,45,27,27,18,17,44,44,44,1.0,24,1.0

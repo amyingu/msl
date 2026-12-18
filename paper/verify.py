@@ -1,4 +1,4 @@
-"""Check the eight printed tables from the bundled CSVs, optionally hash local inputs."""
+"""Check the twelve printed tables from the bundled CSVs, optionally hash local inputs."""
 from collections import Counter, defaultdict
 import argparse
 import csv
@@ -45,6 +45,20 @@ def pm(vals):
 def table(name, expected):
     lines = (ROOT/"generated"/(name+".tex")).read_text().splitlines()
     require(len(lines)==len(expected),name+" row count")
+    if name in ("sensor_time", "fixed", "native"):
+        for j, col in enumerate(zip(*expected)):
+            if j == 0:
+                continue
+            if name == "sensor_time":
+                values = [float(x) for x in col if not x.startswith("(")]
+                for row in expected:
+                    if values and row[j] == number(min(values)):
+                        row[j] = r"\textbf{" + row[j] + "}"
+            else:
+                best = number(max(float(x[1:x.index("\\")]) for x in col))
+                for row in expected:
+                    if row[j].startswith("$"+best+"\\"):
+                        row[j] = row[j].replace("$"+best, r"$\mathbf{"+best+"}", 1)
     for lineno, (line, cells) in enumerate(zip(lines,expected),1):
         correct = " & ".join(cells) + r" \\"
         require(line==correct, f"{name} row {lineno}: expected {correct}, got {line}")
@@ -127,15 +141,17 @@ def systems():
     costs = rows("sensor_costs")
     replay = rows("matched_replay")
     order = (*BASE,"csfl_g","msl","msl_fast","msl_robust")
+    sensor_cost_points(costs, order)
     times = []
     for m in order:
         line = [LABELS[m]]
         for d in SENSORS:
             data = lookup(costs,dataset=d,method=m)
             require(sorted(r["seed"] for r in data)==list(SEEDS),"cost seeds")
-            hit = [float(r["hit80_s"]) for r in data if r["hit80_s"]]
-            line += [number(mean(hit)) if len(hit)==3 else f"({len(hit)}/3)",
-                     number(mean(float(r["cold_s"]) for r in data)),
+            for a in (75,80,85):
+                hit = [float(r[f"hit{a}_s"]) for r in data if r[f"hit{a}_s"]]
+                line.append(number(mean(hit)/60) if len(hit)==3 else f"({len(hit)}/3)")
+            line += [number(mean(float(r["cold_s"]) for r in data)/60),
                      number(mean(float(r["payload_MB"]) for r in data)/1000)]
         times.append(line)
     table("sensor_time",times)
@@ -163,7 +179,201 @@ def systems():
             line.append(number(100*float(rec["accuracy"])))
         system.append(line)
     table("system",system)
-    print("Checked all eight LaTeX tables. Paired wins for first crossing, warm crossing, full time, accuracy:", wins)
+    print("Paired wins for first crossing, warm crossing, full time, accuracy:", wins)
+
+
+def close(x, y, tag):
+    require(abs(float(x)-float(y)) <= 1e-8, f"{tag}: {x} vs {y}")
+
+
+def point_series(name, axis, variant=False):
+    data = defaultdict(list)
+    for p in rows(name):
+        key = (p[axis], p["seed"], p["method"])
+        if variant:
+            key += (p["variant"],)
+        data[key].append(p)
+    for key, points in data.items():
+        require([int(p["round"]) for p in points] == list(range(0, 201, 10)), (name, key))
+        for k in ("cumulative_s", "payload_MB", "cumulative_bytes"):
+            if k in points[0]:
+                require(all(float(a[k]) < float(b[k]) for a, b in zip(points, points[1:])), (name, key, k))
+    return data
+
+
+def match_metrics(curve, original):
+    for a,b in zip(curve, original):
+        for k in ("accuracy","macro_f1","weighted_f1"):
+            close(a[k], b[k], k)
+
+
+def sensor_cost_points(costs, order):
+    points = point_series("new_sensor_points", "dataset")
+    scores = point_series("fixed_curves", "dataset")
+    require(len(points) == 72, "sensor series")
+    matched = rows("new_sensor_oracle")
+    require(len(matched) == 45, "oracle replay count")
+    for d in SENSORS:
+        for s in SEEDS:
+            for m in order:
+                curve = points[d,s,m]
+                original = {"csfl_g":"isodata","msl":"isodata","msl_fast":"msl_robust"}.get(m,m)
+                match_metrics(curve, scores[d,s,original])
+                rec, = lookup(costs, dataset=d, seed=s, method=m)
+                if m in order[3:]:
+                    replay, = lookup(matched, dataset=d, seed=s, method=m)
+                    require(replay["matched_rounds"]=="200" and replay["world_hash"]==rec["world_hash"],
+                            "participant mismatch")
+                close(curve[0]["cumulative_s"],rec["init_s"],"initialization")
+                close(curve[-1]["cumulative_s"],rec["cold_s"],"elapsed")
+                close(curve[-1]["payload_MB"],rec["payload_MB"],"traffic")
+                close(100*float(curve[-1]["accuracy"]),rec["accuracy"],"sensor accuracy")
+                for tag, target in (("hit75",.75),("hit80",.8),("hit85",.85),("stable80",.8)):
+                    hit = next((p for i,p in enumerate(curve) if float(p["accuracy"])>=target
+                                and (tag!="stable80" or min(float(v["accuracy"]) for v in curve[i:])>=target)),None)
+                    for field, key in (("s","cumulative_s"),("round","round"),("MB","payload_MB")):
+                        v = rec[tag+"_"+field]
+                        if hit is None:
+                            require(not v, "spurious crossing")
+                        else:
+                            close(v,hit[key],tag)
+    counts = []
+    for tag in ("hit75_s","hit80_s","hit85_s","stable80_s"):
+        wins = 0
+        for d in SENSORS:
+            for s in SEEDS:
+                times = {r["method"]:float(r[tag] or "inf") for r in lookup(costs,dataset=d,seed=s)}
+                wins += times["msl_robust"] < min(times[m] for m in order[:5])
+        counts.append(wins)
+    require(counts == [8,9,8,9], counts)
+    print("Verified 1,512 sensor cost checkpoints, 9,000 matched selections and threshold wins", counts)
+
+
+def participation():
+    data = rows("new_sensor_participation")
+    require(len(data)==117, "policy count")
+    lines = []
+    for d in SENSORS:
+        for ratio in (10,20):
+            block = lookup(data,dataset=d,ratio_pct=ratio)
+            require(len({r["clients_per_round"] for r in block})==1, "participation count")
+            line = [LABELS[d],block[0]["clients_per_round"]]
+            for policy in ("isodata","csfl_r","csfl_g","fixed_cut","msl","priced","exhaustive"):
+                records = lookup(block,policy=policy)
+                if ratio == 20 and policy=="exhaustive":
+                    require(not records,"unexpected exhaustive search")
+                    line.append("--")
+                    continue
+                require(sorted(r["seed"] for r in records if r["rounds"]=="200")==list(SEEDS),policy)
+                line.append(number(mean(float(r["device_network_s"]) for r in records)))
+            for policy in ("msl","priced"):
+                line.append(number(mean(int(r["d2d_bytes"]) for r in lookup(block,policy=policy))/1e9))
+            lines.append(line)
+    table("new_participation",lines)
+
+
+def grouping():
+    trials = rows("new_groups_trials")
+    require(len(trials)==270, "discovery count")
+    labels = {"isodata":"ISODATA", "kmeans_sil":"K-means (Sil.)", "ward_sil":"Ward (Sil.)",
+              "gmm_bic":"GMM (BIC)", "kmeans_true_k":"K-means (true $Q$)", "msl_robust":"MSL-R"}
+    blocks = defaultdict(list)
+    for r in trials:
+        blocks[r["dataset"],r["scenario"],r["seed"]].append(r)
+        require(bool(r["ari"]) == (r["complete"]=="1"),"ARI population")
+    require(len(blocks)==45, "training partitions")
+    for block in blocks.values():
+        require(sorted(r["method"] for r in block)==sorted(labels) and
+                len({r["split_sha256"] for r in block})==1, "unmatched discovery split")
+        common = str(int(all(r["complete"]=="1" for r in block)))
+        require(all(r["common_complete"]==common for r in block),"common sample")
+    lines = []
+    for m, label in labels.items():
+        sample = lookup(trials,method=m)
+        full = lookup(sample,missing_clients=0)
+        valid = lookup(sample,complete=1)
+        common = lookup(sample,common_complete=1)
+        require(len(full)==27 and len(common)==24, "grouping sample")
+        f = len(lookup(full,complete=1))
+        ari = mean(float(r["ari"]) for r in valid)
+        report, = lookup(rows("new_groups_summary"), method=m)
+        close(mean(float(r["ari"]) for r in common),report["common_ari"],"shared ARI")
+        lines.append([label,f"{f}/27",f"{len(valid)-f}/18",
+                      str(sum(r["true_k"]==r["predicted_k"] for r in valid)),
+                      str(len(lookup(valid,exact=1))),f"{ari:.3f}"])
+    table("new_groups",lines)
+    ext = rows("sensor_discovery")
+    require(len(ext)==90 and sum(int(r["assigned"]) for r in ext)==2609 and
+            sum(int(r["clients"]) for r in ext)==2610 and all(float(r["ari"])==1 for r in ext),
+            "extended partition count")
+    print("Verified six discovery methods on 45 partitions and 117 execution replays.")
+
+
+def skew():
+    data = rows("new_skew_summary")
+    require(len(data)==6, "skew runs")
+    lines = []
+    for d in SENSORS[:2]:
+        split, = lookup(rows("new_groups_trials"),dataset=d,scenario="dir1",seed=42,method="msl_robust")
+        line = [LABELS[d]]
+        for m in ("random","fedavg_lf","msl_robust"):
+            rec, = lookup(data,dataset=d,method=m,partition_seed=42,seed=101,rounds=200)
+            require(all(rec[k]==split[k] for k in ("clients","missing_clients","split_sha256","assignment_sha256")),
+                    "skew alignment")
+            if m=="msl_robust":
+                require(rec["all_modalities_rounds"]=="200", "coverage under skew")
+            line.append("/".join(number(100*float(rec[k])) for k in ("accuracy","macro_f1")))
+        lines.append(line)
+    table("new_skew",lines)
+
+
+def native_cost():
+    scores = point_series("loso_curves","fold")
+    traces = point_series("new_native_points","fold",True)
+    runs = rows("new_native_runs")
+    require(len(traces)==len(runs)==120,"native replay count")
+    for rec in runs:
+        f,s,m,v = (rec[k] for k in ("fold","seed","method","variant"))
+        pts = traces[f,s,m,v]
+        match_metrics(pts,scores[f,s,m])
+        close(float(pts[-1]["cumulative_s"])/3600,rec["t200_h"],"device time")
+        close(int(pts[-1]["cumulative_bytes"])/1e9,rec["gb200"],"traffic")
+        for target in (50,55,60):
+            hit = next((p for p in pts if float(p["accuracy"])>=target/100),None)
+            if hit is None:
+                require(not rec[f"hit{target}_round"] and not rec[f"t{target}_h"],"false native crossing")
+            else:
+                close(hit["round"],rec[f"hit{target}_round"],"first hit")
+                close(float(hit["cumulative_s"])/3600,rec[f"t{target}_h"],"hit time")
+                close(hit["cumulative_bytes"],rec[f"hit{target}_bytes"],"hit bytes")
+        ref = int(traces[f,s,"fedavg_lf","native"][-1]["cumulative_bytes"])
+        for frac in (50,100):
+            cap = ref*frac//100
+            last = max((p for p in pts if int(p["cumulative_bytes"])<=cap),key=lambda p:int(p["round"]))
+            close(cap,rec[f"budget{frac}_bytes"],"cap")
+            close(last["round"],rec[f"budget{frac}_round"],"cap round")
+            close(last["cumulative_bytes"],rec[f"budget{frac}_used"],"used bytes")
+            close(100*float(last["accuracy"]),rec[f"a{frac}_pct"],"cap accuracy")
+    lines = []
+    for m in (*BASE,"msl_robust","msl_cycle"):
+        for v in ("native","local") if m.startswith("msl_") else ("native",):
+            subset = lookup(runs,method=m,variant=v)
+            require(len({(r["fold"],r["seed"]) for r in subset})==15, "native coverage")
+            summary, = lookup(rows("new_native_summary"),method=m,variant=v)
+            line = [LABELS[m]]
+            for a in (50,55,60):
+                hits = [float(r[f"t{a}_h"]) for r in subset if r[f"t{a}_h"]]
+                close(len(hits),summary[f"hits{a}"],"hits")
+                line.append(number(mean(hits)) if len(hits)==15 else f"({len(hits)}/15)")
+            for k in ("t200_h","gb200","a50_pct","a100_pct"):
+                avg = mean(float(r[k]) for r in subset)
+                close(avg,summary[k],k)
+                line.append(f"{avg:.3f}" if k=="gb200" else number(avg))
+            if v=="native":
+                lines.append(line)
+    table("new_native",lines)
+    print("Verified 2,520 collaborative checkpoints, threshold times and byte budgets.")
+
 
 
 def source_hashes():
@@ -186,6 +396,9 @@ def source_hashes():
                 add(name,r[k[:-4]+"sha256"])
     for r in rows("runs")+rows("loso_runs"):
         add(r["source"],r["sha256"])
+    for group in ("sensor","groups","native","skew"):
+        for r in rows(f"new_{group}_inputs"):
+            add(r["source"],r["sha256"])
     return paths
 
 
@@ -203,12 +416,22 @@ if __name__=="__main__":
     args = parser.parse_args()
     classification()
     systems()
+    grouping()
+    participation()
+    native_cost()
+    skew()
+    print("Checked all twelve LaTeX tables.")
     paths = source_hashes()
     records = ROOT / "reproduction" / "records"
     if records.is_dir():
-        panel = {r["source"]: r["sha256"] for r in rows("runs")+rows("loso_runs")}
+        panel = {r["source"]: r["sha256"] for r in rows("runs")+rows("loso_runs")+rows("new_skew_summary")}
         for name,value in panel.items():
             require(digest(records/name)==value,"changed archived training curve "+name)
+        for r in rows("new_skew_summary"):
+            with (records/r["source"]).open(newline="") as f:
+                last = list(csv.DictReader(f))[-1]
+            for k in ("accuracy","macro_f1","weighted_f1"):
+                close(last[k],r[k],"non-IID endpoint")
         print(f"Verified {len(panel)} distinct archived training CSVs.")
     if args.repo:
         for name,value in paths.items():

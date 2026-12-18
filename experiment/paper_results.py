@@ -58,6 +58,21 @@ def pm(x, sd, scale=1.):
 
 
 def tex(name, lines):
+    if name in ("sensor_time", "fixed", "native"):
+        lower = name == "sensor_time"
+        for j in range(1, len(lines[0])):
+            eligible = [r for r in lines if not r[j].startswith("(")]
+            values = [float(r[j] if lower else r[j][1:].split(r"\pm")[0]) for r in eligible]
+            if not values:
+                continue
+            best = min(values) if lower else max(values)
+            for row, v in zip(eligible, values):
+                if v == best:
+                    if lower:
+                        row[j] = r"\textbf{" + row[j] + "}"
+                    else:
+                        avg, sd = row[j][1:].split(r"\pm")
+                        row[j] = r"$\mathbf{" + avg + r"}\pm" + sd
     (GEN / (name+".tex")).write_text("".join(" & ".join(row) + r" \\" + "\n" for row in lines))
 
 
@@ -129,17 +144,21 @@ def timing():
                     assert raw == robust
                 equal(curve[-1]["cumulative_s"],rec["cold_s"])
                 equal(curve[-1]["payload_MB"],rec["payload_MB"])
-                hit = next((a for a in curve if float(a["accuracy"]) >= .8), None)
-                if hit is None:
-                    assert not rec["hit80_s"]
-                else:
-                    equal(hit["cumulative_s"], rec["hit80_s"])
-                    equal(hit["round"],rec["hit80_round"])
+                for threshold in (75, 80, 85):
+                    hit = next((a for a in curve if float(a["accuracy"]) >= threshold/100), None)
+                    tag = f"hit{threshold}_"
+                    if hit is None:
+                        assert not rec[tag+"s"] and not rec[tag+"round"]
+                    else:
+                        equal(hit["cumulative_s"], rec[tag+"s"])
+                        equal(hit["round"],rec[tag+"round"])
                 costs.append(rec)
                 scores[d,s,m] = rec
-            hits = [float(e["hit80_s"]) for e in costs if e["hit80_s"]]
-            row.extend([fmt(mean(hits)) if len(hits)==3 else f"({len(hits)}/3)",
-                        fmt(mean(float(e["cold_s"]) for e in costs)),
+            for threshold in (75, 80, 85):
+                key = f"hit{threshold}_s"
+                hits = [float(e[key]) for e in costs if e[key]]
+                row.append(fmt(mean(hits)/60) if len(hits)==3 else f"({len(hits)}/3)")
+            row.extend([fmt(mean(float(e["cold_s"]) for e in costs)/60),
                         fmt(mean(float(e["payload_MB"]) for e in costs)/1e3)])
         rows.append(row)
     tex("sensor_time", rows)
@@ -147,7 +166,10 @@ def timing():
     def wins(fn):
         return sum(fn(scores[d,s,"msl_robust"]) < min(fn(scores[d,s,m]) for m in list(TIMED)[:5])
                    for d in SENSORS for s in SEEDS)
-    STATS.update(wins_first=wins(lambda r: float(r["hit80_s"] or "inf")),
+    STATS.update(wins_75=wins(lambda r: float(r["hit75_s"] or "inf")),
+                 wins_first=wins(lambda r: float(r["hit80_s"] or "inf")),
+                 wins_85=wins(lambda r: float(r["hit85_s"] or "inf")),
+                 wins_sustained=wins(lambda r: float(r["stable80_s"] or "inf")),
                  wins_warm=wins(lambda r: float(r["hit80_s"] or "inf") - float(r["init_s"])),
                  wins_full=wins(lambda r: float(r["cold_s"])),
                  wins_accuracy=wins(lambda r: -float(r["accuracy"])))
