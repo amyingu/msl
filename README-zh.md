@@ -1,5 +1,7 @@
 # MSL：未知模态多模态 Split Learning
 
+本分支的 [ISODATA 版英文稿](paper/core/multimodal.pdf)及[实验溯源与复核命令](paper/core/README.md)保存在 `paper/core/`。运行 `make -C paper/core verify` 可离线核对八张表。上一版优化稿保留在 `paper/multimodal.tex`。
+
 本仓库实现论文的三项工作：未知模态数下的客户端指纹聚类、由预测簇驱动的多模态 Split Learning，以及同轮已调度客户端之间的 D2D 编码器后缀卸载。D2D 是基于真实计算/字节 Profile 的事件级时间仿真，不是将 PyTorch 模型部署到真实多机。
 
 正式参数的唯一来源是 `msl/config.py`：四个数据集、种子 101/202/303、200 轮、R0/R10/.../R200 评估、AdamW、每个真实模态十个客户端，以及主实验中“每个预测簇每轮一名客户端”。

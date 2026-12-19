@@ -1,0 +1,346 @@
+\section{Modality Discovery with ISODATA}
+\label{sec:discovery}
+
+\subsection{A Fingerprint from Local Class Centroids}
+
+Two encoders trained independently on the same type of sensor
+can use different coordinates to represent an activity. A
+comparison of their embeddings coordinate by coordinate would
+therefore depend on their initialization. We compare the
+separations between classes within each encoder. For example,
+a sensor that responds similarly to walking and climbing
+stairs can place these activities close together even when
+another sensor separates them well.
+
+Each client $c_k$ first trains its encoder and a local linear
+classifier on $\mathcal D_k$. We discard the classifier and
+run the pretrained encoder $E_k^0$ in evaluation mode. Denote
+the number of classes by $C=|\mathcal Y|$ and the number of
+local examples of class $u$ by $N_{ku}$. The client computes
+\begin{equation}
+\label{eq:class_centroid}
+ \mu_{ku}=\frac{1}{N_{ku}}
+ \sum_{(x,y)\in\mathcal D_k:\,y=u} E_k^0(x).
+\end{equation}
+We require $N_{ku}>0$ for every client and class. We report a
+failure of discovery if a required centroid is unavailable.
+For each unordered pair of classes, the client computes one
+entry of its fingerprint,
+\begin{equation}
+\label{eq:fingerprint}
+ d_{k,uv}=\|\mu_{ku}-\mu_{kv}\|_2,\qquad 1\le u<v\le C.
+\end{equation}
+The vector contains $D=C(C-1)/2$ distances and takes $4D$
+bytes to upload at single precision. The server standardizes
+each coordinate over the $K$ clients, using a divisor of one
+for a zero standard deviation. Let $\mathbf f_k$ denote the
+resulting vector.
+
+Adding a common offset to a client's embeddings leaves all
+centroid differences unchanged. An orthogonal transformation
+of these differences preserves their norms. Moreover, a common
+permutation of the class names only permutes the coordinates
+of all fingerprints, preserving their pairwise distances.
+Using only distances between adjacent classes would make the
+choice of pairs depend on the ordering of the vocabulary.
+The full vector retains this invariance at a quadratic cost
+in $C$. Its usefulness still depends on how consistently
+the local encoders separate the classes.
+
+\subsection{Inferring the Number of Groups}
+
+We apply the iterative self-organizing data analysis technique
+(ISODATA) to the standardized fingerprints. For each candidate
+partition let $\nu_q$ denote the centroid of group $\mathcal G_q$,
+$\sigma_q$ its largest coordinate standard deviation and
+\begin{equation}
+ \delta_q=\frac{1}{|\mathcal G_q|}
+ \sum_{c_k\in\mathcal G_q}\|\mathbf f_k-\nu_q\|_2,\quad
+ \bar\delta=\frac{1}{K}\sum_q |\mathcal G_q|\delta_q .
+\end{equation}
+The first quantity measures mean dispersion within a group.
+The second gives the corresponding population average.
+
+\begin{algorithm}[t]
+\small
+\caption{Modality discovery from training fingerprints}
+\label{alg:discovery}
+Collect the distances in~\eqref{eq:fingerprint} and standardize them\;
+\ForEach{threshold pair $(\tau_s,\tau_m)$ and factor $\gamma$}{
+  Initialize two groups by K-means\;
+  \For{$l=1,\ldots,20$}{
+    Reassign clients and recompute group statistics\;
+    \If{$l$ is odd and there are fewer than eight groups}{
+      Split the eligible group with largest $\sigma_q$, if any\;
+    }
+    \If{$l$ is even}{
+      Merge up to two disjoint pairs closer than $\tau_m$\;
+    }
+    \If{a split or merge occurred}{Reassign clients\;}
+    \If{a complete two-iteration cycle is stable}{\textbf{break}\;}
+  }
+  Score the partition if it has between 2 and $K-1$ groups\;
+}
+Return the highest scoring partition and its size $Q^\star$\;
+\end{algorithm}
+
+Algorithm~\ref{alg:discovery} starts from two clusters using
+ten K-means initializations with seed 42. Each reassignment maps clients to
+their nearest center, joins singleton groups to their nearest
+neighbor and repeats the nearest-center assignment. A group
+can split if it has at least six members, $\sigma_q>\tau_s$
+and $\delta_q>\bar\delta$. We move the two child centers by
+$\pm\gamma\sigma_q$ along the coordinate of greatest spread
+and assign the parent group's members to the nearer child.
+For merging, we visit pairs by increasing center distance,
+using each group at most once. A cycle is stable if it makes
+no split or merge and ends with unchanged assignments.
+
+We search nine uniformly spaced thresholds for each operation
+and $\gamma\in\{0.25,0.50,0.75\}$. The split range runs from
+half the fifth percentile of coordinate standard deviations
+to 1.5 times their 95th percentile. The merge range runs from
+0.25 times the fifth percentile of interclient distances to
+1.25 times their 75th percentile. The lower split threshold
+is at least 0.02 and the width of each range is at least
+$10^{-6}$. We select the highest mean
+silhouette score~\cite{sil} on the training fingerprints, with
+ties resolved first by convergence and then by the mean score
+of neighboring grid settings. Each score uses $O(K^2D)$ work
+for pairwise distances. Discovery runs once before split
+training and uses neither the true modality count nor the
+client modality assignments.
+
+\section{Full-Modality Split Learning}
+\label{sec:collaboration}
+
+\subsection{Client Selection and Label Coordination}
+
+The server orders groups by their sorted member identifiers.
+This fixes a position for each group in the fusion input
+independently of the numeric labels produced by clustering.
+The client with the smallest identifier in each group supplies
+its pretrained encoder to members whose complete parameter and
+buffer names, shapes and data types match. Other members retain
+their local encoders.
+
+Within each group, the server shuffles the members once and
+visits them in circular order. With $r$ participants per group
+and at least $r$ clients in every group, each round selects
+$rQ^\star$ distinct clients. The main setting uses $r=1$.
+If the partition is exact, this rule covers all $Q$ modalities
+in every round. By comparison, uniform sampling of $Q$ clients
+without replacement gives full coverage with probability
+\begin{equation}
+\label{eq:uniform_coverage}
+ P_{\rm full}=\frac{\prod_{q=1}^{Q}|\mathcal G_q|}
+                         {\binom{K}{Q}} .
+\end{equation}
+The numerator counts selections with one member of each
+group. With four groups of ten clients, only 10.94\% of
+uniform selections have this property. A grouping error
+can cause two selected clients to provide the same modality.
+
+A training row needs one target for all its inputs.
+Clients report the classes present in their training sets
+once, using $\lceil C/8\rceil$ bytes each. In round $t$ the
+server cycles through the sorted common labels $\mathcal A_t$
+to construct a length-$b$ target vector, advancing the
+starting label by one each round. The server sends this vector
+to each participant. The counts of any two common classes
+differ by at most one. Each client draws its examples locally,
+using replacement within a class only when the requested
+count exceeds the local supply. This procedure pairs examples
+by label without requiring aligned recording times or shared
+event identifiers.
+
+\subsection{Fusion and End-to-End Optimization}
+
+Client $c_k$ supplies $H_k=E_k(X_k;\Theta_k)\in
+\mathbb R^{b\times128}$. The server applies a shared linear
+projection, layer normalization and GELU, denoted together
+by $\psi$. Let $S_{qt}=\mathcal G_q\cap\xi^{(t)}$.
+For each row $a$, the server forms one vector per group,
+\begin{equation}
+ z_{qa}=\frac{1}{|S_{qt}|}
+ \sum_{c_k\in S_{qt}}\psi(H_k[a,:]).
+\end{equation}
+An empty group contributes zeros. The server concatenates
+the $Q^\star$ vectors, maps them linearly to 128 coordinates
+and applies a hidden layer with GELU and dropout followed by
+a linear classifier. Averaging within each group keeps the
+input width independent of its participation count.
+
+\begin{algorithm}[t]
+\small
+\caption{Split learning with a fixed group partition}
+\label{alg:sl_full_modality}
+Initialize compatible encoders from each group's reference\;
+Shuffle members within groups and initialize the server\;
+\For{$t=1,\ldots,T$}{
+  Select the next participants in each group\;
+  \If{$\mathcal A_t\ne\varnothing$}{
+    Distribute the target vector and draw local examples\;
+    Compute the selected encoders and collect $H_k$\;
+    Fuse the group vectors and differentiate the loss\;
+    Update the server once and return the cut gradients\;
+    Update each participating encoder once\;
+  }
+  \If{$t$ is a multiple of ten}{Synchronize compatible tensors within groups\;}
+}
+\end{algorithm}
+
+For the mean cross-entropy $\mathcal L_t$ on the $b$ fused
+rows, a single backward pass yields both the server parameter
+gradients and $g_k=\nabla_{H_k}\mathcal L_t$. Client $c_k$
+uses its own computation graph to evaluate
+\begin{equation}
+ \nabla_{\Theta_k}\mathcal L_t=
+ \left(\frac{\partial\,\mathrm{vec}(H_k)}{\partial\Theta_k}\right)^\top
+ \mathrm{vec}(g_k).
+\end{equation}
+Algorithm~\ref{alg:sl_full_modality} uses AdamW with constant
+learning rates, weight decay $10^{-4}$ and gradient norms
+clipped to five on both sides. Every ten rounds the server
+averages each floating-point tensor equally among the members
+holding it, including idle clients, provided at least two
+members hold it and all copies match in shape and data type.
+Other tensors remain local. Clients receiving averaged
+parameters reset their optimizer state. For evaluation, we
+route aligned test streams to the lowest-identifier client
+of each true modality and retain the inferred fusion positions.
+
+\section{Device-to-Device Collaboration}
+\label{sec:execution}
+
+\subsection{Offloading an Encoder Suffix}
+
+The server needs the last embedding before it can fuse a
+batch. A client that finishes early can execute part of a
+slower client's encoder during this wait
+(Fig.~\ref{fig:d2d_motivation}). The server still receives
+one embedding matrix for each participating client.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figure/method/D2D.pdf}
+\caption{Forward computation with and without peer assistance.
+The scheduler also accounts for the transfers and backward
+computations omitted from this illustration.}
+\label{fig:d2d_motivation}
+\end{figure}
+
+An assignment $e=(j,i,p)$ transfers responsibility for the
+stages after $p$ from owner $c_j$ to helper $c_i$. We require
+a reachable link and nonempty prefix and suffix. A client can
+belong to at most one pair in the matching $\mathcal R$.
+The owner runs the prefix and sends its output together with
+the current suffix state. The helper computes the suffix and
+uploads the embedding under the owner's identity. On receiving
+its gradient, the helper differentiates the suffix and returns
+the internal cut gradient, parameter gradients and updated
+buffers. The owner completes the prefix backward pass and
+updates its whole encoder with its local optimizer.
+
+Let $A_e$ and $G_e$ be the bytes in the intermediate batch
+and its gradient, respectively, and let $P_e$ and $U_e$
+be the suffix parameter and buffer sizes. At parameter
+precision for gradients and $h=128$ header bytes per
+direction, the two peer messages require
+\begin{equation}
+\label{eq:exec_payload}
+\begin{aligned}
+ d_e^\rightarrow &= A_e+P_e+U_e+h,\\
+ d_e^\leftarrow  &= G_e+P_e+U_e+h.
+\end{aligned}
+\end{equation}
+The helper thus observes intermediate representations and
+model state. Keeping raw examples on their owners provides
+no formal privacy guarantee.
+
+\subsection{Forward and Backward Latency}
+
+A stage requiring $\kappa$ cycles per sample takes
+$b\kappa/f_k$ seconds on $c_k$. We charge the measured
+optimizer cost once per update. A transfer of $d$ bytes from
+time $u$ ends at $v$ when $\int_u^v R(s)\,ds=8d$. We
+recompute rates whenever a flow starts or finishes.
+
+Let $a_{k,t}(\mathcal R)$ denote the server arrival time of
+the embedding for $c_k$. We first compute the local execution
+times $\bar a_{k,t}=a_{k,t}(\varnothing)$. For a pair
+$(j,i,p)$ the forward peer transmission starts at the later
+of the owner's prefix completion and $\bar a_{i,t}$. This
+reference time stays fixed throughout the search. Upon
+reception the helper runs the suffix and initiates its
+additional upload. Simulating all uploads together gives
+$F_t(\mathcal R)=\max_{c_k\in\xi^{(t)}}a_{k,t}(\mathcal R)$.
+
+After the server step all gradient downloads start together.
+A helper handles its own backward pass and optimizer step
+as one job and the owner's suffix backward pass as another.
+It selects the sequential order that finishes the two jobs
+earliest given their gradient arrivals. The reverse peer
+transfer starts when the suffix job finishes and can overlap
+the helper's own work. The owner resumes after reception.
+Let $B_t$ measure the time from gradient release to completion
+of the last client update. The modeled duration of round $t$
+under matching $\mathcal R_t$ is
+\begin{equation}
+\label{eq:exec_round}
+\begin{aligned}
+ W_t(\mathcal R)&=F_t(\mathcal R)+B_t(\mathcal R),\\
+ L_{\mathrm{round}}^{(t)}
+ &=W_t(\mathcal R_t)+T_t^{\mathrm{srv}}+T_t^{\mathrm{aux}} .
+\end{aligned}
+\end{equation}
+Here $T_t^{\mathrm{srv}}$ covers server learning and
+$T_t^{\mathrm{aux}}$ includes selection, planning, target
+coordination and any group synchronization.
+
+\subsection{Greedy Assignment by Round Completion Time}
+
+A pair that saves time in isolation can leave the last
+arrival unchanged or delay another transfer. We therefore
+score each feasible assignment with all previously accepted
+pairs in place. Its marginal saving is
+\begin{equation}
+\label{eq:exec_gain}
+ \Delta_t(e\mid\mathcal R)=W_t(\mathcal R)
+                    -W_t(\mathcal R\cup\{e\}).
+\end{equation}
+
+\begin{algorithm}[t]
+\small
+\caption{Greedy D2D assignment for round $t$}
+\label{alg:d2d}
+$\mathcal R\gets\varnothing$, $\mathcal U\gets\xi^{(t)}$\;
+Simulate local execution to obtain all $\bar a_{k,t}$\;
+\While{$|\mathcal U|\ge 2$}{
+  $\mathcal E\gets\varnothing$\;
+  \ForEach{reachable ordered pair $(c_j,c_i)$ in $\mathcal U$}{
+    \If{$a_{i,t}(\mathcal R)<a_{j,t}(\mathcal R)$}{
+      Add $(j,i,p)$ to $\mathcal E$ for every legal cut $p$\;
+    }
+  }
+  \If{$\mathcal E=\varnothing$}{\Return{$\mathcal R$}\;}
+  Replay both phases for each $\mathcal R\cup\{e\}$, $e\in\mathcal E$\;
+  $e^*=(j,i,p)\gets\arg\max_{e\in\mathcal E}\Delta_t(e\mid\mathcal R)$\;
+  \If{$\Delta_t(e^*\mid\mathcal R)\le 10^{-12}$}{\Return{$\mathcal R$}\;}
+  $\mathcal R\gets\mathcal R\cup\{e^*\}$,
+  $\mathcal U\gets\mathcal U\setminus\{c_j,c_i\}$\;
+  Retain the arrival times of the selected trial\;
+}
+\Return{$\mathcal R$}\;
+\end{algorithm}
+
+Algorithm~\ref{alg:d2d} restricts helpers to earlier finishers
+under the current matching. Ties in marginal saving favor
+a shorter forward phase, then lexicographic order of
+$(j,i,p)$. With $n$ participants and at most $m$ cuts per
+encoder, the search tests $O(n^2m)$ extensions per iteration
+and performs $O(n^3m)$ round simulations in total. Each
+accepted assignment strictly shortens the modeled device
+and network time. This property excludes planning overhead,
+which we charge separately in~\eqref{eq:exec_round}. The
+greedy rule offers no global optimality guarantee.

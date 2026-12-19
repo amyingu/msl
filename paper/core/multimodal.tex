@@ -1,0 +1,250 @@
+% Build in this directory with make. The accompanying evidence is described in README.md.
+\documentclass[journal]{IEEEtran}
+\usepackage{mypackage}
+% Expand row files inside tabular without leaving tokens before \bottomrule.
+\makeatletter
+\newcommand{\tablerows}[1]{\@@input generated/#1.tex }
+\makeatother
+\hypersetup{pdftitle={Multimodal Split Learning for Heterogeneous Distributed Systems}}
+\hyphenation{multi-modal multi-modal-ity hetero-geneous}
+\begin{document}
+\title{Multimodal Split Learning for Heterogeneous Distributed Systems}
+\author{}
+\maketitle
+\begin{abstract}
+When edge clients each hold one input stream, a server can
+select several devices and still miss a modality. Enforcing
+coverage also makes the server wait for the slowest selected
+encoder. We address these two sources of delay in multimodal
+split learning (MSL). Clients report distances between local
+class centroids. The server infers groups using ISODATA,
+rotates participants within each group and coordinates batches
+by class. A device-to-device scheduler evaluates candidate
+encoder cuts by their effect on the forward and backward
+completion times of the whole round. On four class-stratified
+splits, the fingerprints recover the reference groups without
+a modality registry. Discovery requires every local class
+centroid and fails when a client lacks a class. In nine paired
+sensor runs, group rotation reaches 80\% accuracy in fewer
+rounds than uniform sampling eight times and ties once when
+the fusion and update rules are fixed. For the same trained
+models, device cooperation reduces simulated time over 200
+rounds by 7.46--14.38\% relative to local execution, at an
+additional cost of 1.20--9.98\,GB of peer traffic. The
+fastest baseline to reach 80\% still precedes MSL on each
+sensor dataset. These results identify where complementary
+participation and computation offloading each save time.
+\end{abstract}
+\begin{IEEEkeywords}
+Multimodal learning, split learning, client scheduling,
+modality discovery, computation offloading.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\IEEEPARstart{A}{n} activity recognizer can use acceleration and
+angular velocity to distinguish similar motions. A server that selects
+two accelerometers in the same round cannot observe a gyroscope
+signal in that update. Selecting one of each solves the coverage
+problem, but the slower of the two clients still sets the pace.
+The distinction matters when a modality requires a long sequence
+encoder and processing speed varies across devices.
+
+These problems interact in split learning~\cite{sl}. A server needs
+a consistent interpretation of each incoming embedding to combine
+heterogeneous streams. It also needs gradients to return to the
+encoders that produced them. Picking the fastest devices can remove
+a useful stream, whereas always waiting for a particular device
+can make a small improvement in accuracy expensive. We ask whether
+a server can arrange complementary participation before training
+and then accelerate the chosen devices without changing the learning
+rule.
+
+We study a form of distributed supervision in which
+participants share a label vocabulary. Clients
+can agree on an activity or emotion label, yet generally cannot
+identify the same recorded event across sites. This lets the server
+request class-matched batches. It also limits what fusion can learn.
+For instance, combining two examples of walking preserves the label
+while potentially destroying the phase relation between steps. Our
+evaluation uses aligned test events to measure how well the resulting
+model transfers to joint observations.
+
+We investigate three questions. First, how can a server
+identify complementary clients without knowing how many
+modalities are present? We represent each client by the
+geometry of its class centroids and use a training-only
+criterion to select an ISODATA partition. Second, how much
+does selecting one client from each group contribute to
+learning? We use fixed fusion positions and compare sampling
+rules with the same pretrained encoders, both before and
+after allowing gradients to update them. Third, when can
+an earlier finisher help a slower peer? We model the state
+and gradient transfers required for a remote encoder suffix
+and select assignments by the time saved over the entire
+synchronous round. We measure both the benefit of assistance
+and the cost of finding an assignment.
+
+\section{Related Work}
+\subsection{Distributed Learning with Heterogeneous Inputs}
+Federated averaging combines local model updates~\cite{fedavg}.
+Split learning exchanges activations and gradients at a model
+boundary~\cite{sl}, and SplitFed combines partitioned training with
+parallel clients and aggregation~\cite{splitfed}. Combining weights
+across devices requires care when their encoders have different input
+shapes. Our federated comparison therefore maintains one model for
+each known modality. In our split protocol, discovered membership
+governs the exchange of compatible parameters.
+
+FedMultimodal organizes tasks and data partitions for multimodal
+federated learning~\cite{fedmulti}. COOL addresses isolated modalities
+through cloud--fog learning and client selection~\cite{cool}.
+Our experiment shares the isolated-input setting. We give the
+COOL-inspired baseline access to modality identities and compare
+it with discovery from labeled signals. We distinguish access to
+the modality registry from access to aligned evaluation data.
+Both assumptions affect the interpretation of the comparison.
+
+\subsection{Client Scheduling and Stragglers}
+Cui et al.~\cite{cui2021client} examine how client selection
+and resource management affect the time to a given accuracy.
+With isolated inputs, the server must also consider which
+streams a selection makes available. MU-SplitFed uses multiple
+server steps per exchange~\cite{mu}. We include this strategy
+to evaluate the cost of additional server work at fixed
+communication rounds. Collaborative split federated learning
+allows devices to assist each other in executing model
+layers~\cite{csfl}.
+
+Partial offloading divides a computation between a device
+and a remote processor~\cite{saleem2020latency}. Peer links
+can also carry coded training data to redistribute work among
+devices~\cite{zeulin2023dynamic}. Here a helper receives a
+temporary encoder suffix and returns its gradients to the owner.
+This introduces a reverse transfer after the server computes
+the loss. In our setting, a pair that finishes sooner
+may have little effect on training time when another pair
+still determines the end of the round. The scheduler therefore
+recomputes the shared communication and computation times
+after every proposed assignment.
+
+\section{System Model}
+\label{sec:model}
+\subsection{Clients and Server}
+A server coordinates $K$ clients $\mathcal C=\{c_1,\ldots,c_K\}$.
+Client $c_k$ holds a labeled training set $\mathcal D_k$ and one
+local encoder $E_k(\cdot;\Theta_k)$. All clients use the same
+class vocabulary $\mathcal Y$. Each client knows how to process
+its own stream. We withhold the modality map $m(k)$ and its
+cardinality $Q$ from discovery. This setting permits the local
+architectures and the server's synchronization code to know tensor
+shapes. It does not assume that modality identity is secret.
+
+The server first infers groups
+$\mathcal G_1,\ldots,\mathcal G_{Q^\star}$.
+It then selects a subset $\xi^{(t)}$ of clients at each
+communication round $t$. The clients upload embeddings and the
+server computes a fused prediction using $F_{\rm srv}$. All
+participants finish their updates before the next round begins.
+The observation unit at evaluation is one fully aligned example
+with a stream from each modality. The evaluator knows the true
+map to route streams to compatible clients. Discovery at training
+time therefore leaves a separate input-routing requirement at
+deployment.
+
+\subsection{Computation and Wireless Links}
+A device with effective clock frequency $f_k$ runs an ordered
+sequence of encoder stages. We profile their costs in CPU cycles
+and permit offloading only at explicit stage boundaries. A separate
+server processes the fusion network. We assume that the scheduler
+has the stage profiles and current link conditions when it makes
+a decision.
+
+For a client--server flow with allocated bandwidth $w$, transmit
+power $P$, power gain $g$, and noise spectral density $N_0$, we
+use the rate
+\begin{equation}
+ R=w\log_2\!\left(1+\frac{Pg}{N_0 w}\right).
+\end{equation}
+Active uploads divide the uplink equally and active downloads
+share a separate downlink. For a directional peer link the
+denominator additionally includes the received interference from
+concurrent peers. Device locations and clock frequencies stay
+fixed within a run. Client--server fading changes each round.
+These assumptions describe an execution simulator. They omit
+retransmissions, contention from unrelated applications and
+uncertainty in the profiles.
+
+\section{Learning and Scheduling Objectives}
+\label{sec:objective}
+For a selected set, let $\mathcal A_t$ be the intersection of its
+observed class sets. A training row draws $y$ from a balanced
+sequence over $\mathcal A_t$. Conditional on this label, each
+selected device samples $x_k$ from its empirical
+$\widehat P_k(x\mid y)$. The resulting product of marginal
+distributions defines the training objective
+\begin{equation}
+\label{eq:risk}
+ \mathbb E_{t,y,\{x_k\}}
+ \left[\ell\!\left(
+ F_{\rm srv}\!\left(\{E_k(x_k;\Theta_k)\}_{c_k\in\xi^{(t)}}\right),
+ y\right)\right],
+\end{equation}
+where $\ell$ is cross-entropy for the main model. The expectation
+is over usable rounds. Joint dependencies between sensors within
+a real event can violate this product assumption. Evaluating on
+aligned holdouts tests the consequences of this mismatch.
+
+A diagnostic of participation is the fraction of rounds with
+$\{m(k):c_k\in\xi^{(t)}\}=\{1,\ldots,Q\}$.
+For the same number of clients, a higher coverage rate changes
+the inputs available to the classifier. It does not guarantee a
+lower value of~\eqref{eq:risk} or better generalization.
+
+Let $T_{\rm init}$ include the offline work required on
+participating devices before round one. For a target accuracy
+$a$ and a training deadline $D_{\rm time}$, we report both
+the first recorded time to reach $a$ and the accuracy at the
+last checkpoint available by $D_{\rm time}$. For a fixed
+trajectory, the elapsed time through round $t$ is
+\begin{equation}
+ \mathcal T(t)=T_{\rm init}+\sum_{j=1}^t L_{\rm round}^{(j)} .
+\end{equation}
+The training rule determines when the model can reach a target.
+For the selected clients and their batches we seek a feasible
+matching $\mathcal R_t$ to minimize the device computation
+and network component $W_t(\mathcal R_t)$ of the round.
+Assignments must preserve ownership of all encoder updates.
+We account for server computation and the overhead of finding
+the matching in $\mathcal T(t)$. Sections~\ref{sec:discovery}
+and~\ref{sec:collaboration} describe the learning rule.
+Section~\ref{sec:execution} defines the execution problem.
+
+\input{methods}
+\input{experiments}
+
+\section{Conclusion}
+Class-centroid distances recovered the modality groups on
+the four main splits. Several clustering procedures produced
+the same partition, and missing classes prevented construction
+of the fingerprints. With fusion held fixed, rotating through
+the inferred groups reduced the number of rounds to the
+sensor accuracy target in eight of nine comparisons. It had
+little effect on final accuracy. Offloading reduced simulated
+training time relative to executing the same encoders locally.
+Its benefit relative to pairwise scheduling grew when more
+clients participated, but search costs erased the savings on
+nearly homogeneous devices. Experiments with unobserved local
+classes, independently collected streams and measured radio
+links would test the limits of these findings.
+
+\section*{Reproducibility}
+The accompanying materials include the evaluation scripts,
+training metrics, simulation summaries and checks of the
+printed tables. No individual utterances, feature tensors or
+model parameters are distributed. Repeating the emotion
+recognition experiment requires authorized access to the
+feature cache.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

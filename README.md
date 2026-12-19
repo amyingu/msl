@@ -1,5 +1,7 @@
 # MSL: unknown-modality multimodal split learning
 
+This branch contains the [ISODATA manuscript](paper/core/multimodal.pdf) and [experiment records](paper/core/README.md) in `paper/core/`. Run `make -C paper/core verify` to check all eight tables offline. The earlier manuscript remains in `paper/multimodal.tex`.
+
 This repository implements three paper contributions: unknown-modality discovery from client fingerprints, predicted-cluster multimodal Split Learning, and event-clock D2D suffix offloading among clients selected in the same round. D2D is a numerical edge-environment simulation, not remote PyTorch deployment.
 
 Frozen paper settings have one source of truth: `msl/config.py`. Formal runs use seeds 101/202/303, 200 rounds, evaluation at R0/R10/.../R200, AdamW, ten-client-per-real-modality partitions, and one client per predicted group in each main-protocol round.
