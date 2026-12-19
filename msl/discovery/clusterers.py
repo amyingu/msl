@@ -12,8 +12,9 @@ def run_fixed_kmeans(x: np.ndarray, k: int) -> tuple[np.ndarray, dict]:
     return labels, {"candidate_k": [int(k)], "selection_metric": "fixed_k", "selected_k": int(k)}
 
 
-def run_gmm_bic(x: np.ndarray, candidate_q: tuple[int, ...] = (2, 3, 4, 5, 6, 7, 8)) -> tuple[np.ndarray, dict]:
-    x = np.asarray(x, dtype=np.float32)
+def run_gmm_bic(x: np.ndarray, candidate_q: tuple[int, ...] = (2, 3, 4, 5, 6, 7, 8),
+                *, double_precision: bool = False) -> tuple[np.ndarray, dict]:
+    x = np.asarray(x, dtype=np.float64 if double_precision else np.float32)
     successes: list[tuple[float, int, np.ndarray]] = []
     bic_by_q: dict[str, float] = {}
     for q in candidate_q:

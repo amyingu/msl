@@ -64,13 +64,16 @@ def run(ds, seed):
               for v in json.loads((SOURCE/ds/"partition.json").read_text())["clients"]}
     b = len(set(g.values()))
     batch, classes = DATASETS[ds]["batch_size"], DATASETS[ds]["num_classes"]
-    assert batch == 64 and b==len(members)
+    assert batch == 64
+    # The number and membership of discovered groups can differ from the true
+    # modalities. Grouped SL broadcasts one reference per predicted group.
+    discovered = {k: sorted(cid for cid in g if g[cid] == k) for k in set(g.values())}
     # Independent implementation of the decision replay must match the calibrated core clock.
     base = ROOT/"d2d_csfl_g/M1"/ds/f"seed_{seed}"
     meta = json.loads((base/"comparison.json").read_text())
     assert meta["world_sha256"]==world.digest() and meta["profile_sha256"]==digest(PROFILES/"manifest.json")
     assert meta["performance_sha256"]==digest(curve(ds,"isodata",seed))
-    assert len(meta["cpu_checked_cuts"]) == 3*b
+    assert len(meta["cpu_checked_cuts"]) == 3*len(members)
     core = {(r["policy"],int(r["round"])):r for r in read_csv(base/"rounds.csv")}
     search = {(r["policy"],int(r["round"])):r for r in
               read_csv(FOLDER/"M1"/ds/str(seed)/"default.csv")}
@@ -89,7 +92,8 @@ def run(ds, seed):
                 assert audit["world_sha256"] == meta["world_sha256"]
             logs = audit["rounds"]
             assert len(logs)==200
-        initial = startup(method,world,stages,clients,profile,members,counts)
+        references = discovered if method in GROUPED else members
+        initial = startup(method,world,stages,clients,profile,references,counts)
         sched = (RandomScheduler(sorted(g), b, seed) if method in ("random","fedavg_lf")
                  else FixedBudgetGroupRoundRobinScheduler(g,b,seed))
         times = [initial["init_s"]]
@@ -154,7 +158,7 @@ def run(ds, seed):
             elapsed = select_s+search_s+coord+server+work+sync
             times.append(times[-1]+elapsed)
             payloads.append(payloads[-1]+up+down+d2d)
-            records.append(dict(round=i,selected=" ".join(selected),coverage=int(len({truth[c] for c in selected})==b),
+            records.append(dict(round=i,selected=" ".join(selected),coverage=int(len({truth[c] for c in selected})==len(members)),
                                 select_s=select_s,search_s=search_s,coordinate_s=coord,device_network_s=work,
                                 server_s=server,sync_s=sync,round_s=elapsed,cumulative_s=times[-1],
                                 up_bytes=up,down_bytes=down,d2d_bytes=d2d,cumulative_bytes=payloads[-1],

@@ -118,7 +118,7 @@ def _audit_partition(truth: np.ndarray, predicted: np.ndarray) -> dict:
     }
 
 
-def discover(dataset: str, output_root: Path, overlay: dict) -> None:
+def discover(dataset: str, output_root: Path, overlay: dict, *, double_gmm: bool = False) -> None:
     dest = artifact_dir(output_root, dataset)
     ids, matrix = _read_fp(dest / "fingerprint.csv")
     root = dest / "discovery"
@@ -133,7 +133,8 @@ def discover(dataset: str, output_root: Path, overlay: dict) -> None:
         elif method.startswith("kmeans_"):
             pred, _ = run_fixed_kmeans(matrix, int(method.split("_")[1]))
         elif method == "gmm_bic":
-            pred, _ = run_gmm_bic(matrix)
+            # High-dimensional full covariances can lose positive definiteness in float32.
+            pred, _ = run_gmm_bic(matrix, double_precision=double_gmm)
         else:
             raise ValueError(method)
         assignment_rows.extend(
