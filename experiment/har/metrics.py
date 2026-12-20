@@ -1,4 +1,4 @@
-"""Verify HAR training evidence and compare round 200 on matched subjects and seeds.
+"""Verify HAR or CREMA-D evidence and compare round 200 on matched subjects and seeds.
 
 Tables use percent except curves.csv, which preserves the raw [0, 1] metrics.
 Each subject fold has equal weight, and each of its three seeds has equal
@@ -20,8 +20,10 @@ from msl.evaluation.csv import FIELDS, expected_rounds, validate_formal_csv
 
 
 FOLDS = {"dsads": 4, "kuhar": 5}
-# Total examples, subjects, classes and input streams in the frozen HAR panels.
-PANEL = {"dsads": (9120, 8, 19, 3), "kuhar": (8979, 79, 8, 2)}
+CREMAD_FOLDS = {"cremad": 5}
+# Total examples, subjects, classes and streams after documented exclusions.
+PANEL = {"dsads": (9120, 8, 19, 3), "kuhar": (8979, 79, 8, 2), "cremad": (7438, 91, 6, 2)}
+CREMAD_COUNTS = (1271, 1270, 1271, 1271, 1086, 1269)  # ANG, DIS, FEA, HAP, NEU, SAD
 SEEDS = (101, 202, 303)
 METRICS = FIELDS[1:]
 FEDS = ("fedavg_lf", "cool_inspired")
@@ -49,11 +51,14 @@ def write(path, rows):
     tmp.replace(path)
 
 
-def check_folds(dataset, splits):
+def check_folds(dataset, splits, folds=FOLDS):
     total, n_people, classes, streams = PANEL[dataset]
-    require(len(splits) == FOLDS[dataset], dataset)
+    require(len(splits) == folds[dataset], dataset)
     people, held = set(splits[0]["train_ids"] + splits[0]["test_ids"]), set()
     require(len(people) == n_people, dataset)
+    if dataset == "cremad":
+        require(people == set(range(1001, 1092)), dataset)
+        require(splits[0]["modalities"] == ["audio", "video"], dataset)
     for i, split in enumerate(splits):
         context = dataset, i
         require((split["dataset"], split["fold"]) == context, context)
@@ -74,6 +79,8 @@ def check_folds(dataset, splits):
     # Each test fold is exactly the complement of its training fold.
     for j in range(classes):
         n = sum(s["test_counts"][j] for s in splits)
+        if dataset == "cremad":
+            require(n == CREMAD_COUNTS[j], (dataset, j))
         require(all(s["train_counts"][j] + s["test_counts"][j] == n for s in splits), (dataset, j))
 
 
@@ -205,13 +212,14 @@ def percentages(row):
     return {k + "_pct": 100 * float(row[k]) for k in METRICS}
 
 
-def summarize(dataset, runs, heads, tables):
+def summarize(dataset, runs, heads, tables, fold_counts=FOLDS):
     """Use fold means for dispersion. Compare to fixed rivals and per-unit maxima."""
-    keys = list(product(range(FOLDS[dataset]), SEEDS))
+    count = fold_counts[dataset]
+    keys = list(product(range(count), SEEDS))
     per_metric = {}
     for method, trace in TRACE.items():
-        overall = dict(dataset=dataset, method=method, trace=trace, folds=FOLDS[dataset], runs=len(keys))
-        folds = [dict(dataset=dataset, fold=f, method=method, trace=trace) for f in range(FOLDS[dataset])]
+        overall = dict(dataset=dataset, method=method, trace=trace, folds=count, runs=len(keys))
+        folds = [dict(dataset=dataset, fold=f, method=method, trace=trace) for f in range(count)]
         for metric in METRICS:
             k = metric + "_pct"
             values = [runs[f, trace, s][k] for f, s in keys]
@@ -254,7 +262,7 @@ def summarize(dataset, runs, heads, tables):
             tables["head_scores"].append(head)
 
 
-def aggregate(root, out):
+def aggregate(root, out, fold_counts=FOLDS):
     tables = defaultdict(list)
 
     def source(path, expected=None):
@@ -263,10 +271,10 @@ def aggregate(root, out):
         tables["metric_inputs"].append(dict(source=path.relative_to(root), sha256=digest))
         return digest
 
-    for d, n in FOLDS.items():
+    for d, n in fold_counts.items():
         dirs = [root / d / f"fold_{i}" for i in range(n)]
         splits = [json.loads((p / "protocol.json").read_text()) for p in dirs]
-        check_folds(d, splits)
+        check_folds(d, splits, fold_counts)
         runs, heads = {}, {}
         for i, (folder, split) in enumerate(zip(dirs, splits, strict=True)):
             sha, truth, groups, rows = verify_fold(folder, split, source)
@@ -290,16 +298,25 @@ def aggregate(root, out):
                 # MU and MSL start at the same initialization before their update rules diverge.
                 a, b = initial["mu_splitfed", s], initial["isodata", s]
                 require(all(abs(float(a[k]) - float(b[k])) < 1e-10 for k in METRICS), (d, i, s))
-        summarize(d, runs, heads, tables)
+        summarize(d, runs, heads, tables, fold_counts)
 
     for name, rows in tables.items():
         write(out / (name + ".csv"), rows)
     print({name: len(rows) for name, rows in tables.items()})
 
 
+def panel_args(parser):
+    parser.add_argument("--root", type=Path, help="default outputs/har-v1 or outputs/crema-v1")
+    parser.add_argument("--cremad", action="store_true", help="verify the five CREMA-D actor folds")
+    args = parser.parse_args()
+    if args.root is None:
+        args.root = Path("outputs/crema-v1" if args.cremad else "outputs/har-v1")
+    args.fold_counts = CREMAD_FOLDS if args.cremad else FOLDS
+    return args
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("outputs/har-v1"))
     parser.add_argument("--out", type=Path, help="default ROOT/tables")
-    args = parser.parse_args()
-    aggregate(args.root, args.out or args.root / "tables")
+    args = panel_args(parser)
+    aggregate(args.root, args.out or args.root / "tables", args.fold_counts)

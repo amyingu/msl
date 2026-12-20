@@ -27,18 +27,18 @@ def verify(directory):
                        cwd=directory, check=True)
 
 
-def records():
-    yield from RESULTS.glob("tables/*.csv")
+def records(root=RESULTS, folds=FOLDS):
+    yield from root.glob("tables/*.csv")
     for name in ("accuracy.png", "accuracy.pdf"):
-        yield RESULTS / name
-    for r in read(RESULTS / "tables/metric_inputs.csv"):
-        p = RESULTS / r["source"]
+        yield root / name
+    for r in read(root / "tables/metric_inputs.csv"):
+        p = root / r["source"]
         require(p.suffix in (".csv", ".json") and p.name != "partition.json", p)
         require(sha256(p.read_bytes()).hexdigest() == r["sha256"], p)
         yield p
-    for name, count in FOLDS.items():
+    for name, count in folds.items():
         for i in range(count):
-            panel = RESULTS / name / f"fold_{i}"
+            panel = root / name / f"fold_{i}"
             for pattern in (
                 "timing/*/*/*.csv", "tables/*.csv", "oracle/true_groups.csv", "oracle/seed_*.json",
                 "oracle/*/isodata/seed_*.csv", "profiles/manifest.json", "profiles/*/*.json",
@@ -65,6 +65,11 @@ def build(destination):
              "在本目录使用 Python 3.11 重算训练指标、时延和真实分组对照。核对通过时 sha256sum 不输出内容。\n\n"
              "```bash\n" + "".join(f"python3 -m experiment.har.{m} {flag} {RESULTS}\n" for m, flag in COMMANDS)
              + "sha256sum --check --quiet manifest.sha256\n```\n")
+    seal(destination, files, intro, PREFIX, verify)
+
+
+def seal(destination, files, intro, prefix, replay, *, read_bytes=Path.read_bytes):
+    """Recompute every table in a clean extraction before publishing the archive."""
     with TemporaryDirectory(dir=destination.parent) as tmp:
         work = Path(tmp)
         archive = work / destination.name
@@ -74,18 +79,18 @@ def build(destination):
             def add(key, data):
                 require(key not in hashes, key)
                 hashes[key] = sha256(data).hexdigest()
-                out.writestr(PREFIX + key, data)
+                out.writestr(prefix + key, data)
             add("README.md", intro.encode())
             for p in sorted(files):
                 require(p.is_file() and not p.is_symlink() and ".." not in p.parts and not p.is_absolute(), p)
-                add(p.as_posix(), p.read_bytes())
-            out.writestr(PREFIX + "manifest.sha256", "".join(f"{v}  {k}\n" for k,v in hashes.items()))
+                add(p.as_posix(), read_bytes(p))
+            out.writestr(prefix + "manifest.sha256", "".join(f"{v}  {k}\n" for k,v in hashes.items()))
 
         with zipfile.ZipFile(archive) as z:
             z.extractall(work)
-        verify(work / PREFIX)
+        replay(work / prefix)
         for key, value in hashes.items():
-            require(sha256((work / PREFIX / key).read_bytes()).hexdigest() == value, key)
+            require(sha256((work / prefix / key).read_bytes()).hexdigest() == value, key)
         archive.replace(destination)
     print(destination, len(hashes), "files checked after offline replay")
 

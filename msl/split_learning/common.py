@@ -76,7 +76,8 @@ def _load_assignments(path: Path, method: str) -> dict[str, int]:
 
 def _load_clients(dataset: str, dest: Path, method: str, device: torch.device, spec: dict) -> list[ClientState]:
     partition = json.loads((dest / "partition.json").read_text())
-    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False,
+                         **({"mmap": True} if spec.get("host_inputs") else {}))
     raw = reconstruct_clients(partition, payload)
     assignments = None if method == "random" else _load_assignments(dest / "discovery" / "assignments.csv", method)
     clients = []
@@ -95,7 +96,10 @@ def _load_clients(dataset: str, dest: Path, method: str, device: torch.device, s
             sequence_lengths=item.get("sequence_lengths"),
             pred_cluster=None if assignments is None else assignments[item["client_id"]],
         )
-        client.to_device(device)
+        # The encoder is already on the target device. Multi-GB inputs can
+        # stay on the host until the binder selects the current mini-batch.
+        if not spec.get("host_inputs"):
+            client.to_device(device)
         clients.append(client)
     return clients
 

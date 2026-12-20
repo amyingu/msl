@@ -4,10 +4,9 @@ from __future__ import annotations
 import argparse
 from hashlib import sha256
 import json
-from pathlib import Path
 from statistics import mean
 
-from experiment.har.metrics import (FOLDS, INDEPENDENT, METRICS, SEEDS, TRACE, read,
+from experiment.har.metrics import (FOLDS, INDEPENDENT, METRICS, SEEDS, TRACE, panel_args, read,
                                     require, validate_score, write)
 from msl.evaluation.csv import validate_formal_csv
 
@@ -32,14 +31,17 @@ def same_membership(folder, name, q):
 
 
 def known_groups(folder, name, index, seed):
-    """Check a matched-budget control without reading any tensors or model files."""
+    """Check true-group controls and flag diagnostic comparisons with unequal budgets."""
     info = json.loads((folder / "protocol.json").read_text())
     ds = folder / "discovery.json"
     stats = json.loads(ds.read_text())["isodata"]
     predicted = folder / f"training/M1/{name}/isodata/seed_{seed}.csv"
     row = validate_formal_csv(predicted)[-1]
     exact = stats["exact_partition"] == "True"
-    require(int(stats["q_hat"]) == int(stats["true_q"]) == info["q"], ds)
+    predicted_q, true_q = int(stats["q_hat"]), int(stats["true_q"])
+    require(true_q == info["q"] and 0 < predicted_q <= 10 * true_q, ds)
+    if exact or name != "cremad":
+        require(predicted_q == true_q, ds)
     if exact:
         control = row
     else:
@@ -62,7 +64,11 @@ def known_groups(folder, name, index, seed):
         control = curve[-1]
     result = dict(dataset=name, fold=index, seed=seed, ari=float(stats["ari"]),
                   same_as_fixed_k=same_membership(folder, name, info["q"]),
-                  reused_exact=exact, clients_per_round=info["q"])
+                  reused_exact=exact, clients_per_round=predicted_q)
+    if name == "cremad":
+        # With M1 the oracle uses one participant per true group. If q_hat
+        # differs, replacing assignments also changes the number of slots.
+        result.update(known_clients_per_round=true_q, matched_budget=predicted_q == true_q)
     for k in METRICS:
         result[k + "_msl"] = 100 * float(row[k])
         result[k + "_known"] = 100 * float(control[k])
@@ -70,17 +76,18 @@ def known_groups(folder, name, index, seed):
     return result
 
 
-def comparisons(root):
+def comparisons(root, fold_counts=FOLDS):
     # Use the complete-run cost including preparation, not the GPU process runtime.
     tables = root / "tables"
     runs = read(tables / "timing_runs.csv")
     accuracy = read(tables / "runs.csv")
     index = {(r["dataset"], int(r["fold"]), int(r["seed"]), r["method"]): r for r in runs}
     observed = {(r["dataset"], int(r["fold"]), int(r["seed"]), r["trace"]): r for r in accuracy}
-    require(len(index) == len(runs) == sum(FOLDS.values()) * len(SEEDS) * (len(TRACE)+1), tables)
-    require(len(observed) == len(accuracy) == sum(FOLDS.values()) * len(SEEDS) * 5, tables)
+    pairs = sum(fold_counts.values()) * len(SEEDS)
+    require(len(index) == len(runs) == pairs * (len(TRACE)+1), tables)
+    require(len(observed) == len(accuracy) == pairs * len(set(TRACE.values())), tables)
     controls, paired, summaries = [], [], []
-    for name, n in FOLDS.items():
+    for name, n in fold_counts.items():
         for i in range(n):
             for seed in SEEDS:
                 p = (name, i, seed)
@@ -111,13 +118,21 @@ def comparisons(root):
                               mean_ari=mean(r["ari"] for r in group),
                               **{k: mean(r[k] for r in group) for k in group[0]
                                  if k.startswith(METRICS)}))
+        if name == "cremad":
+            matched = [r for r in group if r["matched_budget"]]
+            summaries[-1].update(matched_budget_pairs=len(matched),
+                                 mismatched_budget_pairs=len(group) - len(matched))
+            for metric in METRICS:
+                key = metric + "_gain_pp"
+                summaries[-1]["matched_budget_" + key] = (
+                    mean(r[key] for r in matched) if matched else None)
     for filename, rows in (("known_groups", controls), ("paired_comparisons", paired), ("joint", summaries)):
         write(tables / f"{filename}.csv", rows)
-    print("Matched fold/seed pairs:", len(paired), "additional training runs:",
+    print("Fold/seed pairs:", len(paired), "additional training runs:",
           sum(not r["reused_exact"] for r in controls))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path("outputs/har-v1"))
-    comparisons(parser.parse_args().root)
+    args = panel_args(parser)
+    comparisons(args.root, args.fold_counts)

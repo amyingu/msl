@@ -15,8 +15,10 @@ from msl.run import write_json, git_commit
 from experiment.complementarity.data import digest
 
 
-def build(root, raw, name, fold):
+def build(root, raw, name, fold, *, loader=load, provenance=None):
     config = settings(name, fold)
+    if provenance is not None:
+        config["feature_manifest_sha256"] = provenance
     dest = root / name / f"fold_{fold}"
     prepared = dest / "preparation" / name
     manifest = dest / "protocol.json"
@@ -28,7 +30,7 @@ def build(root, raw, name, fold):
             if digest(prepared / file) != sha:
                 raise ValueError(f"prepared file changed: {file}")
         return
-    payload = load(name, fold, raw)
+    payload = loader(name, fold, raw)
     for side in ("train", "test"):
         data = payload[side]
         labels = data["labels"]

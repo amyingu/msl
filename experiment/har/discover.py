@@ -17,12 +17,12 @@ from msl.discovery.artifacts import build_fingerprints, discover as cluster, sea
 from msl.run import write_json
 
 
-def guard(request, *, fraction=0.16):
+def guard(request, *, fraction=0.16, min_mib=5120):
     device = resolve_device(request)
     if device.type == "cuda":
         torch.cuda.set_per_process_memory_fraction(fraction)
-        while torch.cuda.mem_get_info()[0] < 5 * 1024**3:
-            print("Waiting for 5 GiB free on CUDA", flush=True)
+        while torch.cuda.mem_get_info()[0] < min_mib * 1024**2:
+            print(f"Waiting for {min_mib} MiB free on CUDA", flush=True)
             time.sleep(20)
         print(torch.cuda.get_device_name(), "free MiB", torch.cuda.mem_get_info()[0] // 2**20, flush=True)
     return device
@@ -48,7 +48,7 @@ def discover(root, name, fold, request):
     if stamp.exists():
         verify_discovery(dest, name)
         return
-    device = guard(request, fraction=0.06)
+    device = guard(request, fraction=0.06, min_mib=2048 if config.get("host_inputs") else 5120)
     if resolve_device("auto") != device:
         raise ValueError("Set CUDA_VISIBLE_DEVICES='' to use CPU for discovery on CUDA hosts.")
     print("Discovery", name, fold, flush=True)

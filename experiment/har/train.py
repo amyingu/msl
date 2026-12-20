@@ -29,7 +29,7 @@ def train_panel(root, name, fold, request, seeds, methods, wait):
     deadline = time.monotonic() + wait
     while not (dest / "discovery.json").is_file() and time.monotonic() < deadline:
         time.sleep(2)
-    require_panel(dest, name, fold)
+    config = require_panel(dest, name, fold)
     verify_discovery(dest, name)
     provenance = digest(dest / "discovery.json")
     result = dest / "training/M1"
@@ -48,7 +48,8 @@ def train_panel(root, name, fold, request, seeds, methods, wait):
                 continue
             if csv.exists():
                 raise FileExistsError(f"unverified result {csv}")
-            device = guard(request)
+            device = (guard(request, fraction=0.06, min_mib=2048)
+                      if config.get("host_inputs") else guard(request))
             print("Training", name, fold, seed, method, flush=True)
             start = time.monotonic()
             if device.type == "cuda":

@@ -103,8 +103,10 @@ def _local_update(client, global_model, spec, generator):
     indices = (torch.randperm(n, generator=generator)[:batch] if n >= batch else
                torch.randint(n, (batch,), generator=generator)).to(client.labels.device)
     lengths = None if client.sequence_lengths is None else client.sequence_lengths[indices]
-    y = client.labels[indices]
-    hidden = model["encoder"](client.samples[indices], lengths)
+    device = next(model.parameters()).device
+    y = client.labels[indices].to(device)
+    hidden = model["encoder"](client.samples[indices].to(device),
+                              None if lengths is None else lengths.to(device))
     loss = nn.functional.cross_entropy(model["head"](hidden), y)
     if not torch.isfinite(loss):
         raise FloatingPointError("nonfinite federated local loss")
@@ -159,7 +161,8 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
     budget = multiplier * len(set(assignments.values()))
     clients = {c.client_id: c for c in _load_clients(dataset, root, "random", device, spec)}
     truth = read_true_modality(root / "formal_modality.csv")
-    test = test_payload(torch.load(root / "dataset.pt", map_location="cpu", weights_only=False))
+    test = test_payload(torch.load(root / "dataset.pt", map_location="cpu", weights_only=False,
+                                   **({"mmap": True} if spec.get("host_inputs") else {})))
     names = list(test["modality_names"])
     groups = {name: sorted(cid for cid in clients if truth[cid][1] == name) for name in names}
     if any(not ids for ids in groups.values()) or sum(map(len, groups.values())) != len(clients):

@@ -46,6 +46,9 @@ def startup(method, world, stages, clients, profile, members, counts):
         masks = {cid: size+4*classes*(classes-1)//2 for cid,size in masks.items()}
     upload = {cid:clients[cid]["encoder_bytes"] for cid in refs} if grouped or method in FED else {}
     downloads = {cid:row["encoder_bytes"] for cid,row in clients.items() if grouped and cid not in refs}
+    if grouped and "group_payloads" in profile:
+        # An incompatible input projection prevents copying the whole reference.
+        downloads = profile["group_payloads"]["downloads"]
     network = sum(max(flow(world,1,sizes,direction).values(),default=0)
                   for sizes,direction in ((masks,"uplink"),(upload,"uplink"),(downloads,"downlink")))
     discovery = profile["discovery"]["seconds"] if grouped else 0.
@@ -68,12 +71,15 @@ def run(ds, seed):
     # The number and membership of discovered groups can differ from the true
     # modalities. Grouped SL broadcasts one reference per predicted group.
     discovered = {k: sorted(cid for cid in g if g[cid] == k) for k in set(g.values())}
+    sync_payload = (profile["group_payloads"]["sync"] if "group_payloads" in profile
+                    else {cid:clients[cid]["sync_bytes"] for cid in g})
     # Independent implementation of the decision replay must match the calibrated core clock.
     base = ROOT/"d2d_csfl_g/M1"/ds/f"seed_{seed}"
     meta = json.loads((base/"comparison.json").read_text())
     assert meta["world_sha256"]==world.digest() and meta["profile_sha256"]==digest(PROFILES/"manifest.json")
     assert meta["performance_sha256"]==digest(curve(ds,"isodata",seed))
-    assert len(meta["cpu_checked_cuts"]) == 3*len(members)
+    expected = [(m, cut) for m, ids in members.items() for cut in range(len(stages[ids[0]])-1)]
+    assert sorted((r["modality"], r["cut"]) for r in meta["cpu_checked_cuts"]) == sorted(expected)
     core = {(r["policy"],int(r["round"])):r for r in read_csv(base/"rounds.csv")}
     search = {(r["policy"],int(r["round"])):r for r in
               read_csv(FOLDER/"M1"/ds/str(seed)/"default.csv")}
@@ -150,9 +156,8 @@ def run(ds, seed):
                 up = sum(stages[cid][-1].activation_bytes*batch for cid in selected)
                 down = sum(stages[cid][-1].gradient_bytes*batch for cid in selected)+sum(label.values())
                 if method in GROUPED and i%10==0:
-                    sync_payload = {cid:clients[cid]["sync_bytes"] for cid in g}
                     sync = profile["aggregation"]["seconds"]+sum(
-                        max(flow(world,i,sync_payload,d).values()) for d in ("uplink","downlink"))
+                        max(flow(world,i,sync_payload,d).values(),default=0) for d in ("uplink","downlink"))
                     up += sum(sync_payload.values())
                     down += sum(sync_payload.values())
             elapsed = select_s+search_s+coord+server+work+sync

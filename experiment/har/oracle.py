@@ -56,7 +56,8 @@ def train(root, name, fold, request):
                 require(all(data[k] == v for k,v in provenance.items()) and digest(out) == data["csv_sha256"], stamp)
                 continue
             require(not out.exists(), out)
-            device = guard(request)
+            device = (guard(request, fraction=0.06, min_mib=2048)
+                      if config.get("host_inputs") else guard(request))
             start = time.monotonic()
             path = train_formal(name, "isodata", seed, Path(staging), control, request)
             require(path == out, path)

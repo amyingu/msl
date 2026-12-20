@@ -15,11 +15,11 @@ STYLES = {
 }
 
 
-def panel(tables, name):
+def panel(tables, name, fold_counts=FOLDS):
     rows = [r for r in read(tables / "curves.csv") if r["dataset"] == name]
     data = {(r["trace"], int(r["fold"]), int(r["seed"]), int(r["round"])): 100 * float(r["accuracy"])
             for r in rows}
-    folds = range(FOLDS[name])
+    folds = range(fold_counts[name])
     steps = range(0, 201, 10)
     require(len(data) == len(rows) == len(STYLES) * len(folds) * len(steps) * len(SEEDS), name)
     curves = {m: [mean(data[m, f, s, t] for f in folds for s in SEEDS) for t in steps] for m in STYLES}

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 import torch
 from torch import nn
 
-from msl.models.encoders import ConvGRUSequence, GRUSequence, TemporalConvGRU, _length_aware_gru, _zero_padded_timesteps
+from msl.models.encoders import (ConvGRUSequence, GRUSequence, ProjectedGRU, TemporalConvGRU,
+                                 _length_aware_gru, _zero_padded_timesteps)
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,9 @@ class StageSpec:
 
 
 def stage_specs(encoder: nn.Module) -> list[StageSpec]:
+    if isinstance(encoder, ProjectedGRU):
+        return [StageSpec(0, "project", encoder.project), StageSpec(1, "gru", encoder.gru),
+                StageSpec(2, "pool", encoder.pool)]
     if isinstance(encoder, (TemporalConvGRU, ConvGRUSequence)):
         return [
             StageSpec(0, "conv", encoder.conv),
@@ -41,6 +45,15 @@ def legal_cuts(encoder: nn.Module) -> list[int]:
 
 
 def run_stage(encoder: nn.Module, stage_id: int, tensor: torch.Tensor, lengths: torch.Tensor | None) -> torch.Tensor:
+    if isinstance(encoder, ProjectedGRU):
+        if lengths is not None:
+            raise ValueError("ProjectedGRU expects complete, unpadded frames")
+        if stage_id == 0:
+            return encoder.project(tensor.float())
+        if stage_id == 1:
+            return encoder.gru(tensor)[0]
+        if stage_id == 2:
+            return encoder.pool(tensor)
     if isinstance(encoder, TemporalConvGRU):
         if stage_id == 0:
             return encoder.conv(tensor.float()).transpose(1, 2)

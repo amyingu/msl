@@ -49,7 +49,7 @@ def verify_profile(ctx):
     require(compat == manifest["architecture"], ctx.stages)
 
 
-def benchmark(ctx):
+def benchmark(ctx, group_payloads=None):
     import torch
     from experiment.submission import calibrate, check_clock
     from experiment.submission.common import export_json, write_csv, groups
@@ -107,6 +107,8 @@ def benchmark(ctx):
     slots = len(set(assigned.values()))
     print(ds, ctx.fold, "calibrating", Counter(assigned.values()), "on CPU", ctx.cpu, flush=True)
     calibration = calibrate.measure(ds)
+    if group_payloads is not None:
+        calibration["group_payloads"] = group_payloads(ctx, assigned)
     export_json(ctx.calibration, calibration)
     # The device-policy sweeps consume just the M1 server time. The complete
     # clock adds method-specific server times directly from calibration.
@@ -324,10 +326,19 @@ def check_sweep(folder, ds, seed, world, sweep, selected):
                       ("profile_sha256", "profiles/manifest.json")):
         require(meta[key] == sha256((folder / path).read_bytes()).hexdigest(), path)
     names = load(folder / "protocol.json")["modalities"]
-    require(sorted((r["modality"], r["cut"]) for r in meta["cpu_checked_cuts"]) ==
-            sorted((m, cut) for m in names for cut in range(3)), core)
+    manifest = load(folder / "profiles/manifest.json")
+    stages = folder / "profiles/measurements/client_stages.json"
+    require(manifest["sha256"][str(stages.relative_to(folder))] == sha256(stages.read_bytes()).hexdigest(), stages)
+    rows = load(stages)["rows"]
+    require({r["modality"] for r in rows} == set(names) and all(r["dataset"] == ds for r in rows), stages)
+    expected = []
+    for name in names:
+        ids = sorted(r["stage_id"] for r in rows if r["modality"] == name)
+        require(ids == list(range(len(ids))) and len(ids) > 1, stages)
+        expected.extend((name, cut) for cut in ids[:-1])
+    require(sorted((r["modality"], r["cut"]) for r in meta["cpu_checked_cuts"]) == sorted(expected), core)
     calibration = folder / f"calibration/{ds}.json"
-    require(load(folder / "profiles/manifest.json")["sha256"][str(calibration.relative_to(folder))] ==
+    require(manifest["sha256"][str(calibration.relative_to(folder))] ==
             sha256(calibration.read_bytes()).hexdigest(), calibration)
     server = load(calibration)["server"]["isodata"]["seconds"]
     records, decisions = read(core / "rounds.csv"), read(search / "default.csv")
@@ -353,13 +364,13 @@ def check_sweep(folder, ds, seed, world, sweep, selected):
             require(trace == json.loads(r["chosen"]) and len(trace) == int(r["pairs"]), event)
 
 
-def summarize(root):
+def summarize(root, *, fold_counts=None):
     """Verify the archived experiment tables without raw sensor data or Torch."""
     from experiment.har.metrics import FOLDS, TRACE, SEEDS, read, write
 
     runs, folds, summary, schedules, sensitivity = [], [], [], [], []
     methods = (*TRACE, "isodata")
-    for ds, count in FOLDS.items():
+    for ds, count in (FOLDS if fold_counts is None else fold_counts).items():
         worlds = {}
         index = {}
         for i in range(count):
@@ -443,6 +454,11 @@ def main():
         return summarize(ctx.summary_root)
     if ctx.dataset is None or ctx.fold is None:
         parser.error("--root requires --dataset and --fold")
+    run_fold(ctx)
+
+
+def run_fold(ctx, *, group_payloads=None):
+    """Run a registered panel in a fresh CPU process with isolated paths."""
     ctx.source = ctx.root / "preparation"
     ctx.profiles = ctx.root / "profiles"
     ctx.stages = ctx.profiles / "measurements/client_stages.json"
@@ -462,7 +478,7 @@ def main():
     require_panel(ctx.root, ctx.dataset, ctx.fold)
     verify_discovery(ctx.root, ctx.dataset)
     if ctx.phase != "replay":
-        benchmark(ctx)
+        benchmark(ctx, group_payloads)
     if ctx.phase != "profile":
         replay(ctx)
 

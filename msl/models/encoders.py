@@ -184,6 +184,27 @@ class GRUSequence(nn.Module):
         return self.proj(self.pool(y, lengths))
 
 
+class TemporalMean(nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x.mean(dim=1)
+
+
+class ProjectedGRU(nn.Module):
+    """Fixed-length frame sequences from frozen audio and face extractors."""
+
+    def __init__(self, input_dim: int):
+        super().__init__()
+        self.project = nn.Sequential(nn.Linear(input_dim, LATENT_DIM), nn.ReLU())
+        self.gru = nn.GRU(LATENT_DIM, LATENT_DIM, batch_first=True)
+        self.pool = TemporalMean()
+
+    def forward(self, x: torch.Tensor, lengths: torch.Tensor | None = None) -> torch.Tensor:
+        if lengths is not None:
+            raise ValueError("ProjectedGRU expects complete, unpadded frames")
+        y, _ = self.gru(self.project(x.float()))
+        return self.pool(y)
+
+
 def encoder_spec(dataset: str, encoder_type: str) -> EncoderSpec:
     dataset_key = str(dataset)
     type_key = str(encoder_type)
@@ -202,4 +223,6 @@ def create_encoder(dataset: str, encoder_type: str, input_shape: list[int] | tup
         return ConvGRUSequence(shape[-1], spec)
     if spec.encoder_type == "gru":
         return GRUSequence(shape[-1], spec)
+    if spec.encoder_type == "projected_gru":
+        return ProjectedGRU(shape[-1])
     raise ValueError(f"Unsupported encoder architecture: {spec.encoder_type}")

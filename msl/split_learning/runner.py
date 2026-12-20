@@ -143,7 +143,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                      for c in clients_list)
         class_weights = _frequency_weights(counts).to(device_t)
     truth = read_true_modality(dest / "formal_modality.csv")
-    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False)
+    payload = torch.load(dest / "dataset.pt", map_location="cpu", weights_only=False,
+                         **({"mmap": True} if spec.get("host_inputs") else {}))
     test = test_payload(payload)
     names = list(test["modality_names"])
     # True modality picks the test panel and the explicit video-exclusion

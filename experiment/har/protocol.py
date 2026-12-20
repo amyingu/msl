@@ -15,19 +15,24 @@ METHODS = ("isodata", "random", *COMPARISON_METHODS)
 
 def activate(name: str, fold: int) -> dict:
     """Install one fold per dataset in this process only. No changes to default suites."""
-    config = spec(name, fold)
+    if name == "cremad":
+        from experiment.crema.protocol import register
+        config = register(fold)
+    else:
+        config = spec(name, fold)
+        DATASET_ENCODERS[name] = dict(DATASET_ENCODERS["uci_har"])
+        PRETRAIN_CONFIGS[name] = PRETRAIN_CONFIGS["uci_har"]
     DATASETS[name] = config
     NUM_CLASSES[name] = config["num_classes"]
-    DATASET_ENCODERS[name] = dict(DATASET_ENCODERS["uci_har"])
-    PRETRAIN_CONFIGS[name] = PRETRAIN_CONFIGS["uci_har"]
     return config
 
 
 def settings(name: str, fold: int) -> dict:
-    return dict(**activate(name, fold), fold=fold, rounds=ROUNDS, eval_every=EVAL_EVERY,
+    config = activate(name, fold)
+    return dict(**config, fold=fold, rounds=ROUNDS, eval_every=EVAL_EVERY,
                 seeds=list(SEEDS), methods=list(METHODS), multiplier=1,
                 pretraining=asdict(PRETRAIN_CONFIGS[name]),
-                encoder=asdict(DATASET_ENCODERS[name]["temporal_conv_gru"]))
+                encoder=asdict(DATASET_ENCODERS[name][config["encoder_types"][0]]))
 
 
 def panels():
