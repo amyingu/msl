@@ -85,7 +85,9 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  results_root: Path, device: str = "auto", *, rounds: int = ROUNDS,
                  eval_every: int = EVAL_EVERY, multiplier: int = 1,
                  capture_history: bool = False, sqrt_frequency: bool = False,
-                 offload_plans: dict[int, D2DExecutionPlan] | None = None) -> Path:
+                 offload_plans: dict[int, D2DExecutionPlan] | None = None,
+                 selection_plan: tuple[tuple[str, ...], ...] | None = None,
+                 early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
     spec = DATASETS[dataset]
@@ -103,6 +105,15 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if selection_plan is not None:
+        if (condition != "isodata" or multiplier != 1 or len(selection_plan) != rounds
+                or offload_plans is not None):
+            raise ValueError("ordered participation requires one ISODATA client per group per round")
+        output = output.with_suffix(".ordered.csv")
+        if output.exists():
+            raise FileExistsError(output)
+    if early_scores is not None and (selection_plan is None or early_scores):
+        raise ValueError("early probes require a new ordered training run and an empty list")
     if sqrt_frequency:
         if condition != "msl_cycle" or dataset != "iemocap":
             raise ValueError("frequency weighting requires IEMOCAP msl_cycle")
@@ -173,6 +184,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         _, budget = scheduling_plan(condition, multiplier, groups)
         slot_count = len(set(groups.values()))
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
+        if selection_plan is not None:
+            for selected in selection_plan:
+                if [groups.get(cid) for cid in selected] != list(range(slot_count)):
+                    raise ValueError("expected one client per group in canonical order")
     # Random retains its separately defined protocol. Clustered methods share
     # a method-label-invariant server/Dropout seed when dataset, seed and K match.
     seed_all(stable_seed(seed, "formal", dataset, condition, slot_count)
@@ -238,7 +253,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     rows = [measure(0)]
     events = []
     for round_index in range(1, int(rounds) + 1):
-        ids = scheduler.sample_round()
+        ids = (list(selection_plan[round_index - 1]) if selection_plan is not None
+               else scheduler.sample_round())
         if relay:
             relay.prepare(ids)
         if condition in SCHEDULED:
@@ -249,6 +265,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                 for params in clients[cid].optimizer.param_groups:
                     params["lr"] = spec["client_lr"] * scale
         weak = binder.bind([clients[cid] for cid in ids])
+        if selection_plan is not None and weak.skipped_no_common_labels:
+            raise ValueError(f"ordered training skipped at round {round_index}")
         if style_generators and not weak.skipped_no_common_labels:
             for i, cid in enumerate(weak.client_ids):
                 if cid in style_generators:
@@ -278,6 +296,13 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
+        elif early_scores is not None and round_index < eval_every:
+            # Extra held-out probes must not alter aggregation or the next
+            # dropout mask. DataLoader creation can consume the torch RNG.
+            # Only the evaluation DataLoader consumes randomness, on CPU.
+            # Resetting the CUDA generator can reinitialize cuDNN GRU dropout.
+            with torch.random.fork_rng(devices=[]):
+                early_scores.append(measure(round_index))
     if condition in ("mu_splitfed", *SCHEDULED):
         schedule = ({"tau": updates} if condition == "mu_splitfed" else
                     {"warmup_rounds": FAST_WARMUP, "warmup_tau": MU_SERVER_UPDATES,
