@@ -15,7 +15,7 @@ OUT = ROOT / "targets"
 ARMS = ("first", "fedavg")
 
 
-def extra(ds, fold, seed, base, prep, schedule):
+def extra(ds, fold, seed, base, prep, schedule, *, prefixes=None):
     info, stages, world, _ = plan.inputs(ds, fold, seed)
     groups = info["groups"]
     panel = base / "preparation" / ds
@@ -44,6 +44,11 @@ def extra(ds, fold, seed, base, prep, schedule):
         down = flow(world, i, sizes, "downlink")
         ready = {c:down[c]+cpu[c] for c in groups}
         seconds += max(flow(world, i, sizes, "uplink", ready).values()) + agg
+        if prefixes is not None:
+            # Relative to five local epochs: the first i local epochs are
+            # replaced by i synchronous rounds with one local epoch per round.
+            prefixes[i] = dict(bytes=2*i*sum(sizes.values()),
+                               seconds=seconds-i*max(cpu.values()))
     return dict(extra_bytes=10*sum(sizes.values()), extra_s=seconds, compute_floor_s=5*max(cpu.values()),
                 aggregation_proxy_s=5*agg, world_hash=world.digest())
 
