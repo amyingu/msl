@@ -4,8 +4,8 @@ from collections import defaultdict
 import torch
 
 
-def initialize_reference_encoders(clients_by_id, assignments):
-    """Copy each predicted cluster's lowest-ID compatible reference encoder.
+def initialize_reference_encoders(clients_by_id, assignments, *, reference_ids=None):
+    """Copy each cluster's chosen reference encoder, defaulting to the lowest ID.
 
     Compatibility is deliberately structural only: full state-dict key, shape,
     and dtype equality.  No true-modality label is read or inferred here.
@@ -13,14 +13,19 @@ def initialize_reference_encoders(clients_by_id, assignments):
     buckets = defaultdict(list)
     for client_id, cluster in assignments.items():
         buckets[int(cluster)].append(str(client_id))
+    if reference_ids is not None and (set(reference_ids) != set(buckets) or any(
+            reference_ids[group] not in ids for group, ids in buckets.items())):
+        raise ValueError("expected exactly one reference from each predicted cluster")
     audit = {"clusters": {}}
     with torch.no_grad():
         for cluster, member_ids in sorted(buckets.items()):
             member_ids = sorted(member_ids)
-            reference_id = member_ids[0]
+            reference_id = member_ids[0] if reference_ids is None else reference_ids[cluster]
             reference = clients_by_id[reference_id].encoder.state_dict()
             copied_clients, incompatible_clients, writes = [], [], 0
-            for client_id in member_ids[1:]:
+            for client_id in member_ids:
+                if client_id == reference_id:
+                    continue
                 target_client = clients_by_id[client_id]
                 target = target_client.encoder.state_dict()
                 compatible = (

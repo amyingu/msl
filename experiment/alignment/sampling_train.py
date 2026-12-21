@@ -77,7 +77,7 @@ def check(target, expected):
     return meta, validate_formal_csv(curve)
 
 
-def train_one(base, selected, catalog, encoders, target, expected, request):
+def train_one(base, selected, catalog, encoders, target, expected, request, *, reference_ids=None):
     ds, seed, sampler = expected["dataset"], expected["seed"], expected["sampler"]
     if (target / "run.json").exists():
         return check(target, expected)
@@ -97,7 +97,8 @@ def train_one(base, selected, catalog, encoders, target, expected, request):
         work = Path(temp)
         source = prepared(work / "source", base, ds, encoders)
         result = train_formal(ds, "isodata", seed, source, work / "results", request,
-                              rounds=ROUNDS, selection_plan=selected, sample_binder=binder)
+                              rounds=ROUNDS, selection_plan=selected, sample_binder=binder,
+                              reference_ids=reference_ids)
         curve = validate_formal_csv(result)
         shutil.copyfile(result, target / "curve.csv")
     require(binder.matched_rows == ROUNDS*BATCH, target)

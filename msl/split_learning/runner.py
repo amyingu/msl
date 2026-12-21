@@ -89,6 +89,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  offload_plans: dict[int, D2DExecutionPlan] | None = None,
                  selection_plan: tuple[tuple[str, ...], ...] | None = None,
                  sample_binder: SampleIdBinder | None = None,
+                 reference_ids: dict[int, str] | None = None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -107,6 +108,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if reference_ids is not None:
+        if condition != "isodata" or selection_plan is None:
+            raise ValueError("custom references require an ordered ISODATA experiment")
+        output = output.with_suffix(".references.csv")
     if sample_binder is not None:
         if selection_plan is None or sample_binder.batch_size != spec["batch_size"]:
             raise ValueError("sample-ID binding requires a matching batch size and an ordered plan")
@@ -224,8 +229,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                 style_generators[cid] = torch.Generator().manual_seed(stable_seed(seed, "style", cid))
     style_batches = 0
     if condition != "random":
-        sync = initialize_reference_encoders(clients, groups)
-        if (active_sync or condition in ("msl_proto_v2", "msl_proto_ridge")) and any(
+        sync = initialize_reference_encoders(clients, groups, reference_ids=reference_ids)
+        if (reference_ids is not None or active_sync or condition in ("msl_proto_v2", "msl_proto_ridge")) and any(
                 row["incompatible_clients"] for row in sync["clusters"].values()):
             raise ValueError("this condition requires compatible encoders within each group")
     relay = ActiveEncoderSync(clients, groups) if active_sync else None
