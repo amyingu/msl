@@ -17,6 +17,7 @@ from msl.split_learning.common import _load_assignments, _load_clients, clustere
 from msl.split_learning.scheduling import RandomScheduler, FixedBudgetGroupRoundRobinScheduler, canonicalize_groups
 from msl.models.encoders import ConvGRUSequence
 from msl.split_learning.binding import CommonLabelBinder, CyclingLabelBinder
+from msl.split_learning.alignment import SampleIdBinder
 from msl.split_learning.style import mix_sequence_style
 from msl.split_learning.fusion import UniformMeanFusion
 from msl.split_learning.group_heads import ActiveEncoderSync, GroupHeadServer
@@ -87,6 +88,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  capture_history: bool = False, sqrt_frequency: bool = False,
                  offload_plans: dict[int, D2DExecutionPlan] | None = None,
                  selection_plan: tuple[tuple[str, ...], ...] | None = None,
+                 sample_binder: SampleIdBinder | None = None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -105,6 +107,11 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if sample_binder is not None:
+        if selection_plan is None or sample_binder.batch_size != spec["batch_size"]:
+            raise ValueError("sample-ID binding requires a matching batch size and an ordered plan")
+        mode = "aligned" if sample_binder.control is None else "permuted"
+        output = output.with_suffix(f".{mode}.csv")
     if selection_plan is not None:
         if (condition != "isodata" or multiplier != 1 or len(selection_plan) != rounds
                 or offload_plans is not None):
@@ -209,7 +216,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         server.fusion_mode = "uniform_mean"
     optimizer = torch.optim.AdamW(server.parameters(), lr=server_lr,
                                  weight_decay=TRAIN_DEFAULTS["weight_decay"])
-    binder = (CyclingLabelBinder if cycling else CommonLabelBinder)(spec["batch_size"], seed)
+    binder = sample_binder or (CyclingLabelBinder if cycling else CommonLabelBinder)(spec["batch_size"], seed)
     style_generators = {}
     if condition == "msl_cycle_style":
         for cid, client in clients.items():

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import torch
 from torch import nn
 
+from msl.split_learning.alignment import SampleIdBatch
 from msl.split_learning.binding import WeakBatch
 
 
@@ -39,6 +40,8 @@ def _update_server(server, server_optimizer, originals, weak_batch, class_weight
                    max_grad_norm, group_ids, group_prototypes, server_updates):
     """Use one upload per client and return only the last update's cut gradient."""
     cuts = [cut for _, _, cut in originals]
+    if isinstance(weak_batch, SampleIdBatch):
+        cuts = weak_batch.join(cuts)
     h_set = torch.stack(cuts, dim=1)
     if group_ids is not None:
         group_ids = group_ids.to(h_set.device)

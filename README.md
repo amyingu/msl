@@ -8,6 +8,8 @@ Frozen paper settings have one source of truth: `msl/config.py`. Formal runs use
 
 The [optimization guide in Chinese](docs/优化版本说明.md) covers opt-in sensor grouping, IEMOCAP training and calibration, communication budgets, reproduction steps and the reference commit. These experiments leave the default training matrix unchanged.
 
+The [sample alignment study](experiment/alignment/README.md) compares rotation and cycle matching on PAMAP2, DSADS and CREMA-D. It separates the effects of data partitioning, common-ID scheduling and cross-modal feature pairing.
+
 ## Install and raw data
 
 Use Python 3.10 or newer. Install a PyTorch build compatible with the host (including CUDA when wanted), then install the dependencies:
