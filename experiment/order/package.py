@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import csv
 from hashlib import sha256
+import io
+import json
 import os
 from pathlib import Path
 import shlex
@@ -15,7 +18,29 @@ from experiment.order.metrics import ROOT, read, require
 
 PREFIX = "MSL-order/"
 OUTPUT = Path("outputs/MSL-order.zip")
+CYCLE_OUTPUT = Path("outputs/MSL-order-cycle.zip")
 SCRIPTS = Path("experiment/order")
+
+
+def verify_controls(root, files):
+    """Reconstruct the old four-policy inputs from the five-policy evidence."""
+    for row in read(root / "base_inputs.csv"):
+        path = root / row["source"]
+        require(path in files, path)
+        if path.name == "world.json":
+            record = json.loads(path.read_text())
+            del record["policies"]["cycle"]
+            data = (json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode()
+        elif path.name == "no_d2d.csv":
+            rows = read(path)
+            buf = io.StringIO()
+            writer = csv.DictWriter(buf, fieldnames=list(rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(r for r in rows if r["policy"] != "cycle")
+            data = buf.getvalue().encode()
+        else:
+            data = path.read_bytes()
+        require(sha256(data).hexdigest() == row["sha256"], path)
 
 
 def records(root):
@@ -39,6 +64,11 @@ def records(root):
     yield from SCRIPTS.glob("*.py")
     yield SCRIPTS / "README.md"
     yield SCRIPTS / "RESULTS.md"
+    if (root / "cycle.json").is_file():
+        yield SCRIPTS / "CYCLE.md"
+        yield SCRIPTS / "assets/cycle-accuracy.png"
+        yield SCRIPTS / "assets/cycle-timing.png"
+        yield Path("msl/d2d/wireless.py")
     for name in ("submission", "har", "crema"):
         yield Path("experiment") / name / "README.md"
     yield from Path("tests").glob("test_order_*.py")
@@ -48,9 +78,14 @@ def records(root):
     yield Path("msl/split_learning/runner.py")
 
 
-def build(destination=OUTPUT, root=ROOT):
+def build(destination=None, root=ROOT):
     root = root.resolve().relative_to(Path.cwd())
+    cycle = (root / "cycle.json").is_file()
+    if destination is None:
+        destination = CYCLE_OUTPUT if cycle else OUTPUT
     files = set(records(root))
+    if cycle:
+        verify_controls(root, files)
     command = ["-S", "-m", "experiment.order.metrics", "--root", str(root)]
 
     def verify(directory):
@@ -65,9 +100,10 @@ def build(destination=OUTPUT, root=ROOT):
         actual = {p.relative_to(directory) for p in (directory / tables).rglob("*") if p.is_file()}
         require(actual == expected, actual ^ expected)
 
+    report = "CYCLE.md" if cycle else "RESULTS.md"
     intro = (
         "# MSL 客户端参与顺序对照实验\n\n"
-        "[实验设计](experiment/order/README.md) · [结果与解释](experiment/order/RESULTS.md)"
+        f"[实验设计](experiment/order/README.md) · [结果与解释](experiment/order/{report})"
         f" · [分类曲线]({root}/comparison.pdf) · [时延分解]({root}/timing.pdf)"
         f" · [输入清单]({root}/tables/inputs.csv)\n\n"
         "在解压后的本目录运行以下命令，用 Python 3.11 标准库核验逐轮记录、重算汇总表并核对所有文件。"
@@ -81,6 +117,6 @@ def build(destination=OUTPUT, root=ROOT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT, help="Experiment directory within the repository")
-    parser.add_argument("--output", type=Path, default=OUTPUT)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     build(args.output, args.root)

@@ -4,6 +4,7 @@ All deadlines and time-to-target values include startup. first5_s, first10_s
 and warm_s exclude startup. Gains and savings are positive when a policy
 improves on shuffle. Percentage savings compare paired mean durations.
 Summary wins count matched fold/seed pairs. Missing observations stay empty.
+An experiment with cycle.json adds a fixed ten-round participant schedule.
 """
 from __future__ import annotations
 
@@ -34,6 +35,24 @@ ROUND_FIELDS = ("round", "selected", "pairs", "d2d_bytes", "select_s", "search_s
 def require(ok, where):
     if not ok:
         raise ValueError(where)
+
+
+def policies(root, source=None):
+    """Keep legacy experiments independent of the optional fifth policy."""
+    path = root / "cycle.json"
+    if not path.exists():
+        return POLICIES
+    config = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(config, dict) and config.get("policy") == "cycle"
+            and type(config.get("version")) is int and config["version"] == 1
+            and type(config.get("period")) is int and config["period"] == 10
+            and type(config.get("nominal_fading_power")) in (float, int)
+            and config["nominal_fading_power"] == 1., path)
+    if source is not None:
+        source(path)
+        if "base_inputs_sha256" in config:
+            source(root / "base_inputs.csv", config["base_inputs_sha256"])
+    return (*POLICIES, "cycle")
 
 
 def read(path):
@@ -87,6 +106,18 @@ def clock(path, plan, local=None):
         require(len(local) == len(rows), path)
     size = len(rows[0]["selected"].split())
     groups = plan.get("groups")
+    if plan.get("policy") == "cycle":
+        require(groups and plan.get("period", 10) == 10 and {"setup_s", "score_s"} <= rows[0].keys(),
+                (path, "cycle schedule"))
+        # Only participants and nominal costs repeat. Realized channels, D2D
+        # choices and elapsed times can change in every round.
+        first = [r["selected"] for r in rows[:10]]
+        require([r["selected"] for r in rows] == first * 20, (path, "cycle order"))
+        predicted = [nonnegative(r["score_s"], path) for r in rows]
+        require(predicted == sorted(predicted[:10]) * 20, (path, "cycle scores"))
+        for i, r in enumerate(rows, 1):
+            setup = nonnegative(r["setup_s"], path)
+            require((setup > 0) == (i == 1) and setup <= float(r["select_s"]), (path, i, "cycle setup"))
     if groups is not None:
         signature = sha256(json.dumps(groups, sort_keys=True, allow_nan=False).encode()).hexdigest()
         require(signature == plan.get("groups_sha256", signature)
@@ -196,7 +227,8 @@ def paired(traces, folder):
         require(all(row[k] == base.record[k] for k in ("world_hash", "weights_sha256", "clients_per_round")),
                 (folder, name, "unmatched inputs"))
         common = ("groups", "stages_sha256", "batch_size", "period", "init_s", "sources",
-                  "server_s", "aggregation_s", "sync_bytes")
+                  "server_s", "aggregation_s", "sync_bytes", "pretrain_s", "fingerprint_s",
+                  "discovery_s", "init_network_s", "init_up", "init_down")
         require(all(trace.plan.get(k) == base.plan.get(k) for k in common), (folder, name, "unmatched plan"))
         require(trace.clients == base.clients, (folder, name, "client counts"))
         require(trace.scores[0] == base.scores[0], (folder, name, "unmatched initialization"))
@@ -315,7 +347,7 @@ def summarize(tables):
                 tables[prefix+suffix].append(dict(**dict(zip(keys, values)), runs=len(rows), **reduce(rows)))
 
 
-def scenario_clocks(tables, root, datasets, source):
+def scenario_clocks(tables, root, datasets, source, active):
     """Keep the extra timing-only worlds separate from the paired training records."""
     clocks = ("first5_s", "first10_s", "warm_s", "excluding_decisions_s")
     for name in datasets:
@@ -328,16 +360,17 @@ def scenario_clocks(tables, root, datasets, source):
             source(stamp)
             info = json.loads(stamp.read_text())
             require(info["seed"] == seed and info["dataset"] == name and info["init_s"] == 0.
-                    and info["world_hash"] not in seen and set(info["policies"]) == set(POLICIES), folder)
+                    and info["world_hash"] not in seen and set(info["policies"]) == set(active), folder)
             seen.add(info["world_hash"])
             require(all(info[k] == fixed[k] for k in ("groups", "stages_sha256", "groups_sha256",
                         "server_s", "aggregation_s", "sync_bytes")), folder)
             runs = {}
-            for policy in POLICIES:
+            for policy in active:
                 path = folder / f"{policy}.csv"
                 meta = info["policies"][policy]
                 source(path, meta["rounds_sha256"])
-                times, row, _ = clock(path, {**info, **meta})
+                require(all(info[k] == meta[k] for k in info.keys() & meta.keys()), (path, "world mismatch"))
+                times, row, _ = clock(path, {**info, **meta, "policy": policy})
                 row["excluding_decisions_s"] = row["warm_s"] - row["select_s"] - row["search_s"]
                 if policy == "shuffle":
                     deadline = times[5]
@@ -367,24 +400,25 @@ def aggregate(root, datasets=tuple(FOLDS), out=None):
 
     def source(path, expected=None):
         digest = sha256(path.read_bytes()).hexdigest()
-        require((expected is None and path.name in ("run.json", "no_d2d.csv", "world.json"))
+        require((expected is None and path.name in ("run.json", "no_d2d.csv", "world.json", "cycle.json"))
                 or expected == digest, path)
         tables["inputs"].append(dict(source=path.relative_to(root), sha256=digest))
 
+    active = policies(root, source)
     local = defaultdict(list)
     ablation = root / "no_d2d.csv"
     if ablation.exists():
         source(ablation)
         for row in read(ablation):
             key = row["dataset"], int(row["seed"]), row["policy"]
-            require(key[0] in FOLDS and key[1] in SEEDS and key[2] in POLICIES, key)
+            require(key[0] in FOLDS and key[1] in SEEDS and key[2] in active, key)
             local[key].append(row)
     for name in datasets:
         for fold in range(FOLDS[name]):
             weights = set()
             for seed in SEEDS:
                 folder = root / name / f"fold_{fold}" / f"seed_{seed}"
-                keys = {p: dict(dataset=name, fold=fold, seed=seed, policy=p) for p in POLICIES}
+                keys = {p: dict(dataset=name, fold=fold, seed=seed, policy=p) for p in active}
                 traces = {p: verify(folder / p, key, source, local[name, seed, p] if local else None)
                           for p, key in keys.items()}
                 paired(traces, folder)
@@ -397,7 +431,7 @@ def aggregate(root, datasets=tuple(FOLDS), out=None):
                 source(manifest, next(iter(weights)))
     summarize(tables)
     if (root / "scenarios").is_dir():
-        scenario_clocks(tables, root, datasets, source)
+        scenario_clocks(tables, root, datasets, source, active)
     for table, rows in tables.items():
         write((out or root / "tables") / f"{table}.csv", rows)
     return tables

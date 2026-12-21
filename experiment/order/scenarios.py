@@ -29,14 +29,20 @@ def simulate(ds, seed, root):
                   groups_sha256=info["groups_sha256"], world_hash=world.digest(), physical=config,
                   server_s=info["server_s"], aggregation_s=info["aggregation_s"], sync_bytes=info["sync_bytes"],
                   init_s=0.)
+    wanted = metrics.policies(root)
+    policies = {}
     if stamp.exists():
         stored = plan.load(stamp)
         plan.require(all(stored[k] == v for k, v in shared.items()), stamp)
-        for p in plan.POLICIES:
-            plan.require(digest(prefix / f"{p}.csv") == stored["policies"][p]["rounds_sha256"], stamp)
-        return
-    policies = {}
-    for policy in plan.POLICIES:
+        policies = stored["policies"]
+        plan.require(set(plan.POLICIES) <= set(policies) <= set(wanted), stamp)
+        for p in policies:
+            plan.require(digest(prefix / f"{p}.csv") == policies[p]["rounds_sha256"], stamp)
+        if set(policies) == set(wanted):
+            return
+    for policy in wanted:
+        if policy in policies:
+            continue
         rows = list(plan.decisions(policy, groups, seed, stages, world))
         plan.verify_rounds(rows, groups)
         elapsed = 0.

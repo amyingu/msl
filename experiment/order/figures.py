@@ -1,6 +1,7 @@
 """Plot measured checkpoint accuracy, the first rotation and D2D time savings.
 
 Run python -m experiment.order.figures on the per-run records and no_d2d.csv.
+Pass --cycle to include cycle matching and default to outputs/order-cycle-v1.
 Pass --timing-only to plot the timing comparison before training finishes.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ from statistics import mean
 
 
 ROOT = Path("outputs/order-v2")
+CYCLE_ROOT = Path("outputs/order-cycle-v1")
 DATASETS = {"pamap2": ("PAMAP2", 1), "dsads": ("DSADS", 4), "cremad": ("CREMA-D", 5)}
 SEEDS = (101, 202, 303)
 STYLES = {
@@ -23,7 +25,9 @@ STYLES = {
     "fast": ("Fastest first", "#c05213", "s", "-"),
     "dynamic": ("Dynamic (D2D excluded from score)", "#7351aa", "^", (0, (4, 1.6, 1, 1.6))),
     "joint": ("Joint (D2D included in score)", "#007c76", "D", (0, (1.3, 1.4))),
+    "cycle": ("Cycle matching", "#b32455", "P", (0, (6, 1.5))),
 }
+DEFAULT_POLICIES = tuple(p for p in STYLES if p != "cycle")
 INK = "#14314d"
 MUTED = "#496176"
 RULE = "#d9e2e9"
@@ -74,8 +78,9 @@ def end_table(ax, curves):
     for x, header in zip(cols, ("Time (s)", "Acc. (%)") * 2):
         ax.text(x, .71, header, ha="right", va="center", color=MUTED, fontsize=8)
     ax.axhline(.625, lw=.9, color=RULE)
-    for i, (policy, (_, color, marker, _)) in enumerate(STYLES.items()):
-        y = .535 - .147 * i
+    for i, policy in enumerate(curves):
+        _, color, marker, _ = STYLES[policy]
+        y = .535 - .441 * i / (len(curves) - 1)
         ax.plot(.025, y, marker=marker, color=color, ms=4.7)
         ax.text(.066, y, policy.title(), ha="left", va="center", fontsize=8.5)
         (x0, y0), (x1, y1) = curves[policy]
@@ -95,12 +100,13 @@ def plotting():
     return plt
 
 
-def draw(root=ROOT):
+def draw(root=ROOT, policies=DEFAULT_POLICIES):
     plt = plotting()
     from matplotlib.ticker import MaxNLocator
 
-    datasets = {ds: {p: panel(root, ds, p) for p in STYLES} for ds in DATASETS}
-    fig, axes = plt.subplots(3, 3, figsize=(12.5, 8.4), gridspec_kw={"height_ratios": [1, 1, .68]})
+    datasets = {ds: {p: panel(root, ds, p) for p in policies} for ds in DATASETS}
+    height, table = (9., .84) if "cycle" in policies else (8.4, .68)
+    fig, axes = plt.subplots(3, 3, figsize=(12.5, height), gridspec_kw={"height_ratios": [1, 1, table]})
     fig.subplots_adjust(left=.072, right=.986, top=.862, bottom=.067, wspace=.21, hspace=.39)
     for col, (ds, curves) in enumerate(datasets.items()):
         title, folds = DATASETS[ds]
@@ -113,7 +119,8 @@ def draw(root=ROOT):
             ax.grid(axis="y", color=RULE, linewidth=.65)
             ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
             ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
-            for policy, (label, color, marker, style) in STYLES.items():
+            for policy in policies:
+                label, color, marker, style = STYLES[policy]
                 times, scores = curves[policy][row]
                 ax.plot(times, scores, color=color, marker=marker, linestyle=style, label=label,
                         linewidth=1.55, markersize=4.3 if row == 0 else 3.6,
@@ -126,7 +133,7 @@ def draw(root=ROOT):
             if col == 0:
                 ax.set_ylabel(f"{window}\nTest accuracy (%)")
         end_table(axes[2, col], curves)
-    fig.legend(*axes[0, 0].get_legend_handles_labels(), ncol=4, loc="upper center", frameon=False,
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), ncol=len(policies), loc="upper center", frameon=False,
                bbox_to_anchor=(.527, .974), columnspacing=1.9, handlelength=2.5)
     fig.text(.53, .018, "Each point averages time and accuracy at one evaluated round.  "
              "D2D is available to all policies.  Simulated training time excludes startup.",
@@ -136,17 +143,17 @@ def draw(root=ROOT):
     plt.close(fig)
 
 
-def timing_data(root):
+def timing_data(root, policies=DEFAULT_POLICIES):
     """Verify the local replay against every fold sharing each device scenario."""
     from experiment.order.metrics import clock, read, require
 
     local = defaultdict(list)
     for row in read(root / "no_d2d.csv"):
         local[row["dataset"], int(row["seed"]), row["policy"]].append(row)
-    require(set(local) == {(ds, s, p) for ds in DATASETS for s in SEEDS for p in STYLES}, root)
+    require(set(local) == {(ds, s, p) for ds in DATASETS for s in SEEDS for p in policies}, root)
     data = {}
     for ds, (_, folds) in DATASETS.items():
-        for policy in STYLES:
+        for policy in policies:
             cycles, costs = [], []
             for seed in SEEDS:
                 for fold in range(folds):
@@ -175,17 +182,19 @@ def cycle_panel(ax, series):
     ax.grid(axis="y", color=RULE, linewidth=.65)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=5))
     end = max(curve[-1] for curve, _, _ in series.values())
-    ax.set(xlim=(-.21, 10.21), ylim=(-.027 * end, 1.075 * end), xticks=range(11), xlabel="Completed rounds")
-    ax.add_patch(Rectangle((.018, .53), .44, .452, transform=ax.transAxes, fc="white", ec="none"))
+    ceiling, bottom, spacing = (1.18, .505, .07) if "cycle" in series else (1.075, .53, .079)
+    ax.set(xlim=(-.21, 10.21), ylim=(-.027 * end, ceiling * end), xticks=range(11), xlabel="Completed rounds")
+    ax.add_patch(Rectangle((.018, bottom), .44, .982 - bottom, transform=ax.transAxes, fc="white", ec="none"))
     ax.text(.235, .914, "1–5 (s)", ha="right", transform=ax.transAxes, fontsize=8, color=MUTED)
     ax.text(.427, .914, "6–10 (s)", ha="right", transform=ax.transAxes, fontsize=8, color=MUTED)
     ax.plot([.04, .43], [.886, .886], transform=ax.transAxes, color=RULE, lw=.8)
-    for i, (policy, (label, color, marker, style)) in enumerate(STYLES.items()):
+    for i, policy in enumerate(series):
+        label, color, marker, style = STYLES[policy]
         curve = series[policy][0]
         ax.plot(range(11), curve, linestyle=style, color=color, marker=marker, label=label,
-                markersize=(5.2, 6.3, 5.7, 3.3)[i], markeredgewidth=.7, lw=1.5,
+                markersize=(5.2, 6.3, 5.7, 3.3, 4.8)[i], markeredgewidth=.7, lw=1.5,
                 markerfacecolor="none" if policy in ("fast", "dynamic") else color)
-        y = .822 - .079 * i
+        y = .822 - spacing * i
         ax.plot(.055, y, marker=marker, color=color, transform=ax.transAxes, ms=4.4)
         for x, value in ((.235, curve[5]), (.427, curve[10] - curve[5])):
             ax.text(x, y, f"{value:.2f}", transform=ax.transAxes, ha="right", va="center", fontsize=8.3)
@@ -195,16 +204,17 @@ def device_panel(ax, series, first):
     from matplotlib.ticker import MaxNLocator
     values = [t for _, enabled, disabled in series.values() for t in (enabled, disabled)]
     margin = .35 * (max(values) - min(values)) or 1.
-    ax.set(xlim=(min(values) - margin, max(values) + margin), ylim=(3.55, -.55),
-           yticks=range(4), xlabel="Client computation and transfer time (s)")
-    ax.set_yticklabels([p.title() for p in STYLES] if first else [])
+    ax.set(xlim=(min(values) - margin, max(values) + margin), ylim=(len(series) - .45, -.55),
+           yticks=range(len(series)), xlabel="Client computation and transfer time (s)")
+    ax.set_yticklabels([p.title() for p in series] if first else [])
     ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
     ax.spines["left"].set_visible(False)
     ax.tick_params(axis="y", length=0)
     ax.set_axisbelow(True)
     ax.grid(axis="x", color=RULE, lw=.65)
     ax.text(1.075, 1.015, "Saved", ha="center", transform=ax.transAxes, fontsize=9, color=MUTED)
-    for i, (policy, (_, color, _, _)) in enumerate(STYLES.items()):
+    for i, policy in enumerate(series):
+        _, color, _, _ = STYLES[policy]
         _, on, off = series[policy]
         ax.plot([on, off], [i, i], color=color, lw=2)
         ax.plot(off, i, "o", markerfacecolor="white", color=color, ms=7.2, markeredgewidth=1.3)
@@ -216,14 +226,15 @@ def device_panel(ax, series, first):
                 fontsize=9, weight="bold", color=color, ha="center", va="center")
 
 
-def draw_timing(root=ROOT):
+def draw_timing(root=ROOT, policies=DEFAULT_POLICIES):
     plt = plotting()
     from matplotlib.lines import Line2D
-    data = timing_data(root)
-    fig, axes = plt.subplots(2, 3, figsize=(12.5, 7.5), gridspec_kw={"height_ratios": [1.18, 1]})
+    data = timing_data(root, policies)
+    height = 8.25 if "cycle" in policies else 7.5
+    fig, axes = plt.subplots(2, 3, figsize=(12.5, height), gridspec_kw={"height_ratios": [1.18, 1]})
     fig.subplots_adjust(left=.074, right=.948, top=.844, bottom=.166, wspace=.265, hspace=.68)
     for col, (ds, (title, folds)) in enumerate(DATASETS.items()):
-        series = {p: data[ds, p] for p in STYLES}
+        series = {p: data[ds, p] for p in policies}
         upper, lower = axes[:, col]
         upper.set_title(title, loc="left", fontsize=13, weight="bold", pad=11)
         upper.set_title(f"{folds * len(SEEDS)} runs per policy", loc="right",
@@ -231,7 +242,7 @@ def draw_timing(root=ROOT):
         cycle_panel(upper, series)
         device_panel(lower, series, col == 0)
     axes[0, 0].set_ylabel("Cumulative training time (s)")
-    fig.legend(*axes[0, 0].get_legend_handles_labels(), ncol=4, loc="upper center", frameon=False,
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), ncol=len(policies), loc="upper center", frameon=False,
                bbox_to_anchor=(.519, .985), columnspacing=1.9, handlelength=2.5)
     fig.text(.074, .438, "200 rounds, same order within each pair", weight="bold", fontsize=11)
     legend = [Line2D([], [], color=INK, marker="o", markerfacecolor=fill, linestyle="none", label=label)
@@ -250,9 +261,12 @@ def draw_timing(root=ROOT):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--cycle", action="store_true", help="include cycle matching as a fifth policy")
     parser.add_argument("--timing-only", action="store_true")
     args = parser.parse_args()
-    draw_timing(args.root)
+    root = args.root or (CYCLE_ROOT if args.cycle else ROOT)
+    policies = tuple(STYLES) if args.cycle else DEFAULT_POLICIES
+    draw_timing(root, policies)
     if not args.timing_only:
-        draw(args.root)
+        draw(root, policies)

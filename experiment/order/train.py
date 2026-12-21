@@ -185,7 +185,7 @@ def main(args):
                 write_json(weights,hashes)
             for seed in args.seed or SEEDS:
                 seen = {}
-                for policy in POLICIES:
+                for policy in (("cycle",) if args.cycle_only else POLICIES):
                     directory = dest / f"seed_{seed}" / policy
                     stamp = directory / "plan.json"
                     deadline = time.monotonic() + args.wait
@@ -206,4 +206,5 @@ if __name__ == "__main__":
     parser.add_argument("--fold",type=int,action="append")
     parser.add_argument("--seed",type=int,choices=SEEDS,action="append")
     parser.add_argument("--wait",type=int,default=0)
+    parser.add_argument("--cycle-only", action="store_true", help="Train only the additional cycle policy")
     main(parser.parse_args())

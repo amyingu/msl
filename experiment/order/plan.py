@@ -130,6 +130,10 @@ def pick(policy, remaining, local, stages, batches, world, index):
 
 
 def decisions(policy, groups, seed, stages, world):
+    if policy == "cycle":
+        from experiment.order.cycle import decisions as cycle_decisions
+        yield from cycle_decisions(groups, stages, world, BATCH, ROUNDS)
+        return
     require(policy in POLICIES, policy)
     batches = dict.fromkeys(groups, BATCH)
     start = time.process_time_ns()
@@ -254,7 +258,7 @@ def main():
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--workers", type=int, choices=range(1, 9), default=6)
     parser.add_argument("--dataset", nargs="+", choices=FOLDS, default=list(FOLDS))
-    parser.add_argument("--policy", nargs="+", choices=POLICIES, default=list(POLICIES))
+    parser.add_argument("--policy", nargs="+", choices=(*POLICIES, "cycle"), default=list(POLICIES))
     args = parser.parse_args()
     for key in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         os.environ[key] = "1"
@@ -264,7 +268,7 @@ def main():
         cpus.put(core)
     with ProcessPoolExecutor(max_workers=min(len(cores), args.workers),
                              initializer=pin, initargs=(cpus,)) as pool:
-        for phase in (POLICIES[:2], POLICIES[2:]):
+        for phase in (POLICIES[:2], (*POLICIES[2:], "cycle")):
             jobs = [pool.submit(run, ds, seed, policy, args.root)
                     for ds in dict.fromkeys(args.dataset) for policy in phase if policy in args.policy
                     for seed in SEEDS]

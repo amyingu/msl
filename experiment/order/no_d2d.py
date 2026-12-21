@@ -6,8 +6,8 @@ import json
 import math
 from pathlib import Path
 
-from experiment.order.metrics import read, require, write
-from experiment.order.plan import BATCH, FOLDS, POLICIES, ROOT, SEEDS, inputs, paths
+from experiment.order.metrics import policies, read, require, write
+from experiment.order.plan import BATCH, FOLDS, ROOT, SEEDS, inputs, paths
 from experiment.submission.common import digest
 from experiment.submission.sensitivity import costs
 
@@ -19,7 +19,7 @@ def replay(root):
             info, stages, world, _ = inputs(ds, 0, seed)
             batches = dict.fromkeys(info["groups"], BATCH)
             control = read(paths(ds, 0)[0] / f"timing/{ds}/{seed}/isodata.csv")
-            for policy in POLICIES:
+            for policy in policies(root):
                 folder = root / ds / f"fold_0/seed_{seed}" / policy
                 plan = json.loads((folder / "plan.json").read_text())
                 require(all(plan[k] == v for k, v in info.items()), folder)
