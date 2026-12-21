@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader, TensorDataset
+from torch.utils.data import DataLoader, RandomSampler, TensorDataset
 
 from msl.device import resolve_device
 from msl.models.encoders import LATENT_DIM, create_encoder, encoder_spec
@@ -73,14 +73,41 @@ class ClientClassifier(nn.Module):
         return self.classifier(self.encoder(x, lengths))
 
 
-def pretrain_client_encoder(dataset: str, client_payload: dict, client_index: int, device: str | torch.device = "auto"):
+class EqualBatches:
+    """Keep the shuffled epoch intact, distributing the remainder across batches."""
+
+    def __init__(self, sampler, steps):
+        if not 1 <= steps <= len(sampler):
+            raise ValueError("pretraining requires a nonempty batch at every step")
+        self.sampler, self.steps = sampler, steps
+
+    def __iter__(self):
+        indices = list(self.sampler)
+        size, remainder = divmod(len(indices), self.steps)
+        start = 0
+        for i in range(self.steps):
+            end = start + size + int(i < remainder)
+            yield indices[start:end]
+            start = end
+
+    def __len__(self):
+        return self.steps
+
+
+def pretrain_client_encoder(dataset: str, client_payload: dict, client_index: int,
+                            device: str | torch.device = "auto", *, equal_steps: int | None = None):
     cfg = PRETRAIN_CONFIGS[str(dataset)]
     seed = set_client_seed(client_index)
     device = torch.device(device) if isinstance(device, torch.device) else resolve_device(device)
     model = ClientClassifier(dataset, client_payload).to(device)
     generator = torch.Generator()
     generator.manual_seed(seed)
-    loader = DataLoader(_dataset(client_payload), batch_size=cfg.batch_size, shuffle=True, generator=generator)
+    local = _dataset(client_payload)
+    if equal_steps is None:
+        loader = DataLoader(local, batch_size=cfg.batch_size, shuffle=True, generator=generator)
+    else:
+        sampler = EqualBatches(RandomSampler(local, generator=generator), equal_steps)
+        loader = DataLoader(local, batch_sampler=sampler, generator=generator)
     labels = client_payload["labels"].long()
     weight = _class_weights(labels, NUM_CLASSES[dataset], device) if cfg.class_weighting == "inverse_sqrt" else None
     loss_fn = nn.CrossEntropyLoss(weight=weight)

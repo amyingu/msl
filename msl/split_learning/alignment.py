@@ -82,7 +82,7 @@ class SampleIdBinder:
             raise ValueError("fewer common sample IDs than the requested batch size")
         return pools
 
-    def _draw(self, pools):
+    def _targets(self, pools):
         labels = sorted(pools)
         start = self.remainder_cursor % len(labels)
         self.remainder_cursor = (start + 1) % len(labels)
@@ -97,7 +97,11 @@ class SampleIdBinder:
                     targets.append(label)
                     if len(targets) == self.batch_size:
                         break
-        draws = {label: iter(self.rng.sample(pools[label], counts[label])) for label in labels}
+        return targets, counts
+
+    def _draw(self, pools):
+        targets, counts = self._targets(pools)
+        draws = {label: iter(self.rng.sample(pools[label], counts[label])) for label in sorted(pools)}
         return targets, tuple(next(draws[label]) for label in targets)
 
     def _permute(self, ids, targets):
@@ -142,3 +146,71 @@ class SampleIdBinder:
             sequence_lengths=lengths, uploaded_ids=uploads, fusion_ids=orders,
             mask=torch.ones((self.batch_size, len(clients)), dtype=torch.bool, device=device),
         )
+
+
+class LeastUsedIdBinder(SampleIdBinder):
+    """Prefer the least seen common IDs, with ties sampled without replacement.
+
+    By default the original class order and quotas are exact. Strict mode
+    prioritizes lower visit counts across classes, adjusting quotas only if
+    needed. Visits are per training run, including all earlier partner sets.
+    """
+
+    def __init__(self, batch_size, seed, client_ids_by_row, *, strict=False):
+        super().__init__(batch_size, seed, client_ids_by_row)
+        self.strict = strict
+        self.uses = Counter()
+
+    def _draw(self, pools):
+        targets, counts = self._targets(pools)
+        levels = defaultdict(lambda: defaultdict(list))
+        for label, pool in pools.items():
+            for uid in pool:
+                levels[self.uses[uid]][label].append(uid)
+        if self.strict and len(levels) > 1:
+            # At the batch boundary take everything cheaper, nothing more
+            # expensive, then fill ties as close to the original quotas as possible.
+            taken = Counter()
+            for level in sorted(levels):
+                available = Counter({y: len(ids) for y, ids in levels[level].items()})
+                if sum(taken.values()) + sum(available.values()) >= self.batch_size:
+                    break
+                taken.update(available)
+            upper = taken + available
+            # Preserve target positions unless a class must donate slots.
+            kept = Counter()
+            replace = []
+            for i, y in enumerate(targets):
+                if kept[y] < upper[y]:
+                    kept[y] += 1
+                else:
+                    replace.append(i)
+            for y, deficit in (taken - kept).items():
+                for _ in range(deficit):
+                    if not replace:
+                        j = next(j for j in reversed(range(len(targets))) if kept[targets[j]] > taken[targets[j]])
+                        kept[targets[j]] -= 1
+                        replace.append(j)
+                    targets[replace.pop()] = y
+                    kept[y] += 1
+            order = sorted(pools)
+            while replace:
+                for y in order:
+                    if replace and kept[y] < upper[y]:
+                        targets[replace.pop()] = y
+                        kept[y] += 1
+            counts = kept
+        selected = {}
+        for y in sorted(pools):
+            picked = []
+            for level in sorted(levels):
+                pool = levels[level][y]
+                k = min(len(pool), counts[y] - len(picked))
+                if k:
+                    picked.extend(self.rng.sample(pool, k))
+                if len(picked) == counts[y]:
+                    break
+            selected[y] = iter(picked)
+        ids = tuple(next(selected[y]) for y in targets)
+        self.uses.update(ids)
+        return targets, ids
