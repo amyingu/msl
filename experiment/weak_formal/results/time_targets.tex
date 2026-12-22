@@ -1,0 +1,32 @@
+\begin{tabular}{llrrrr}
+\hline
+Dataset & Method & Target & Hits & Mean (s) & Median (s) \\
+\hline
+PAMAP2 & RandomSL & 80\% & 0/3 & -- & -- \\
+ & UpdateCluster-SL & 80\% & 0/3 & -- & -- \\
+ & StatCluster-SL & 80\% & 3/3 & 3810.2 & 3522.8 \\
+ & FedAvg-LF & 80\% & 3/3 & 6012.6 & 6055.1 \\
+ & COOL-inspired & 80\% & 2/3 & 5194.3 & 5194.3 \\
+ & MU-SplitFed & 80\% & 3/3 & 3195.2 & 3041.5 \\
+ & CSFL-G & 80\% & 3/3 & 3660.9 & 3428.5 \\
+ & MSL (Ref-5) & 80\% & 3/3 & 3459.3 & 3266.4 \\
+\hline
+DSADS & RandomSL & 80\% & 3/12 & 977.5 & 961.4 \\
+ & UpdateCluster-SL & 80\% & 0/12 & -- & -- \\
+ & StatCluster-SL & 80\% & 11/12 & 568.7 & 568.2 \\
+ & FedAvg-LF & 80\% & 12/12 & 592.0 & 563.2 \\
+ & COOL-inspired & 80\% & 12/12 & 509.6 & 511.8 \\
+ & MU-SplitFed & 80\% & 9/12 & 412.4 & 394.8 \\
+ & CSFL-G & 80\% & 12/12 & 488.7 & 493.6 \\
+ & MSL (Ref-5) & 80\% & 12/12 & 461.1 & 466.0 \\
+\hline
+CREMA-D & RandomSL & 70\% & 0/15 & -- & -- \\
+ & UpdateCluster-SL & 70\% & 11/15 & 153.5 & 144.3 \\
+ & StatCluster-SL & 70\% & 11/15 & 121.7 & 109.2 \\
+ & FedAvg-LF & 70\% & 8/15 & 148.4 & 135.7 \\
+ & COOL-inspired & 70\% & 12/15 & 155.5 & 150.9 \\
+ & MU-SplitFed & 70\% & 12/15 & 85.4 & 73.5 \\
+ & CSFL-G & 70\% & 11/15 & 108.3 & 100.2 \\
+ & MSL (Ref-5) & 70\% & 12/15 & 108.5 & 97.3 \\
+\hline
+\end{tabular}
