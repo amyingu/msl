@@ -91,6 +91,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  sample_binder: SampleIdBinder | None = None,
                  reference_ids: dict[int, str] | None = None,
                  predicted_partition: dict[str, int] | None = None,
+                 cycle_feedback=None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -129,6 +130,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                 or offload_plans is not None):
             raise ValueError("ordered participation requires one ISODATA client per group per round")
         output = output.with_suffix(".ordered.csv")
+        if output.exists():
+            raise FileExistsError(output)
+    if cycle_feedback is not None:
+        if selection_plan is None or sample_binder is not None:
+            raise ValueError("cycle feedback requires a weak-pairing schedule")
+        output = output.with_suffix(".feedback.csv")
         if output.exists():
             raise FileExistsError(output)
     if early_scores is not None and (selection_plan is None or early_scores):
@@ -283,6 +290,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     for round_index in range(1, int(rounds) + 1):
         ids = (list(selection_plan[round_index - 1]) if selection_plan is not None
                else scheduler.sample_round())
+        if cycle_feedback is not None:
+            ids = list(cycle_feedback.select(round_index))
+            if [groups.get(cid) for cid in ids] != list(range(slot_count)):
+                raise ValueError("invalid feedback tuple")
         if relay:
             relay.prepare(ids)
         if condition in SCHEDULED:
@@ -311,6 +322,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if result is None:
                 raise ValueError(f"scheduled offload skipped at round {round_index}")
             step = result.split
+        if cycle_feedback is not None:
+            cycle_feedback.observe(round_index, ids, step.loss, step.cut_grad_norms)
         if condition in ("mu_splitfed", *SCHEDULED):
             events.append(dict(round=round_index, selected=ids, server_updates=updates if step else 0,
                                client_updates=step.updated_client_ids if step else [],
@@ -324,7 +337,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
-            if predicted_partition is not None:
+            if predicted_partition is not None or cycle_feedback is not None:
                 print(f"{dataset} {condition} seed={seed} round={round_index}/{rounds}", flush=True)
         elif early_scores is not None and round_index < eval_every:
             # Extra held-out probes must not alter aggregation or the next
