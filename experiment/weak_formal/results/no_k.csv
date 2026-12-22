@@ -1,0 +1,151 @@
+dataset,fold,seed,method,true_k,pred_k,count_ok,noise,exact,ari,sklearn,warning,membership
+pamap2,0,101,HDBSCAN,3,3,1,2,0,0.8943027047765202,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 -1 0 0 0 -1 0 0 0 0 0 0
+pamap2,0,101,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+pamap2,0,101,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+pamap2,0,101,MeanShift,3,4,0,0,0,0.9507640067911715,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 3 2 2 2 2 2 2
+pamap2,0,101,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+pamap2,0,202,HDBSCAN,3,3,1,2,0,0.8943027047765202,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 -1 0 0 0 -1 0 0 0 0 0 0
+pamap2,0,202,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+pamap2,0,202,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+pamap2,0,202,MeanShift,3,4,0,0,0,0.9507640067911715,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 3 2 2 2 2 2 2
+pamap2,0,202,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+pamap2,0,303,HDBSCAN,3,3,1,2,0,0.8943027047765202,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 -1 0 0 0 -1 0 0 0 0 0 0
+pamap2,0,303,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+pamap2,0,303,OPTICS,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+pamap2,0,303,MeanShift,3,4,0,0,0,0.9507640067911715,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 3 2 2 2 2 2 2
+pamap2,0,303,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+dsads,0,101,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,0,101,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,0,101,OPTICS,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,0,101,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,0,101,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+dsads,0,202,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,0,202,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,0,202,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,0,202,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,0,202,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,0,303,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+dsads,0,303,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,0,303,OPTICS,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,0,303,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,0,303,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+dsads,1,101,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,1,101,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,1,101,OPTICS,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,1,101,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,1,101,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,1,202,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,1,202,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,1,202,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,1,202,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,1,202,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,1,303,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+dsads,1,303,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,1,303,OPTICS,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,1,303,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,1,303,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+dsads,2,101,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,2,101,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,2,101,OPTICS,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,2,101,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,2,101,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+dsads,2,202,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,2,202,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,2,202,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,2,202,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,2,202,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,2,303,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+dsads,2,303,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,2,303,OPTICS,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,2,303,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,2,303,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+dsads,3,101,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,3,101,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,3,101,OPTICS,3,3,1,0,1,1.0,1.8.0,,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,3,101,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,3,101,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2
+dsads,3,202,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+dsads,3,202,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,3,202,OPTICS,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,3,202,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,3,202,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2 2 2 2 2 0 0 0 0 0 0 0 0 0 0
+dsads,3,303,HDBSCAN,3,3,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2
+dsads,3,303,DBSCAN,3,0,0,30,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+dsads,3,303,OPTICS,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,3,303,MeanShift,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+dsads,3,303,AffinityPropagation,3,3,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 2 2 2 2 2 2 2 2 2 2 1 1 1 1 1 1 1 1 1 1
+cremad,0,101,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,101,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,0,101,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,101,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 2 0 0 0 0 0 0
+cremad,0,101,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,202,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,202,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,0,202,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,202,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 2 0 0 0 0 0 0
+cremad,0,202,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,0,303,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,0,303,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,0,303,OPTICS,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,0,303,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 2 0 0 0 0 0 0
+cremad,0,303,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,1,101,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,101,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,1,101,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,101,MeanShift,2,3,0,0,0,0.8295964125560538,1.8.0,,1 1 1 2 2 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,101,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,1,202,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,202,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,1,202,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,202,MeanShift,2,3,0,0,0,0.8295964125560538,1.8.0,,1 1 1 2 2 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,202,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,303,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,1,303,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,1,303,OPTICS,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,1,303,MeanShift,2,3,0,0,0,0.8295964125560538,1.8.0,,1 1 1 2 2 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,1,303,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,2,101,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,101,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,2,101,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,101,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,101,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,2,202,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,202,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,2,202,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,202,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,202,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,303,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,2,303,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,2,303,OPTICS,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,2,303,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,2,303,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,3,101,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,101,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,3,101,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,101,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,101,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,3,202,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,202,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,3,202,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,202,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,202,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,303,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,3,303,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,3,303,OPTICS,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,3,303,MeanShift,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,3,303,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,4,101,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,101,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,4,101,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,101,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 2 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,101,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,4,202,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,202,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,4,202,OPTICS,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,202,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 2 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,202,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,1 1 1 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,303,HDBSCAN,2,2,1,0,1,1.0,1.8.0,The default value of `copy` will change from False to True in 1.10. Explicitly set a value for `copy` to silence this warning.,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,4,303,DBSCAN,2,0,0,20,0,0.0,1.8.0,,-1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1 -1
+cremad,4,303,OPTICS,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
+cremad,4,303,MeanShift,2,3,0,0,0,0.9045226130653267,1.8.0,,1 1 2 1 1 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0
+cremad,4,303,AffinityPropagation,2,2,1,0,1,1.0,1.8.0,,0 0 0 0 0 0 0 0 0 0 1 1 1 1 1 1 1 1 1 1
