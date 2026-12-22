@@ -85,7 +85,7 @@ def summarize(series):
     return stats
 
 
-def plot(series):
+def plot(series, *, names=NAMES, stem="time_accuracy"):
     plt.rcParams.update({'font.size':9,'pdf.fonttype':42,'axes.spines.right':False,
                          'axes.spines.top':False,'axes.axisbelow':True})
     fig,axes=plt.subplots(3,3,figsize=(12,8.3),sharex='col')
@@ -99,7 +99,7 @@ def plot(series):
         for i,m in enumerate(METHODS):
             group=[p for (d,k,_,_),p in series.items() if (d,k)==(ds,m)]
             x,y=zip(*common_grid(group))
-            opts=dict(color=COLORS[i],ls=STYLES[i],lw=2.0 if m=='cycle' else 1.15,label=NAMES[m])
+            opts=dict(color=COLORS[i],ls=STYLES[i],lw=2.0 if m=='cycle' else 1.15,label=names[m])
             for ax in (top,zoom):
                 line,=ax.step(x,y,where='post',**opts)
                 ax.plot(x[-1],y[-1],'o',color=COLORS[i],ms=3)
@@ -126,7 +126,7 @@ def plot(series):
     fig.legend(handles=handles,loc='lower center',ncol=4,frameon=False)
     fig.tight_layout(rect=(0,.073,1,1))
     for ext in ('pdf','png'):
-        fig.savefig(OUT/('time_accuracy.'+ext),dpi=190)
+        fig.savefig(OUT/(stem+'.'+ext),dpi=190)
     plt.close(fig)
 
 

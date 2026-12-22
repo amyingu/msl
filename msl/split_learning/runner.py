@@ -92,6 +92,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  reference_ids: dict[int, str] | None = None,
                  predicted_partition: dict[str, int] | None = None,
                  cycle_feedback=None,
+                 update_policy=None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -136,6 +137,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         if selection_plan is None or sample_binder is not None:
             raise ValueError("cycle feedback requires a weak-pairing schedule")
         output = output.with_suffix(".feedback.csv")
+        if output.exists():
+            raise FileExistsError(output)
+    if update_policy is not None:
+        if selection_plan is None or cycle_feedback is not None or sample_binder is not None:
+            raise ValueError("update control requires a fixed weak-pairing schedule")
+        output = output.with_suffix(".updates.csv")
         if output.exists():
             raise FileExistsError(output)
     if early_scores is not None and (selection_plan is None or early_scores):
@@ -303,6 +310,10 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             for cid in ids:
                 for params in clients[cid].optimizer.param_groups:
                     params["lr"] = spec["client_lr"] * scale
+        if update_policy is not None:
+            updates = update_policy.select(round_index)
+            if updates not in (1, MU_SERVER_UPDATES):
+                raise ValueError("unprofiled server update count")
         weak = binder.bind([clients[cid] for cid in ids])
         if selection_plan is not None and weak.skipped_no_common_labels:
             raise ValueError(f"ordered training skipped at round {round_index}")
@@ -322,6 +333,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if result is None:
                 raise ValueError(f"scheduled offload skipped at round {round_index}")
             step = result.split
+        if update_policy is not None:
+            update_policy.observe(round_index, ids, step.loss, step.updated_client_ids)
         if cycle_feedback is not None:
             cycle_feedback.observe(round_index, ids, step.loss, step.cut_grad_norms)
         if condition in ("mu_splitfed", *SCHEDULED):
@@ -337,7 +350,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
-            if predicted_partition is not None or cycle_feedback is not None:
+            if predicted_partition is not None or cycle_feedback is not None or update_policy is not None:
                 print(f"{dataset} {condition} seed={seed} round={round_index}/{rounds}", flush=True)
         elif early_scores is not None and round_index < eval_every:
             # Extra held-out probes must not alter aggregation or the next
