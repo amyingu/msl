@@ -13,6 +13,9 @@ class ServerUpdateTest(unittest.TestCase):
             p.observe(i,['a','b'],loss*math.log(10),['a','b'])
         return result
 
+    def test_ten_round_warmup(self):
+        self.assertEqual(self.counts('warm10',[1.]*200),[5]*10+[1]*190)
+
     def test_fixed_counts(self):
         self.assertEqual(self.counts('warm20',[0.]*200),[5]*20+[1]*180)
         self.assertEqual(self.counts('five',[0.]*200),[5]*200)

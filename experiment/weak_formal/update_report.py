@@ -54,7 +54,7 @@ def delta(x,y):
     return y-x
 
 
-def main(pilot=False):
+def main(pilot=False, *, modes=ALL, stem="update"):
     data=curves()
     originals={(r['dataset'],int(r['fold']),int(r['seed'])):r for r in read_csv(OUT/'fast_runs.csv')
                if r['mode']=='ref5'}
@@ -62,14 +62,14 @@ def main(pilot=False):
                for r in read_csv(OUT/'fast_shared_runs.csv') if r['method']=='cycle'}
     rows,checkpoints,sensitivity=[],[],[]
     for (ds,f,s),r in originals.items():
-        if pilot and not (ROOT/ds/str(f)/str(s)/'adaptive/run.json').exists():
+        if pilot and not all((ROOT/ds/str(f)/str(s)/m/'run.json').exists() for m in modes if m!='one'):
             continue
         original=data[ds,'cycle',str(f),str(s)]
         mu=data[ds,'mu_splitfed',str(f),str(s)]
         target=TARGET[ds]
         limit=deadlines[ds,str(f),str(s)]
         first=[]
-        for mode in ALL:
+        for mode in modes:
             if mode=='one':
                 points,count,f1,sha=original,200,float(r['f1']),r['sha256']
             else:
@@ -93,11 +93,11 @@ def main(pilot=False):
                      seconds=points[-1][0],extra_s=points[-1][0]-original[-1][0],mb=r['mb'],curve_sha=sha))
         assert len(set(first))==1,(ds,f,s,first)
     if not pilot:
-        assert len(rows)==120 and len(checkpoints)==2520
+        assert len(rows)==len(modes)*sum(PANELS.values())*len(SEEDS) and len(checkpoints)==21*len(rows)
     folder=ROOT if pilot else OUT
     summary=[]
     for ds in PANELS:
-        for m in ALL:
+        for m in modes:
             values=[r for r in rows if r['dataset']==ds and r['mode']==m]
             if not values:
                 continue
@@ -116,7 +116,7 @@ def main(pilot=False):
             summary.append(result)
     if rows:
         for name,batch in [('summary',summary),('runs',rows),('curves',checkpoints),('targets',sensitivity)]:
-            write_csv(folder/('update_'+name+'.csv'),batch)
+            write_csv(folder/(stem+'_'+name+'.csv'),batch)
         for r in summary:
             print(r['dataset'],r['mode'],r['n'],r['first_s_n'],*(round(r[k] or 0,2) for k in
                 ('first_s','final_acc','gain_pp','budget_acc','steps')))

@@ -17,9 +17,12 @@ ROOT = Path('outputs/weak-updates')
 MODES = ('warm20','five','adaptive')
 
 
+AVAILABLE = (*MODES, 'warm10')
+
+
 class Policy:
     def __init__(self, mode, classes):
-        if mode not in MODES:
+        if mode not in AVAILABLE:
             raise ValueError(mode)
         self.mode=mode
         self.scale=math.log(classes)
@@ -29,7 +32,7 @@ class Policy:
     def select(self,i):
         start=process_time()
         assert i==len(self.events)+1
-        if self.mode=='warm20' and i>20:
+        if (self.mode=='warm20' and i>20) or (self.mode=='warm10' and i>10):
             self.count=1
         if self.mode=='adaptive' and i>1 and i%10==1:
             # Hysteresis based only on the preceding cycle of training batches.
@@ -87,7 +90,7 @@ def run(ds,f,s,mode):
 if __name__=='__main__':
     p=argparse.ArgumentParser()
     p.add_argument('--seeds',type=int,nargs='+',default=SEEDS)
-    p.add_argument('--modes',choices=MODES,nargs='+',default=MODES)
+    p.add_argument('--modes',choices=AVAILABLE,nargs='+',default=MODES)
     args=p.parse_args()
     for s in args.seeds:
         for f in range(max(PANELS.values())):

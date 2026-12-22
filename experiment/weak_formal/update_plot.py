@@ -4,17 +4,24 @@ from experiment.weak_formal.time_accuracy import DATA, OUT, TARGET, common_grid,
 from experiment.weak_formal.update_report import ALL
 
 LABELS=['Ref-5 (one step)','Warm-up (20 rounds)','Five steps','Adaptive','MU-SplitFed']
-COLORS=['#526479','#00776e','#c97522','#bd1d4c','#2566aa']
+STYLES={
+    'one': ('#526479','--'),
+    'warm20': ('#00776e','-'),
+    'warm10': ('#bd1d4c','-'),
+    'five': ('#c97522',':'),
+    'adaptive': ('#bd1d4c','-'),
+    'mu_splitfed': ('#2566aa','-.'),
+}
 
 
-def main():
+def main(*, modes=ALL, labels=LABELS, stem="update"):
     series=defaultdict(list)
-    for r in read_csv(OUT/'update_curves.csv'):
+    for r in read_csv(OUT/(stem+'_curves.csv')):
         series[r['dataset'],r['mode'],r['fold'],r['seed']].append((float(r['seconds']),float(r['accuracy'])))
     for key,p in curves().items():
         if key[1]=='mu_splitfed':
             series[key]=p
-    assert len(series)==150
+    assert len(series)==30*(len(modes)+1)
     plt.rcParams.update({'font.size':9,'pdf.fonttype':42,'axes.spines.right':False,'axes.spines.top':False})
     fig,axes=plt.subplots(3,3,figsize=(11.8,8.2),sharex='col')
     handles=[]
@@ -24,13 +31,14 @@ def main():
         top.set_title(title,fontweight='bold')
         lo=min(p[0][0] for (d,*_),p in series.items() if ds==d)
         hi=max(p[-1][0] for (d,*_),p in series.items() if ds==d)
-        for i,m in enumerate((*ALL,'mu_splitfed')):
+        for i,m in enumerate((*modes,'mu_splitfed')):
             group=[p for (d,k,_,_),p in series.items() if d==ds and k==m]
             x,y=zip(*common_grid(group))
-            opts=dict(color=COLORS[i],label=LABELS[i],lw=1.6,ls=['--','-',':','-','-.'][i])
+            color,style=STYLES[m]
+            opts=dict(color=color,label=labels[i],lw=1.6,ls=style)
             for ax in (top,zoom):
                 line,=ax.step(x,y,where='post',**opts)
-                ax.plot(x[-1],y[-1],marker='o',color=COLORS[i],ms=3)
+                ax.plot(x[-1],y[-1],marker='o',color=color,ms=3)
             if not j:
                 handles.append(line)
             events=sorted(t for p in group if (t:=crossing(p,target)) is not None)
@@ -54,7 +62,7 @@ def main():
     fig.legend(handles=handles,loc='lower center',ncol=5,frameon=False)
     fig.tight_layout(rect=(0,.05,1,1))
     for ext in ('pdf','png'):
-        fig.savefig(OUT/('update_time.'+ext),dpi=180)
+        fig.savefig(OUT/(stem+'_time.'+ext),dpi=180)
     plt.close(fig)
 
 
