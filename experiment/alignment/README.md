@@ -1,5 +1,7 @@
 # 样本级对齐如何影响 ISODATA-MSL
 
+[原始分区复核](ORIGFED.md)比较弱配对下的本地预训练、组内 FedAvg、轮询与全周期调度。
+
 [三因素实验](FACTOR.md)比较样本对齐、客户端调度和组内初始化的组合效果。
 
 分支 `exp/sample-aligned-msl` 从 `80d037c` 建立。原[全周期调度实验](../order/CYCLE.md)及论文默认入口保持原样。下文的“轮询”和“全周期”分别对应 `shuffle` 和 `cycle`。
