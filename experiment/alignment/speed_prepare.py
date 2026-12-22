@@ -18,20 +18,26 @@ from msl.run import write_json
 ROOT = Path("outputs/speed-v1")
 
 
-def roster(ids, cpu):
+MIX = Path("outputs/mix-v1")
+
+
+def roster(ids, cpu, mix=False):
     require(len(set(ids)) == len(ids) == 10, ids)
     order = sorted(ids, key=lambda c: (cpu[c], c))
-    return [sorted(order[:5]), sorted(order[5:])]*2
+    first = [sorted(order[:5]), sorted(order[5:])]
+    if mix:
+        order[4], order[5] = order[5], order[4]
+    return first + [sorted(order[:5]), sorted(order[5:])]
 
 
-def prepare(ds, f, seeds):
+def prepare(ds, f, seeds, mix=False):
     base, _, groups, _, warm, _ = panel(ds, f)
     source = base/"preparation"/ds
     data = torch.load(source/"dataset.pt", map_location="cpu", mmap=True, weights_only=False)
     clients = reconstruct_clients(read(source/"partition.json"), data)
     indexed = {c["client_id"]: (i,c) for i,c in enumerate(clients)}
     for s in seeds:
-        dest = ROOT/ds/f"fold_{f}"/f"seed_{s}"
+        dest = (MIX if mix else ROOT)/ds/f"fold_{f}"/f"seed_{s}"
         if (dest/"ready.json").exists():
             continue
         _, cpu, world, _ = calibration(ds,f,s,base)
@@ -42,7 +48,7 @@ def prepare(ds, f, seeds):
         folder.mkdir(parents=True, exist_ok=True)
         records = {}
         for g, ids in clusters(groups).items():
-            state, info = train(ds,indexed,ids,roster(ids,cpu),None,device)
+            state, info = train(ds,indexed,ids,roster(ids,cpu,mix),None,device)
             path = folder/(ids[0]+".pt")
             require(not path.is_symlink(), path)
             torch.save(dict(client_id=ids[0],state_dict=state),path)
@@ -64,6 +70,7 @@ if __name__=="__main__":
     p.add_argument("ds",choices=PANELS)
     p.add_argument("--fold",type=int,nargs="+")
     p.add_argument("--seed",type=int,nargs="+",choices=SEEDS,default=SEEDS)
+    p.add_argument("--mix", action="store_true")
     args=p.parse_args()
     for fold in args.fold or range(PANELS[args.ds]):
-        prepare(args.ds,fold,args.seed)
+        prepare(args.ds,fold,args.seed,args.mix)

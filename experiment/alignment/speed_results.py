@@ -1,5 +1,7 @@
 """Compare calibrated fast-first rosters with balanced random participation."""
+import argparse
 from statistics import mean
+from experiment.alignment.speed_prepare import MIX
 from collections import defaultdict
 from itertools import product
 from math import isclose
@@ -23,7 +25,7 @@ def waiting(groups, cpu):
     return total
 
 
-def process(ds,f,tables,old):
+def process(ds,f,tables,old,mix=False):
     verified = panel(ds,f)
     warm, manifest = verified[-2:]
     for s in SEEDS:
@@ -33,9 +35,14 @@ def process(ds,f,tables,old):
         keys = dict(dataset=ds,fold=f,seed=s)
         curves = []
         pair = []
-        for arm, path, expected, groups in (
+        sources = [
             ("random5",warm/f"seed_{s}/random5",spec,manifest["arms"]["random5"]),
-            ("speed5",params[4],params[5],meta["groups"])):
+            ("speed5",params[4],params[5],meta["groups"])]
+        if mix:
+            new, _, _, _, _, info = inputs(ds,f,s,verified,True)
+            require(info["world"]==meta["world"],keys)
+            sources.append(("mix5",new[4],new[5],info["groups"]))
+        for arm,path,expected,groups in sources:
             run,curve = check(path,expected)
             require(all(run[k]==ref[k] for k in ("device","torch","gpu","batch_sha256")),path)
             cost = overhead(groups.values(),*cal)
@@ -53,40 +60,48 @@ def process(ds,f,tables,old):
                        steps=sum(h["steps"] for r in groups.values() for h in r["history"]),
                        idle_client_s=waiting(groups,cal[1]),source=str(path),
                        batch_sha256=run["batch_sha256"],curve_sha256=run["curve_sha256"])
-            if arm=="random5":
-                archived = old[ds,f,s]
+            if arm=="random5" or (mix and arm=="speed5"):
+                archived = old[ds,f,s,arm]
                 require(row["curve_sha256"]==archived["curve_sha256"] and all(
                     isclose(row[k],float(archived[k])) for k in ("seconds","mib","accuracy_pct")),path)
             tables["runs"].append(row)
             pair.append(row)
-        a,b = pair
-        require(all(a[k]==b[k] for k in ("joint_examples","steps","mib","extra_mib","batch_sha256")),keys)
-        tables["pairs"].append(dict(**keys,accuracy_pp=b["accuracy_pct"]-a["accuracy_pct"],
-            f1_pp=b["macro_f1_pct"]-a["macro_f1_pct"],saved_s=a["seconds"]-b["seconds"]))
-        for target,streak in product((70,75,80),(1,2)):
-            row = dict(**keys,target_pct=target,streak=streak)
-            for name,series in zip(("first","fedavg"),curves):
-                point = hit(series,target,streak)
-                for k in ("round","seconds","mib"):
-                    row[name+"_"+k] = point[k] if point else None
-            tables["hits"].append(row)
+        b = pair[-1]
+        for i,a in enumerate(pair[:-1]):
+            if mix:
+                keys = dict(keys,reference=a["arm"])
+            require(all(a[k]==b[k] for k in ("joint_examples","steps","mib","extra_mib","batch_sha256")),keys)
+            tables["pairs"].append(dict(**keys,accuracy_pp=b["accuracy_pct"]-a["accuracy_pct"],
+                f1_pp=b["macro_f1_pct"]-a["macro_f1_pct"],saved_s=a["seconds"]-b["seconds"]))
+            for target,streak in product((70,75,80),(1,2)):
+                row = dict(**keys,target_pct=target,streak=streak)
+                for name,series in zip(("first","fedavg"),(curves[i],curves[-1])):
+                    point = hit(series,target,streak)
+                    for k in ("round","seconds","mib"):
+                        row[name+"_"+k] = point[k] if point else None
+                tables["hits"].append(row)
 
 
-def main():
+def main(mix=False):
     tables = defaultdict(list)
-    old = {(r["dataset"],int(r["fold"]),int(r["seed"])):r
+    old = {(r["dataset"],int(r["fold"]),int(r["seed"]),"random5"):r
            for r in read_csv(ROOT.parent/"participation-v1/tables/runs.csv") if r["arm"]=="C"}
+    if mix:
+        old.update({(r["dataset"],int(r["fold"]),int(r["seed"]),"speed5"):r
+                    for r in read_csv(ROOT/"tables/runs.csv") if r["arm"]=="speed5"})
     for ds,n in PANELS.items():
         for f in range(n):
-            process(ds,f,tables,old)
+            process(ds,f,tables,old,mix)
             print("Verified",ds,f,flush=True)
     metrics = ("accuracy_pct","macro_f1_pct","seconds","init_s","idle_client_s","mib")
     tables["summary"] = aggregate(tables["runs"],("dataset","arm"),
         lambda rows: {k:mean(r[k] for r in rows) for k in metrics})
-    tables["targets"] = aggregate(tables["hits"],("dataset","target_pct","streak"),summarize)
+    tables["targets"] = aggregate(tables["hits"],("dataset","target_pct","streak")+(("reference",) if mix else ()),summarize)
     for name,rows in tables.items():
-        write_csv(ROOT/"tables"/f"{name}.csv",rows)
+        write_csv((MIX if mix else ROOT)/"tables"/f"{name}.csv",rows)
 
 
 if __name__=="__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mix", action="store_true")
+    main(parser.parse_args().mix)
