@@ -1,0 +1,7 @@
+dataset,baseline,clusterer,n,identical,accuracy_pp,f1_pp,wins,losses
+pamap2,stat_cluster,ward_sil,3,3,0.0,0.0,0,0
+pamap2,update_cluster,kmeans_sil,3,0,47.86395686437163,50.07107648336081,3,0
+dsads,stat_cluster,ward_sil,12,3,1.725146198830411,1.4970182300469308,7,2
+dsads,update_cluster,kmeans_sil,12,0,52.56578947368421,58.600514240547724,12,0
+cremad,stat_cluster,ward_sil,15,12,0.2040816326530622,0.22587164127264997,2,1
+cremad,update_cluster,kmeans_sil,15,15,0.0,0.0,0,0

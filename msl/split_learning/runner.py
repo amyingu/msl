@@ -90,6 +90,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  selection_plan: tuple[tuple[str, ...], ...] | None = None,
                  sample_binder: SampleIdBinder | None = None,
                  reference_ids: dict[int, str] | None = None,
+                 predicted_partition: dict[str, int] | None = None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -108,6 +109,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         raise ValueError(f"unsupported clients-per-cluster multiplier: {multiplier}")
     dest = Path(source_root) / dataset
     output = Path(results_root) / dataset / condition / f"seed_{seed}.csv"
+    if predicted_partition is not None:
+        if condition not in ("update_cluster", "stat_cluster") or multiplier != 1:
+            raise ValueError("external partition requires a fixed-budget cluster baseline")
+        output = output.with_suffix(".cluster.csv")
+        if output.exists():
+            raise FileExistsError(output)
     if reference_ids is not None:
         if condition != "isodata" or selection_plan is None:
             raise ValueError("custom references require an ordered ISODATA experiment")
@@ -154,7 +161,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     if condition in ROBUST_CONDITIONS:
         method = "robust"
     updates = MU_SERVER_UPDATES if condition == "mu_splitfed" else 1
-    clients_list = _load_clients(dataset, dest, method, device_t, spec)
+    clients_list = _load_clients(dataset, dest, "random" if predicted_partition is not None else method, device_t, spec)
+    if predicted_partition is not None:
+        if predicted_partition.keys() != {c.client_id for c in clients_list}:
+            raise ValueError("partition must include each client")
+        for c in clients_list:
+            c.pred_cluster = predicted_partition[c.client_id]
     if method == "robust" and any(c.pred_cluster < 0 for c in clients_list):
         raise ValueError("cannot schedule an unassigned client")
     clients = {c.client_id: c for c in clients_list}
@@ -193,7 +205,11 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         scheduler = RandomScheduler(sorted(clients), budget, seed)
     else:
         groups = discovered
-        _, budget = scheduling_plan(condition, multiplier, groups)
+        if predicted_partition is None:
+            _, budget = scheduling_plan(condition, multiplier, groups)
+        else:
+            # Fixed 10% participation, independent of the inferred number of groups.
+            budget = max(1, len(clients) // 10)
         slot_count = len(set(groups.values()))
         scheduler = FixedBudgetGroupRoundRobinScheduler(groups, budget, seed)
         if selection_plan is not None:
@@ -308,6 +324,8 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
+            if predicted_partition is not None:
+                print(f"{dataset} {condition} seed={seed} round={round_index}/{rounds}", flush=True)
         elif early_scores is not None and round_index < eval_every:
             # Extra held-out probes must not alter aggregation or the next
             # dropout mask. DataLoader creation can consume the torch RNG.
