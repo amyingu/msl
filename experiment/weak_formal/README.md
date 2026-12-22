@@ -1,5 +1,7 @@
 # 弱配对 MSL 与五种基线的正式对比
 
+最新八方法实验见[重训与复算命令](REPRODUCE.md)、[固定划分结果](FIXED_EIGHT.md)和[多折结果](DECAY_EIGHT.md)。下文保留早期五基线实验。
+
 [论文表格](results/main.tex) · [矢量图](results/comparison.pdf) · [均值和标准差](results/summary.csv) · [各折结果](results/folds.csv) · [逐场景结果](results/runs.csv)
 
 ## 实验设定

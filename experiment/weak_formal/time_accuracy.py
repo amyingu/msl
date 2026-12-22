@@ -85,7 +85,7 @@ def summarize(series):
     return stats
 
 
-def plot(series, *, names=NAMES, stem="time_accuracy"):
+def plot(series, *, names=NAMES, stem="time_accuracy", out=OUT):
     plt.rcParams.update({'font.size':9,'pdf.fonttype':42,'axes.spines.right':False,
                          'axes.spines.top':False,'axes.axisbelow':True})
     fig,axes=plt.subplots(3,3,figsize=(12,8.3),sharex='col')
@@ -126,7 +126,7 @@ def plot(series, *, names=NAMES, stem="time_accuracy"):
     fig.legend(handles=handles,loc='lower center',ncol=4,frameon=False)
     fig.tight_layout(rect=(0,.073,1,1))
     for ext in ('pdf','png'):
-        fig.savefig(OUT/(stem+'.'+ext),dpi=190)
+        fig.savefig(out/(stem+'.'+ext),dpi=190)
     plt.close(fig)
 
 

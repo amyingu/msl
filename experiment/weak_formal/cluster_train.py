@@ -23,7 +23,7 @@ TRAIN_ROOT = Path(os.environ.get("MSL_CLUSTER_TRAIN", ROOT))
 RULES = {("update","kmeans_sil"):"update_cluster", ("input_stats","ward_sil"):"stat_cluster"}
 
 
-def jobs():
+def jobs(*, fixed=False):
     hashes = {(r['dataset'],int(r['fold'])):r for r in read_csv(OUT/'representation_sources.csv')}
     checked = {}
     for r in read_csv(OUT/'representations.csv'):
@@ -31,6 +31,8 @@ def jobs():
         if not method:
             continue
         ds,f,s = r['dataset'],int(r['fold']),int(r['seed'])
+        if fixed and f != 0:
+            continue
         root,source,_ = paths(ds,f)
         panel = source/ds
         if (ds,f) not in checked:

@@ -1,5 +1,7 @@
 """Matched comparison of server decay with the archived seven baselines."""
+import argparse
 from math import isclose
+from pathlib import Path
 from statistics import mean, stdev
 from experiment.weak_formal.time_accuracy import (
     OUT, DATA, TARGET, METHODS, NAMES, curves, crossing, plot, read_csv, write_csv)
@@ -12,7 +14,8 @@ def key(r):
     return r['dataset'], r['method'], r['fold'], r['seed']
 
 
-def main():
+def main(*, fixed=False, out=OUT):
+    stem = 'fixed_eight' if fixed else 'decay_eight'
     series = curves()
     limits = {key(r): float(r['deadline']) for r in read_csv(OUT/'fast_shared_runs.csv')}
     f1 = {key(r): float(r['f1']) for r in read_csv(OUT/'eight_curves.csv') if r['round']=='200'}
@@ -20,11 +23,15 @@ def main():
              for f in range(n) for s in (101,202,303)}
     expected = {(d,m,f,s) for d,f,s in cases for m in METHODS}
     assert len(expected)==240 and expected==series.keys()==limits.keys()==f1.keys()
+    if fixed:
+        series = {k:p for k,p in series.items() if k[2]=='0'}
     seen = set()
     for r in read_csv(OUT/'decay_runs.csv'):
         if r['mode']!='decay':
             continue
         d,f,s = r['dataset'],r['fold'],r['seed']
+        if fixed and f!='0':
+            continue
         k = d,'cycle',f,s
         assert k not in seen
         seen.add(k)
@@ -34,8 +41,14 @@ def main():
         assert isclose(p[-1][1],float(r['final_acc']))
         assert isclose([a for t,a in p if t<=limits[k]][-1],float(r['budget_acc']))
         series[k],f1[k] = p,score
-    assert len(seen)==30
-    plot(series,names=LABELS,stem='decay_eight')
+    assert len(seen)==(9 if fixed else 30)
+    assert len(series)==len(seen)*len(METHODS)
+    report(series, limits, f1, out, stem)
+
+
+def report(series, limits, f1, out, stem):
+    out.mkdir(parents=True, exist_ok=True)
+    plot(series,names=LABELS,stem=stem,out=out)
     runs,summary,pairs = [],[],[]
     tex = [r'\begin{tabular}{llrrrrrr}',r'\hline',
            r'Dataset & Method & Hits & TTA (s) & Budget Acc. & Final Acc. & Macro-F1 & Total (s) \\',r'\hline']
@@ -82,11 +95,15 @@ def main():
                     print(*cells)
                     tex.append(' & '.join(cells)+r' \\')
         tex.append(r'\hline')
-    assert len(runs)==720 and len(summary)==72 and len(pairs)==63
+    assert len(runs)==3*len(series) and len(summary)==72 and len(pairs)==63
     for suffix,rows in [('runs',runs),('summary',summary),('paired',pairs)]:
-        write_csv(OUT/f'decay_eight_{suffix}.csv',rows)
-    (OUT/'decay_eight.tex').write_text('\n'.join(tex+[r'\end{tabular}'])+'\n')
+        write_csv(out/f'{stem}_{suffix}.csv',rows)
+    (out/f'{stem}.tex').write_text('\n'.join(tex+[r'\end{tabular}'])+'\n')
 
 
 if __name__=='__main__':
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--fixed', action='store_true', help='Use only holdout 0 and seeds 101, 202, 303')
+    parser.add_argument('--out',type=Path,default=OUT)
+    args = parser.parse_args()
+    main(fixed=args.fixed, out=args.out)

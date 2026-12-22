@@ -1,0 +1,32 @@
+\begin{tabular}{llrrrrrr}
+\hline
+Dataset & Method & Hits & TTA (s) & Budget Acc. & Final Acc. & Macro-F1 & Total (s) \\
+\hline
+PAMAP2 & RandomSL & 0/3 & -- & 21.99 & 63.78 & 54.40 & 7465.40 \\
+PAMAP2 & UpdateCluster-SL & 0/3 & -- & 21.31 & 40.96 & 39.56 & 6985.99 \\
+PAMAP2 & StatCluster-SL & 3/3 & 3810.18 & 88.27 & 88.82 & 89.63 & 6276.84 \\
+PAMAP2 & FedAvg-LF & 3/3 & 6012.61 & 47.60 & 84.90 & 83.76 & 8111.45 \\
+PAMAP2 & COOL-inspired & 2/3 & 5194.27 & 51.96 & 78.94 & 77.61 & 7351.23 \\
+PAMAP2 & MU-SplitFed & 3/3 & 3195.23 & 81.69 & 78.62 & 80.28 & 6284.89 \\
+PAMAP2 & CSFL-G & 3/3 & 3660.87 & 88.57 & 88.82 & 89.63 & 5719.73 \\
+PAMAP2 & MSL (Warm-20 + decay) & 3/3 & 3074.29 & 89.60 & 89.83 & 90.39 & 4841.92 \\
+\hline
+DSADS & RandomSL & 2/3 & 957.06 & 58.51 & 79.31 & 77.29 & 977.37 \\
+DSADS & UpdateCluster-SL & 0/3 & -- & 25.99 & 27.84 & 20.83 & 903.29 \\
+DSADS & StatCluster-SL & 3/3 & 547.17 & 81.54 & 80.80 & 77.60 & 949.67 \\
+DSADS & FedAvg-LF & 3/3 & 565.06 & 82.53 & 84.01 & 81.42 & 1075.97 \\
+DSADS & COOL-inspired & 3/3 & 479.80 & 83.11 & 84.81 & 83.36 & 923.77 \\
+DSADS & MU-SplitFed & 3/3 & 432.16 & 83.00 & 81.08 & 78.12 & 969.00 \\
+DSADS & CSFL-G & 3/3 & 513.54 & 81.04 & 82.13 & 79.39 & 790.62 \\
+DSADS & MSL (Warm-20 + decay) & 3/3 & 387.90 & 81.55 & 81.65 & 78.33 & 693.04 \\
+\hline
+CREMA-D & RandomSL & 0/3 & -- & 62.92 & 66.90 & 65.06 & 199.64 \\
+CREMA-D & UpdateCluster-SL & 3/3 & 125.02 & 72.64 & 75.55 & 75.52 & 219.57 \\
+CREMA-D & StatCluster-SL & 3/3 & 97.40 & 74.39 & 75.55 & 75.52 & 191.95 \\
+CREMA-D & FedAvg-LF & 3/3 & 130.29 & 71.54 & 74.73 & 74.46 & 208.65 \\
+CREMA-D & COOL-inspired & 3/3 & 123.16 & 71.52 & 76.26 & 76.14 & 227.37 \\
+CREMA-D & MU-SplitFed & 3/3 & 63.41 & 74.62 & 76.35 & 76.22 & 188.27 \\
+CREMA-D & CSFL-G & 3/3 & 84.55 & 74.64 & 75.55 & 75.52 & 166.74 \\
+CREMA-D & MSL (Warm-20 + decay) & 3/3 & 56.54 & 75.01 & 75.16 & 75.26 & 153.69 \\
+\hline
+\end{tabular}
