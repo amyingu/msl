@@ -35,6 +35,8 @@ def replay(ds,f,s,mode,base):
     for i,(event,row) in enumerate(zip(read_csv(directory/'events.csv'),trace,strict=True),1):
         assert i==int(event['round'])==int(row['round']) and event['selected']==row['selected']
         steps=policy.select(i)
+        if mode == 'decay':
+            assert isclose(float(event['server_scale']),policy.server_scale)
         assert steps==int(event['steps']) and isclose(float(row['server_s']),single)
         ids=event['selected'].split()
         policy.observe(i,ids,float(event['loss']),ids)

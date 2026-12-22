@@ -1,4 +1,4 @@
-"""Paired, constant-LR server update schedules with one client update per round."""
+"""Paired server update schedules with one client update per round."""
 import argparse
 import gc
 import json
@@ -17,7 +17,7 @@ ROOT = Path('outputs/weak-updates')
 MODES = ('warm20','five','adaptive')
 
 
-AVAILABLE = (*MODES, 'warm10')
+AVAILABLE = (*MODES, 'warm10', 'decay')
 
 
 class Policy:
@@ -32,7 +32,7 @@ class Policy:
     def select(self,i):
         start=process_time()
         assert i==len(self.events)+1
-        if (self.mode=='warm20' and i>20) or (self.mode=='warm10' and i>10):
+        if (self.mode in ('warm20','decay') and i>20) or (self.mode=='warm10' and i>10):
             self.count=1
         if self.mode=='adaptive' and i>1 and i%10==1:
             # Hysteresis based only on the preceding cycle of training batches.
@@ -41,13 +41,16 @@ class Policy:
                 self.count=1
             elif relative>0.5:
                 self.count=5
+        self.server_scale = 1.
+        if self.mode == 'decay' and i > 20:
+            self.server_scale = .55 + .45 * math.cos(math.pi * (i - 20) / 180)
         self.select_s=process_time()-start
         return self.count
 
     def observe(self,i,ids,loss,updated):
         assert math.isfinite(loss) and ids==updated and len(set(ids))==len(ids)
         self.events.append(dict(round=i,selected=' '.join(ids),steps=self.count,
-                                loss=loss,select_s=self.select_s))
+                                loss=loss,server_scale=self.server_scale,select_s=self.select_s))
 
 
 def run(ds,f,s,mode):

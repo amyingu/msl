@@ -16,6 +16,18 @@ class ServerUpdateTest(unittest.TestCase):
     def test_ten_round_warmup(self):
         self.assertEqual(self.counts('warm10',[1.]*200),[5]*10+[1]*190)
 
+    def test_server_decay(self):
+        p=Policy('decay',10)
+        scales=[]
+        for i in range(1,201):
+            self.assertEqual(p.select(i),5 if i<=20 else 1)
+            p.observe(i,['a'],1.,['a'])
+            scales.append(p.events[-1]['server_scale'])
+        self.assertEqual(scales[:20],[1.]*20)
+        self.assertTrue(all(a>b for a,b in zip(scales[19:],scales[20:])))
+        self.assertAlmostEqual(scales[109],.55)
+        self.assertAlmostEqual(scales[-1],.1)
+
     def test_fixed_counts(self):
         self.assertEqual(self.counts('warm20',[0.]*200),[5]*20+[1]*180)
         self.assertEqual(self.counts('five',[0.]*200),[5]*200)

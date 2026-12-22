@@ -7,6 +7,7 @@ LABELS=['Ref-5 (one step)','Warm-up (20 rounds)','Five steps','Adaptive','MU-Spl
 STYLES={
     'one': ('#526479','--'),
     'warm20': ('#00776e','-'),
+    'decay': ('#bd1d4c','-'),
     'warm10': ('#bd1d4c','-'),
     'five': ('#c97522',':'),
     'adaptive': ('#bd1d4c','-'),

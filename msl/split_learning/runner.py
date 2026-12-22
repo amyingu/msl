@@ -312,6 +312,9 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                     params["lr"] = spec["client_lr"] * scale
         if update_policy is not None:
             updates = update_policy.select(round_index)
+            if hasattr(update_policy, "server_scale"):
+                for params in optimizer.param_groups:
+                    params["lr"] = server_lr * update_policy.server_scale
             if updates not in (1, MU_SERVER_UPDATES):
                 raise ValueError("unprofiled server update count")
         weak = binder.bind([clients[cid] for cid in ids])
