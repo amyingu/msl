@@ -23,7 +23,9 @@ def overhead(records, counts, cpu, world, aggregation_s, *, random_full=False):
     seconds = max(flow(world, 1, initial, "uplink").values()) if initial else 0.
     volume = sum(initial.values())
     examples = 0
-    for i in range(4):
+    lengths = {len(r["history"]) for r in records}
+    require(len(lengths) == 1 and min(lengths) > 0, lengths)
+    for i in range(lengths.pop()):
         sizes = {}
         for r in records:
             h = r["history"][i]
@@ -34,11 +36,12 @@ def overhead(records, counts, cpu, world, aggregation_s, *, random_full=False):
         ready = {c: down[c]+cpu[c] for c in sizes}
         seconds += max(flow(world, i+1, sizes, "uplink", ready).values()) + aggregation_s
         volume += 2*sum(sizes.values())
+    # All schedules start with one local epoch instead of the original five.
     return dict(extra_s=seconds-4*max(cpu.values()), extra_mib=volume/2**20,
                 upload_mib=sum(initial.values())/2**20, joint_examples=examples)
 
 
-def costs(ds, fold, seed, base, manifest):
+def calibration(ds, fold, seed, base):
     info, _, world, _ = plan.inputs(ds, fold, seed)
     root, source, _ = plan.paths(ds, fold)
     counts = {c["client_id"]: len(c["sample_indices"])
@@ -48,14 +51,32 @@ def costs(ds, fold, seed, base, manifest):
                 for r in read_csv(source/ds/"formal_modality.csv")}
     cpu = {c: n/64*profiles[c]["pretrain"]["cycles"]/world.frequency_hz[c]
            for c, n in counts.items()}
+    return counts, cpu, world, info["aggregation_s"]
+
+
+def costs(ds, fold, seed, base, manifest):
+    counts, cpu, world, aggregation_s = calibration(ds, fold, seed, base)
     result = {"5+0": dict(extra_s=0., extra_mib=0., upload_mib=0., joint_examples=0)}
     for arm in ARMS:
         full = arm == "random10"
         rows = manifest["arms"]["first10" if full else arm].values()
-        result[arm] = overhead(rows, counts, cpu, world, info["aggregation_s"], random_full=full)
+        result[arm] = overhead(rows, counts, cpu, world, aggregation_s, random_full=full)
         epochs = 2 if arm.endswith("5") else 4
         require(result[arm]["joint_examples"] == epochs*sum(counts.values()), arm)
     return result
+
+
+def timeline(folder):
+    schedule = read_csv(folder/"rounds.csv")
+    times = [(float(schedule[0]["init_s"]), int(schedule[0]["init_bytes"]))]
+    for i, r in enumerate(schedule, 1):
+        sec, size = times[-1]
+        sec += float(r["round_s"])
+        size += sum(int(float(r[k])) for k in ("up_bytes", "down_bytes", "d2d_bytes"))
+        require(int(r["round"]) == i and size == float(r["cumulative_bytes"])
+                and isclose(sec, float(r["cumulative_s"]), abs_tol=1e-6), folder)
+        times.append((sec, size))
+    return times
 
 
 def panel_tables(ds, fold, tables, archived):
@@ -66,15 +87,7 @@ def panel_tables(ds, fold, tables, archived):
     for seed in SEEDS:
         folder, _, ref, baseline = control(ds, fold, seed, base, groups, catalog)
         runs[seed, "5+0"] = ref, baseline
-        schedule = read_csv(folder/"rounds.csv")
-        times = [(float(schedule[0]["init_s"]), int(schedule[0]["init_bytes"]))]
-        for i, r in enumerate(schedule, 1):
-            sec, size = times[-1]
-            sec += float(r["round_s"])
-            size += sum(int(float(r[k])) for k in ("up_bytes", "down_bytes", "d2d_bytes"))
-            require(int(r["round"]) == i and size == float(r["cumulative_bytes"])
-                    and isclose(sec, float(r["cumulative_s"]), abs_tol=1e-6), folder)
-            times.append((sec, size))
+        times = timeline(folder)
         extra = costs(ds, fold, seed, base, manifest)
         series = {}
         for a in (*ARMS, "5+0"):

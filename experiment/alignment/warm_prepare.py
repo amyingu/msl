@@ -21,13 +21,14 @@ ROOT = Path("outputs/warm-v1")
 ARMS = ("random10","first10","center10","random5","first5","center5")
 
 
-def schedule(ids, ds, f, g, half):
+def schedule(ids, ds, f, g, half, *, rounds=4):
+    require(rounds > 0 and (not half or rounds % 2 == 0), rounds)
     if not half:
-        return [list(ids) for _ in range(4)]
+        return [list(ids) for _ in range(rounds)]
     require(len(ids)==10,ids)
     rng = random.Random(stable_seed("warm-v1",ds,f,g))
     rows = []
-    for _ in range(2):
+    for _ in range(rounds // 2):
         order = rng.sample(sorted(ids),10)
         rows.extend([sorted(order[:5]),sorted(order[5:])])
     return rows
@@ -47,7 +48,7 @@ def first_epoch(ds,pair,device):
     return model.encoder.cpu().state_dict()
 
 
-def train(ds, indexed, ids, rows, state, device):
+def train(ds, indexed, ids, rows, state, device, *, observe=None):
     model = fresh(ds,indexed[ids[0]],device)
     if state is not None:
         model.encoder.load_state_dict(state)
@@ -70,6 +71,8 @@ def train(ds, indexed, ids, rows, state, device):
         for k,t in sums.items():
             common[k].copy_(t.div_(total) if t.is_floating_point() else t)
         history.append(dict(ids=selected,examples=total,steps=steps))
+        if observe is not None:
+            observe(len(history), common)
     model.load_state_dict(common)
     return model.encoder.cpu().state_dict(),dict(state_bytes=payload,encoder_bytes=encoder_size,history=history)
 
