@@ -5,6 +5,13 @@ from experiment.weak_formal.budget import Tracker, deadlines, grid, stop_round, 
 
 
 class TimeBudgetTest(unittest.TestCase):
+    def test_plot_starts_when_each_method_has_all_seeds(self):
+        from experiment.weak_formal.budget import method_curve
+        series = {('d','a',1):[(2,5),(4,9)], ('d','a',2):[(3,7)],
+                  ('d','b',1):[(5,1)]}
+        self.assertEqual(method_curve(series,'d','a',6),[(3,6),(4,8),(6,8)])
+        self.assertEqual(method_curve(series,'d','b',6),[(5,1),(6,1)])
+
     def test_last_complete_cycle(self):
         t = [2,4,8]
         self.assertEqual([stop_round(t,x) for x in (2,3.99,4,7,8)], [0,0,10,10,20])
@@ -139,3 +146,10 @@ class TimeBudgetTest(unittest.TestCase):
                         for p in points:
                             if p['round'] in control:
                                 self.assertEqual(p,control[p['round']])
+
+            path = runner.train_formal('uci_har','isodata',101,root,root/'aggregate','cpu',
+                    rounds=20,eval_every=1,sync_every=10,include_final=True,aggregate_eval=True)
+            self.assertTrue(torch.equal(state,torch.get_rng_state()))
+            for p in validate_formal_csv(path,20,1,include_final=True):
+                if p['round'] in control:
+                    self.assertEqual(p,control[p['round']])

@@ -94,7 +94,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  predicted_partition: dict[str, int] | None = None,
                  cycle_feedback=None,
                  update_policy=None, on_evaluation=None, extension=None,
-                 sync_every=None, include_final=False,
+                 sync_every=None, include_final=False, aggregate_eval=False,
                  early_scores: list[dict] | None = None) -> Path:
     sync_every = eval_every if sync_every is None else sync_every
     if sync_every < 1 or eval_every < 1:
@@ -287,7 +287,14 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
     history = {}
 
     def measure(index):
-        values = evaluate_complete_model(server=server, clients_by_id=clients,
+        panel_clients = clients
+        if aggregate_eval and groups is not None and not relay and index % sync_every:
+            from copy import deepcopy
+            from types import SimpleNamespace
+            panel_clients = {cid: SimpleNamespace(encoder=deepcopy(c.encoder), optimizer=None)
+                             for cid,c in clients.items()}
+            aggregate_predicted_clusters(panel_clients, groups)
+        values = evaluate_complete_model(server=server, clients_by_id=panel_clients,
                                          representative_ids=relay.panel(representative_ids) if relay else representative_ids,
                                          test_payload=test, group_map=groups,
                                          batch_size=spec["batch_size"], device=device_t,

@@ -1,0 +1,16 @@
+{
+  "budgets": {
+    "cremad": 90.0
+  },
+  "targets": {
+    "cremad": [
+      50.0,
+      60.0,
+      65.0,
+      70.0,
+      75.0
+    ]
+  },
+  "eval_every": 1,
+  "aggregate_eval": true
+}

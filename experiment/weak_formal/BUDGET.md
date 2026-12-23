@@ -60,7 +60,7 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
 - 以系统启动为零点，使用已标定的模拟时间轴，包含初始化、规划、计算、通信和同步，排除测试时间。设定的秒数不控制本机 GPU 的实际运行时长。输入来自 extra_curves.csv，原三数据集多折使用 eight_curves.csv、fast_shared_runs.csv 和 decay_curves.csv 等归档。改动网络、硬件、调度或学习策略后需要重新生成时间轴。
 - auto 在同一数据集的全部方法和种子中取最早完成第 200 轮的时间。手动训练预算必须是大于最晚初始化时间的有限秒数，不受 200 轮上限约束。只有 --replay 仍受归档长度限制。旧实验按场景给不同截止点，本表按数据集共用一个截止点。
 - 默认按完整同步周期评估。若本次运行的第 200 轮晚于截止点，选择不超预算的最后一个评估点。若更早完成，则在线模拟后续轮次。第 0 轮也计入，未够一个周期只保留初始模型。保持原学习率曲线，不随预算压缩。使用 --eval-every 1 可以精确到单轮。
-- 相同横轴范围从最晚初始化时刻到统一截止点。每个时刻先取每次运行最近已评估的模型，再计算准确率均值。允许回落，不插值，不将截止点当成新的测量。图前已发生的命中仍记录。PAMAP2 共同窗口仅约 82 秒，其中种子 303 的四种方法赶不上首次同步。因此建议同时展示首次达标表和[完整训练曲线](results/extra_time.pdf)。
+- 各方法从本方法全部种子和划分就绪时起绘，截止点统一。每个时刻先取每次运行最近已评估的模型，再计算准确率均值。允许回落，不插值，不将截止点当成新的测量。图前已发生的命中仍记录。PAMAP2 共同窗口仅约 82 秒，其中种子 303 的四种方法赶不上首次同步。因此建议同时展示首次达标表和[完整训练曲线](results/extra_time.pdf)。
 - TTA 表示第一次测得准确率大于等于目标的时刻，控制台实时打印目标、轮次、模拟秒和实测值。一次跨过多个目标时记录相同时间。达标不触发早停。未命中记空值，仅对成功运行求平均和中位数，需同时比较命中数。不同阈值的命中集合可能不同。阈值单位为百分数，各数据集默认设置见 [config.json](results/budget/auto/config.json)。
 
 |文件|用途|
@@ -70,7 +70,8 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
 |summary.csv|预算精度均值、样本标准差和平均完成轮次|
 |targets.csv|每次每个目标的命中标记、轮次、秒数和当时精度|
 |tta.csv、tta.tex、tta_wide.tex|达标统计及两种 LaTeX 表格，宽表单元格为平均秒数和命中数|
-|grid.csv、budget.pdf、budget_zoom.pdf|共同时间网格和全景、放大图|
+|grid.csv|所有方法共同可用的时间网格，便于按时间比较|
+|method_grid.csv、budget.pdf、budget_zoom.pdf|按方法起绘的均值数据和全景、放大图|
 
 ## 自定义评估间隔
 
@@ -79,7 +80,7 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
 - 评估轮次为 0、N、2N 等。固定 200 轮模式始终评估末轮。预算模式取截止时间内最后一个完整评估点，例如预算可完成 17 轮，N=1、3、5、10 时分别取 17、15、15、10 轮。延长到第 200 轮之后仍沿用同一频率。多目标达标记录使用全部这些观测点。
 - 模型聚合独立保持每 10 轮一次，同步轮先聚合再评估。额外评估不触发聚合。分割学习的轮间精度由当时的服务器和固定测试代表客户端的本地编码器测得，此时同组客户端权重可能不同。测试集不用于调度、学习率和提前停止。计时仍排除评估，逐轮测试会增加真实 GPU 与墙钟开销。
 - 细粒度评估需要本地逐轮时延、标定文件和 decay/events.csv。按每轮成本分配归档中每个十轮时间段，保证同步点时间不变。KU-HAR 的两个新分组对照会重新回放调度成本，CPU 耗时可能有小幅波动。准确率必须重新训练实测。
-- 预算图 budget.pdf 和 budget_zoom.pdf 用阶梯表示当时已发布的结果。budget_lines.pdf 和 budget_lines_zoom.pdf 用直线连接观察点，便于读图。连线中间的数值不用于计算达标时间。预算图仅显示所有方法、种子均已完成初始化的共同时间段，首次命中可早于该窗口。
+- 预算图 budget.pdf 和 budget_zoom.pdf 用阶梯表示当时已发布的结果。budget_lines.pdf 和 budget_lines_zoom.pdf 用直线连接观察点，便于读图。连线中间的数值不用于计算达标时间。单次运行的首次命中可能早于该方法的均值曲线起点。
 - 对比不同评估频率时，预算内最后可评估轮次可能不同。验证不改变训练应比较相同轮次的精度。论文主表应在所有方法上使用相同评估频率，另保留同步点对照。
 
 ## 超出归档后的训练
@@ -122,3 +123,27 @@ CREMA-D 固定划分，单种子 303，预算 260 模拟秒。调用与命令行
 ```bash
 python -m experiment.weak_formal.compare_interval outputs/check-eval/budget_train_fixed_eval1
 ```
+
+## 固定代表与临时聚合评估
+
+沿用上面的 CREMA-D 90 秒命令生成固定代表结果，再运行以下命令。
+
+```bash
+python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
+  --budget 90 --eval-every 1 --aggregate-eval --targets cremad=50,60,65,70,75 \
+  --out outputs/check-eval 2>&1 | tee outputs/time-study/cremad-aggregate.log
+python -m experiment.weak_formal.compare_aggregation outputs/check-eval/budget_train_fixed_eval1_aggregate
+```
+
+- 固定代表使用当前服务器与各固定测试代表的本地编码器。临时聚合在两次正式同步之间复制每个客户端的编码器，在副本上调用相同的组内平均函数。只平均同组同名且形状和类型兼容的浮点张量，保留本地不兼容层与非浮点缓冲区。随后使用相同代表和服务器测试，丢弃副本。第 0 轮同用原始初始化，每 10 轮正式同步后直接测量。
+- 此开关适用于 MSL、MU-SplitFed、CSFL-G、StatCluster-SL、UpdateCluster-SL。RandomSL 无可用分组，FedAvg-LF 与 COOL-inspired 使用各自的联邦更新和评估流程，三者作为不变对照。训练用真实参数及优化器均不接收临时平均结果。
+- 模拟器可访问所有编码器，临时聚合属于离线诊断。时间预算不包含收集额外编码器或运行测试的费用。若在设备上实时部署，需要额外计入通信与计算。首次达标时间描述在该评估方式下首次观测到的表现，不能用于声称临时聚合加速了训练。
+- [完整对照](results/budget/cremad90_aggregate/comparison.csv)中的 delta_pp 为临时聚合减固定代表的预算终点均值差。mean_abs_pp 和 max_abs_pp 统计全部非同步检查点的绝对差，单位均为百分点。[多目标达标时间](results/budget/cremad90_aggregate/targets_comparison.csv)对每个种子单独判定，均值仅含成功种子。比较脚本读取归档的固定代表结果，验证逐轮时间、全部同步点及不变对照后输出报告。
+
+### CREMA-D 结果
+
+24 次运行的 1,034 个检查点时间一致，含初始化的 115 个同步或初始检查点精度一致。三种不变对照逐轮一致。90 秒时，MSL 从 74.77% 变为 74.39%，MU-SplitFed 从 74.36% 变为 74.30%，两者差距按未舍入结果从 0.41 缩至 0.09 个百分点。两种评估下首次达到 70% 的三种子平均时间均为 MSL 52.70 秒、MU-SplitFed 56.23 秒。单一数据集和三个种子不足以证明终点优势稳定。
+
+MSL 的 251 个非同步轮次中，与上一轮精度相同的次数由 32 降至 21（fixed_flat、aggregate_flat）。两方案逐点绝对差平均 0.23 个百分点。曲线中仍然存在平台段。建议以固定代表作为当前协议的主结果，临时聚合作为评估方式敏感性分析。
+
+[评估方式局部对照](results/budget/cremad90_aggregate/comparison.pdf) · [固定代表全景](results/budget/cremad90_eval1/budget_lines.pdf) · [临时聚合全景](results/budget/cremad90_aggregate/budget_lines.pdf) · [临时聚合逐轮记录](results/budget/cremad90_aggregate/checkpoints.csv)

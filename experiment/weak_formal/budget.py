@@ -224,20 +224,31 @@ def grid(series,deadline):
         yield t,{k:p[bisect_right(p,(t,float('inf')))-1][1] for k,p in series.items()}
 
 
+def method_curve(series,d,m,end):
+    runs = {k:p for k,p in series.items() if k[:2]==(d,m)}
+    return [(t,mean(values.values())) for t,values in grid(runs,end)]
+
+
 def plot(root,series,limits):
     n = len(limits)
     cols = min(2,n)
     rows = (n+cols-1)//cols
     fig,axes = plt.subplots(rows,cols,figsize=(7*cols,4*rows+1),squeeze=False)
-    points = []
+    points, curves_by_method = [], []
     for ax,(d,end) in zip(axes.flat,limits.items()):
         g = list(grid({k:p for k,p in series.items() if k[0]==d},end))
+        start = end
         for m in METHODS:
-            x = [t for t,_ in g]
-            y = [mean(v for k,v in values.items() if k[1]==m) for _,values in g]
-            points.extend(dict(dataset=d,method=m,seconds=t,accuracy=a) for t,a in zip(x,y))
+            # Preserve the common grid for paired comparisons at identical times.
+            points.extend(dict(dataset=d,method=m,seconds=t,
+                               accuracy=mean(v for k,v in values.items() if k[1]==m))
+                          for t,values in g)
+            curve = method_curve(series,d,m,end)
+            curves_by_method.extend(dict(dataset=d,method=m,seconds=t,accuracy=a) for t,a in curve)
+            x,y = zip(*curve)
+            start = min(start,x[0])
             ax.step(x,y,where='post',markevery=[len(x)-1],**style(m))
-        ax.set(xlim=(x[0],end),ylim=(0,100),xlabel='Simulated time including startup (s)',
+        ax.set(xlim=(start,end),ylim=(0,100),xlabel='Simulated time including startup (s)',
                ylabel='Mean test accuracy (%)',title=f'{NAMES[d]}   |   {end:.2f} s')
         ax.grid(alpha=.22)
     for ax in list(axes.flat)[n:]:
@@ -251,16 +262,9 @@ def plot(root,series,limits):
         ax.set_ylim(*WINDOWS[d][1][2:])
     for ext in ('pdf','png'):
         fig.savefig(root/f'budget_zoom.{ext}',dpi=175)
-    # Connect only this method's published means. Other methods' timestamps
-    # must not introduce artificial horizontal segments into the line view.
-    for ax,d in zip(axes.flat,limits):
-        for m,line in zip(METHODS, ax.lines, strict=True):
-            observed = {t for k,p in series.items() if k[0]==d and k[1]==m for t,_ in p}
-            x,y = line.get_data()
-            keep = [i for i,t in enumerate(x) if t in observed or i in (0,len(x)-1)]
+    for ax in axes.flat:
+        for line in ax.lines:
             line.set_drawstyle('default')
-            line.set_data([x[i] for i in keep],[y[i] for i in keep])
-            line.set_markevery([len(keep)-1])
     for ext in ('pdf','png'):
         fig.savefig(root/f'budget_lines_zoom.{ext}',dpi=175)
     for ax in list(axes.flat)[:n]:
@@ -269,6 +273,7 @@ def plot(root,series,limits):
         fig.savefig(root/f'budget_lines.{ext}',dpi=175)
     plt.close(fig)
     write_csv(root/'grid.csv',points)
+    write_csv(root/'method_grid.csv',curves_by_method)
 
 
 def run(args,train):
@@ -290,10 +295,14 @@ def run(args,train):
     root = args.out/('budget_'+mode+('_all' if args.all_folds else '_fixed'))
     if args.eval_every!=10:
         root = root.with_name(f'{root.name}_eval{args.eval_every}')
+    if args.aggregate_eval:
+        root = root.with_name(root.name+'_aggregate')
     root.mkdir(parents=True,exist_ok=True)
     config = dict(budgets=limits,targets={d:list(levels[d]) for d in datasets})
     if args.eval_every!=10:
         config['eval_every'] = args.eval_every
+    if args.aggregate_eval:
+        config['aggregate_eval'] = True
     manifest = root/'config.json'
     if manifest.exists() and json.loads(manifest.read_text())!=config:
         raise ValueError('Different budgets or targets. Choose another --out directory.')
@@ -312,7 +321,7 @@ def run(args,train):
             tracker.deadline = end
             extending = end>times[-1]
             train(k,root,args.device,rounds,clusters,plans,tracker,
-                  extend_to=end if extending else None)
+                  extend_to=end if extending else None, aggregate_eval=args.aggregate_eval)
             if extending:
                 rounds = tracker.last_round()
         last = tracker.rows[-1]

@@ -46,7 +46,7 @@ def inputs(fixed):
     return clocks, limits, clusters, plans
 
 
-def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, extend_to=None):
+def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, extend_to=None, aggregate_eval=False):
     d,m,f,s = k
     source = paths(d,int(f))[1]
     if d=='kuhar' and m in ('cycle','mu_splitfed','csfl_g'):
@@ -102,6 +102,7 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
     fn = train_federated if method in FEDERATED_METHODS else train_formal
     if fn is train_formal and on_evaluation:
         opts['sync_every'] = 10
+        opts['aggregate_eval'] = aggregate_eval
     print('TRAIN', *k, flush=True)
     with TemporaryDirectory(dir=dest) as tmp:
         result = fn(d,method,int(s),source,Path(tmp),device,rounds=rounds,eval_every=interval,**opts)
@@ -132,11 +133,13 @@ def main():
     from experiment.weak_formal import budget
     parser.add_argument('--eval-every',type=int,default=10,metavar='N',
                         help='Evaluate every N rounds, keeping synchronization at 10 rounds')
+    parser.add_argument('--aggregate-eval', action='store_true',
+                        help='Evaluate copies with temporary cluster averaging between sync rounds')
     budget.options(parser)
     args = parser.parse_args()
     if args.eval_every<1:
         parser.error('--eval-every must be positive')
-    if args.eval_every!=10 and (args.replay or args.smoke):
+    if (args.aggregate_eval or args.eval_every!=10) and (args.replay or args.smoke):
         parser.error('Custom evaluation requires training. Omit --replay and --smoke.')
     if args.budget or args.replay or args.datasets:
         if args.datasets and not (args.budget or args.replay):
@@ -154,6 +157,8 @@ def main():
     stem = 'decay_eight' if args.all_folds else 'fixed_eight'
     if args.eval_every!=10:
         stem += f'_eval{args.eval_every}'
+    if args.aggregate_eval:
+        stem += '_aggregate'
     root = args.out/('smoke' if args.smoke else stem)
     goals = budget.targets(args.targets)
     series, scores, hits = {}, {}, []
@@ -161,7 +166,7 @@ def main():
         if args.smoke and (k[2]!='0' or int(k[3])!=SEEDS[0]):
             continue
         tracker = None if args.smoke else budget.Tracker(k,times,goals[k[0]],args.eval_every)
-        rows = train(k,root,args.device,2 if args.smoke else 200,clusters,plans,tracker)
+        rows = train(k,root,args.device,2 if args.smoke else 200,clusters,plans,tracker,aggregate_eval=args.aggregate_eval)
         if tracker:
             hits.extend(tracker.save(root))
         if tracker:
