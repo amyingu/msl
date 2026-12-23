@@ -53,12 +53,20 @@ class Policy:
                                 loss=loss,server_scale=self.server_scale,select_s=self.select_s))
 
 
+def initial_curve(ds,f,s,archive):
+    if ds=='kuhar':
+        return FAST/ds/str(f)/'control'/ds/'isodata'/f'seed_{s}.csv'
+    if ds in ('uci_har','mhealth'):
+        return paths(ds,f)[0]/'training/M1'/ds/'isodata'/f'seed_{s}.csv'
+    return archive/'curve.csv'
+
+
 def run(ds,f,s,mode):
     dest=ROOT/ds/str(f)/str(s)/mode
     if (dest/'run.json').exists():
         assert digest(dest/'curve.csv')==json.loads((dest/'run.json').read_text())['curve_sha']
         return
-    if ds!='pamap2':
+    if ds not in ('pamap2','uci_har','mhealth'):
         activate(ds,f)
     gc.collect()
     torch.cuda.empty_cache()
@@ -70,7 +78,7 @@ def run(ds,f,s,mode):
     panel=FAST/ds/str(f)
     row=next(r for r in read_csv(panel/'discovery.csv') if int(r['seed'])==s)
     groups=json.loads(row['groups'])
-    source=paths(ds,f)[1]
+    source=panel/'balanced' if ds=='kuhar' else paths(ds,f)[1]
     archive=CYCLE/ds/f'fold_{f}'/f'seed_{s}'/'cycle'
     selected,sig=selection(archive,ds,f,s,'cycle',groups)
     policy=Policy(mode,NUM_CLASSES[ds])
@@ -80,7 +88,7 @@ def run(ds,f,s,mode):
         result=train_formal(ds,'isodata',s,source,Path(tmp),'cuda',selection_plan=selected,
                             update_policy=policy)
         points=validate_formal_csv(result)
-        assert points[0]==validate_formal_csv(archive/'curve.csv')[0]
+        assert points[0]==validate_formal_csv(initial_curve(ds,f,s,archive))[0]
         write_csv(dest/'curve.csv',points)
     assert len(policy.events)==200
     write_csv(dest/'events.csv',policy.events)

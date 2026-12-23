@@ -19,12 +19,12 @@ CONFIG = dict(policy="cycle", period=10, nominal_fading_power=1.0, version=1)
 
 def minimum_cover(queues, scores):
     """Minimum-cost partition into tuples containing one member per group."""
-    if len(queues) not in (2, 3):
-        raise ValueError("expect two or three groups")
+    if len(queues) not in (2, 3, 4):
+        raise ValueError("expect two to four groups")
     n = len(queues[0])
     clients = [c for q in queues for c in q]
     if not n or any(len(q) != n for q in queues) or len(set(clients)) != len(clients):
-        raise ValueError("expect two or three disjoint, equally sized queues")
+        raise ValueError("expect two to four disjoint, equally sized queues")
     tuples = list(product(*queues))
     cost = np.array([scores[key] for key in tuples], dtype=float)
     if not np.isfinite(cost).all() or (cost < 0).any():
@@ -33,7 +33,7 @@ def minimum_cover(queues, scores):
         rows, cols = linear_sum_assignment(cost.reshape(n, n))
         chosen = [tuples[i*n+j] for i, j in zip(rows, cols, strict=True)]
     else:
-        # One binary variable per triple. Exactly one chosen incident triple per client.
+        # One binary variable per tuple. Exactly one chosen incident tuple per client.
         incidence = np.zeros((len(clients), len(tuples)))
         positions = {c: i for i, c in enumerate(clients)}
         for j, key in enumerate(tuples):
@@ -59,7 +59,7 @@ def minimum_cover(queues, scores):
 def build(groups, stages, batches, world, batch_size):
     """Use unit fading power as a static predictor. No sampled fade is accessed."""
     queues = [sorted(c for c in groups if groups[c] == g) for g in sorted(set(groups.values()))]
-    if len(queues) not in (2, 3) or any(len(q) != CONFIG["period"] for q in queues):
+    if len(queues) not in (2, 3, 4) or any(len(q) != CONFIG["period"] for q in queues):
         raise ValueError("unsupported rotation dimensions")
     nominal = {1: dict.fromkeys(groups, CONFIG["nominal_fading_power"])}
     forecast = replace(world, uplink_fading_power=nominal, downlink_fading_power=nominal)

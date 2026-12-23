@@ -17,7 +17,7 @@ CPU = 8
 
 
 def inputs(ds,f):
-    if ds!='pamap2':
+    if ds not in ('pamap2','uci_har','mhealth'):
         activate(ds,f)
     root=paths(ds,f)[1]/ds
     part=json.loads((root/'partition.json').read_text())
@@ -53,17 +53,23 @@ def main():
         if prev!=(ds,f):
             data,cycles=inputs(ds,f)
             prev=ds,f
-        ids=list(data[m])
-        order=Random(s).sample(range(len(ids)),len(ids))
-        start=process_time()
-        x=standardize_fingerprints(np.stack(list(data[m].values())))[0]
-        a=compact(x)
-        labels=predict(ds,a[order],'ward_sil' if m=='stat_cluster' else 'kmeans_sil',s)
-        elapsed=process_time()-start
-        assert canonicalize_groups({ids[i]:int(k) for i,k in zip(order,labels,strict=True)})==g
-        export_json(ROOT/'cost'/ds/str(f)/str(s)/(m+'.json'),
-                    dict(cycles=cycles[m],server=elapsed,dim=x.shape[1],groups=g))
-        print(ds,f,s,m,elapsed,flush=True)
+        measured=measure(ds,f,s,m,data,cycles)
+        assert measured==g
+        print(ds,f,s,m,flush=True)
+
+
+def measure(ds,f,s,m,data,cycles):
+    ids=list(data[m])
+    order=Random(s).sample(range(len(ids)),len(ids))
+    start=process_time()
+    x=standardize_fingerprints(np.stack(list(data[m].values())))[0]
+    a=compact(x)
+    labels=predict(ds,a[order],'ward_sil' if m=='stat_cluster' else 'kmeans_sil',s)
+    elapsed=process_time()-start
+    groups=canonicalize_groups({ids[i]:int(k) for i,k in zip(order,labels,strict=True)})
+    export_json(ROOT/'cost'/ds/str(f)/str(s)/(m+'.json'),
+                dict(cycles=cycles[m],server=elapsed,dim=x.shape[1],groups=groups))
+    return groups
 
 
 if __name__=='__main__':

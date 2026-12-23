@@ -20,7 +20,7 @@ ROOT=Path('outputs/weak-fast')
 def panel(key):
     ds,f,cpu=key
     os.sched_setaffinity(0,{cpu})
-    if ds!='pamap2':
+    if ds not in ('pamap2','uci_har','mhealth'):
         activate(ds,f)
     src=paths(ds,f)[1]/ds
     part=json.loads((src/'partition.json').read_text())

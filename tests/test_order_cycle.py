@@ -43,9 +43,9 @@ class CycleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extend.snapshot(base, root)
 
-    def test_cover_matches_exhaustive_two_and_three_groups(self):
+    def test_cover_matches_exhaustive_two_to_four_groups(self):
         rng = random.Random(508)
-        for count, n in product((2, 3), range(1, 5)):
+        for count, n in product((2, 3, 4), range(1, 5)):
             groups = [[(g, i) for i in range(n)] for g in range(count)]
             for _ in range(4):
                 scores = {k: rng.random() for k in product(*groups)}

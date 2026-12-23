@@ -5,7 +5,7 @@ from math import isclose
 from statistics import mean,median
 
 from experiment.weak_formal.time_accuracy import OUT, TARGET, curves, crossing, read_csv, write_csv
-from experiment.weak_formal.update_train import (ROOT, MODES, PANELS, CYCLE, SEEDS, Policy, activate,
+from experiment.weak_formal.update_train import (initial_curve, ROOT, MODES, PANELS, CYCLE, SEEDS, Policy, activate,
     NUM_CLASSES, paths, digest, validate_formal_csv)
 
 ALL=('one',*MODES)
@@ -23,11 +23,11 @@ def replay(ds,f,s,mode,base):
     single=profile['isodata']['seconds']
     multi=profile['mu_splitfed']['seconds']
     assert multi>single
-    if ds!='pamap2':
+    if ds not in ('pamap2','uci_har','mhealth'):
         activate(ds,f)
     policy=Policy(mode,NUM_CLASSES[ds])
     points=validate_formal_csv(directory/'curve.csv')
-    assert points[0]==validate_formal_csv(folder/'curve.csv')[0]
+    assert points[0]==validate_formal_csv(initial_curve(ds,f,s,folder))[0]
     elapsed=base[0][0]
     result=[(elapsed,base[0][1])]
     count=0

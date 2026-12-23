@@ -55,7 +55,7 @@ def jobs(*, fixed=False):
 def train(args):
     job,device,smoke = args
     ds,f,s,method,groups,reuse,curve = job
-    if ds!='pamap2':
+    if ds not in ('pamap2','uci_har','mhealth'):
         activate(ds,f)
     start=time.monotonic()
     if smoke:

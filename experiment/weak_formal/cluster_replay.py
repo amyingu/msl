@@ -14,10 +14,10 @@ from msl.protocol import NUM_CLASSES
 from msl.split_learning.scheduling import FixedBudgetGroupRoundRobinScheduler
 
 
-def replay(job):
+def replay(job, *, assignments_file=None):
     ds,f,s,m,g,reuse,_=job
     root,source,_=paths(ds,f)
-    info,stages,world,_=inputs(ds,f,s)
+    info,stages,world,_=inputs(ds,f,s,assignments_file=assignments_file)
     data=load(ROOT/'cost'/ds/str(f)/str(s)/(m+'.json'))
     assert data['groups']==g
     payload=group_payloads(SimpleNamespace(source=source,dataset=ds),g)

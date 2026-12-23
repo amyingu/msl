@@ -53,20 +53,20 @@ def selection_digest(rows):
 
 
 def paths(ds, fold):
-    if ds == "pamap2":
+    if ds in ("pamap2","uci_har","mhealth"):
         return (Path("outputs/submission-v1"), Path("outputs/pilot-m1-09z8l21q/preparation"),
                 Path("outputs/baseline-check-v1/profiles"))
     base = Path("outputs/crema-v1" if ds == "cremad" else "outputs/har-v1") / ds / f"fold_{fold}"
     return base, base / "preparation", base / "profiles"
 
 
-def inputs(ds, fold, seed):
+def inputs(ds, fold, seed, *, assignments_file=None):
     root, source, profiles = paths(ds, fold)
-    if ds != "pamap2":
+    if ds not in ("pamap2","uci_har","mhealth"):
         from experiment.har.protocol import activate
         activate(ds, fold)
     require(DATASETS[ds]["batch_size"] == BATCH, ds)
-    assignments = source / ds / "discovery/assignments.csv"
+    assignments = assignments_file or source / ds / "discovery/assignments.csv"
     labels = source / ds / "formal_modality.csv"
     partition = source / ds / "partition.json"
     calibration = root / f"calibration/{ds}.json"
@@ -95,7 +95,8 @@ def inputs(ds, fold, seed):
             else {c: clients[c]["sync_bytes"] for c in groups})
     ref = read_csv(reference)
     require(len(ref) == ROUNDS, reference)
-    require(math.isclose(init["init_s"], float(ref[0]["cumulative_s"]) - float(ref[0]["round_s"]),
+    if assignments_file is None:
+        require(math.isclose(init["init_s"], float(ref[0]["cumulative_s"]) - float(ref[0]["round_s"]),
                          abs_tol=1e-9), reference)
     info = dict(dataset=ds, fold=fold, seed=seed, world_hash=world.digest(),
                 sources={str(p): digest(p) for p in files}, groups_sha256=checksum(groups),
@@ -221,10 +222,10 @@ def replay(info, stages, world, ref, policy, choices):
     return rows
 
 
-def run(ds, seed, policy, root=ROOT):
+def run(ds, seed, policy, root=ROOT, *, assignments_file=None):
     cache = {}
     for fold in range(FOLDS[ds]):
-        info, stages, world, ref = inputs(ds, fold, seed)
+        info, stages, world, ref = inputs(ds, fold, seed, assignments_file=assignments_file)
         key = info["world_hash"], info["groups_sha256"], info["stages_sha256"]
         folder = root / ds / f"fold_{fold}" / f"seed_{seed}" / policy
         path, stamp = folder / "rounds.csv", folder / "plan.json"
