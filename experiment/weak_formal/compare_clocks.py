@@ -13,7 +13,6 @@ from experiment.weak_formal.clocks import rebase
 def main(root):
     dest = OUT/'clocks'
     raw = archived(NAMES,False)
-    paired, hits, endpoints = [],[],[]
     clocks = {}
     for clock in ('training','end-to-end'):
         series,_ = rebase(raw,clock)
@@ -32,6 +31,12 @@ def main(root):
         for name in ('summary.csv','runs.csv','startup.csv','targets.csv','tta.csv','tta_wide.tex',
                      'config.json','budget_lines.pdf','budget_lines_zoom.pdf','budget.pdf'):
             copyfile(src/name,folder/name)
+    paired_tables(dest,clocks,10)
+
+
+def paired_tables(dest,clocks,interval):
+    paired, hits, endpoints = [],[],[]
+    raw = clocks['training']
     for d in NAMES:
         for m in METHODS:
             keys = [k for k in raw if k[:2]==(d,m)]
@@ -41,7 +46,7 @@ def main(root):
                 for k in keys:
                     i = next((j for j,(_,a) in enumerate(raw[k]) if a>=target),None)
                     row = dict(dataset=d,method=m,seed=k[3],target=target,
-                               first_round=10*i if i is not None else None)
+                               first_round=interval*i if i is not None else None)
                     for clock,data in clocks.items():
                         row[clock] = data[k][i][0] if i is not None else None
                     hits.append(row)
@@ -59,7 +64,7 @@ def main(root):
             x,y = zip(*method_curve(subset,'cremad',m,90))
             ax.plot(x,y,markevery=[-1],**style(m))
             endpoints.append(dict(clock=clock,method=LABELS[m],accuracy=y[-1],
-                                  mean_round=mean(10*max(i for i,(t,_) in enumerate(p) if t<=90)
+                                  mean_round=mean(interval*max(i for i,(t,_) in enumerate(p) if t<=90)
                                                   for p in subset.values())))
         ax.set(xlim=(0,90),ylim=(0,80),title=clock.capitalize(),xlabel='Simulated time (s)')
         ax.grid(alpha=.2)

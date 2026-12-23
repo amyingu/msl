@@ -1,0 +1,294 @@
+\begin{tabular}{llrrrr}
+\hline
+Dataset & Method & Target (\%) & Hits & Mean (s) & Median (s) \\
+\hline
+PAMAP2 & RandomSL & 60 & 1/3 & 1926.40 & 1926.40 \\
+PAMAP2 & RandomSL & 70 & 0/3 & -- & -- \\
+PAMAP2 & RandomSL & 75 & 0/3 & -- & -- \\
+PAMAP2 & RandomSL & 80 & 0/3 & -- & -- \\
+PAMAP2 & RandomSL & 85 & 0/3 & -- & -- \\
+PAMAP2 & RandomSL & 90 & 0/3 & -- & -- \\
+PAMAP2 & FedAvg-LF & 60 & 3/3 & 578.22 & 579.89 \\
+PAMAP2 & FedAvg-LF & 70 & 3/3 & 872.99 & 986.32 \\
+PAMAP2 & FedAvg-LF & 75 & 3/3 & 1343.74 & 1331.15 \\
+PAMAP2 & FedAvg-LF & 80 & 3/3 & 1832.36 & 1818.02 \\
+PAMAP2 & FedAvg-LF & 85 & 0/3 & -- & -- \\
+PAMAP2 & FedAvg-LF & 90 & 0/3 & -- & -- \\
+PAMAP2 & COOL-inspired & 60 & 3/3 & 470.55 & 406.02 \\
+PAMAP2 & COOL-inspired & 70 & 3/3 & 612.98 & 520.12 \\
+PAMAP2 & COOL-inspired & 75 & 3/3 & 828.54 & 643.41 \\
+PAMAP2 & COOL-inspired & 80 & 2/3 & 883.85 & 883.85 \\
+PAMAP2 & COOL-inspired & 85 & 1/3 & 737.08 & 737.08 \\
+PAMAP2 & COOL-inspired & 90 & 1/3 & 1060.73 & 1060.73 \\
+PAMAP2 & MU-SplitFed & 60 & 3/3 & 75.44 & 86.60 \\
+PAMAP2 & MU-SplitFed & 70 & 3/3 & 106.32 & 101.24 \\
+PAMAP2 & MU-SplitFed & 75 & 3/3 & 149.29 & 144.50 \\
+PAMAP2 & MU-SplitFed & 80 & 3/3 & 205.78 & 209.88 \\
+PAMAP2 & MU-SplitFed & 85 & 3/3 & 241.49 & 240.25 \\
+PAMAP2 & MU-SplitFed & 90 & 0/3 & -- & -- \\
+PAMAP2 & CSFL-G & 60 & 3/3 & 252.18 & 275.27 \\
+PAMAP2 & CSFL-G & 70 & 3/3 & 381.62 & 376.81 \\
+PAMAP2 & CSFL-G & 75 & 3/3 & 509.53 & 555.32 \\
+PAMAP2 & CSFL-G & 80 & 3/3 & 680.83 & 731.81 \\
+PAMAP2 & CSFL-G & 85 & 3/3 & 1108.98 & 1064.80 \\
+PAMAP2 & CSFL-G & 90 & 1/3 & 1656.93 & 1656.93 \\
+DSADS & RandomSL & 60 & 3/3 & 318.94 & 309.04 \\
+DSADS & RandomSL & 70 & 0/3 & -- & -- \\
+DSADS & RandomSL & 75 & 0/3 & -- & -- \\
+DSADS & RandomSL & 80 & 0/3 & -- & -- \\
+DSADS & RandomSL & 82 & 0/3 & -- & -- \\
+DSADS & RandomSL & 85 & 0/3 & -- & -- \\
+DSADS & FedAvg-LF & 60 & 3/3 & 67.14 & 69.77 \\
+DSADS & FedAvg-LF & 70 & 3/3 & 95.75 & 96.05 \\
+DSADS & FedAvg-LF & 75 & 3/3 & 115.99 & 102.66 \\
+DSADS & FedAvg-LF & 80 & 3/3 & 142.61 & 119.56 \\
+DSADS & FedAvg-LF & 82 & 3/3 & 279.62 & 351.78 \\
+DSADS & FedAvg-LF & 85 & 1/3 & 260.87 & 260.87 \\
+DSADS & COOL-inspired & 60 & 3/3 & 47.63 & 44.97 \\
+DSADS & COOL-inspired & 70 & 3/3 & 60.23 & 60.20 \\
+DSADS & COOL-inspired & 75 & 3/3 & 74.73 & 70.71 \\
+DSADS & COOL-inspired & 80 & 3/3 & 101.17 & 95.09 \\
+DSADS & COOL-inspired & 82 & 3/3 & 122.22 & 123.92 \\
+DSADS & COOL-inspired & 85 & 3/3 & 231.93 & 261.22 \\
+DSADS & MU-SplitFed & 60 & 3/3 & 14.07 & 15.78 \\
+DSADS & MU-SplitFed & 70 & 3/3 & 19.93 & 18.71 \\
+DSADS & MU-SplitFed & 75 & 3/3 & 22.98 & 18.71 \\
+DSADS & MU-SplitFed & 80 & 3/3 & 43.63 & 41.61 \\
+DSADS & MU-SplitFed & 82 & 3/3 & 180.58 & 244.72 \\
+DSADS & MU-SplitFed & 85 & 0/3 & -- & -- \\
+DSADS & CSFL-G & 60 & 3/3 & 33.64 & 36.22 \\
+DSADS & CSFL-G & 70 & 3/3 & 65.99 & 52.31 \\
+DSADS & CSFL-G & 75 & 3/3 & 94.34 & 82.07 \\
+DSADS & CSFL-G & 80 & 3/3 & 172.27 & 193.48 \\
+DSADS & CSFL-G & 82 & 1/3 & 138.72 & 138.72 \\
+DSADS & CSFL-G & 85 & 0/3 & -- & -- \\
+CREMA-D & RandomSL & 50 & 3/3 & 25.32 & 23.92 \\
+CREMA-D & RandomSL & 60 & 3/3 & 37.07 & 31.77 \\
+CREMA-D & RandomSL & 65 & 2/3 & 67.10 & 67.10 \\
+CREMA-D & RandomSL & 70 & 0/3 & -- & -- \\
+CREMA-D & RandomSL & 72 & 0/3 & -- & -- \\
+CREMA-D & RandomSL & 75 & 0/3 & -- & -- \\
+CREMA-D & FedAvg-LF & 50 & 3/3 & 5.97 & 6.38 \\
+CREMA-D & FedAvg-LF & 60 & 3/3 & 9.83 & 11.91 \\
+CREMA-D & FedAvg-LF & 65 & 3/3 & 14.52 & 17.78 \\
+CREMA-D & FedAvg-LF & 70 & 3/3 & 43.36 & 45.96 \\
+CREMA-D & FedAvg-LF & 72 & 3/3 & 64.31 & 66.93 \\
+CREMA-D & FedAvg-LF & 75 & 1/3 & 88.79 & 88.79 \\
+CREMA-D & COOL-inspired & 50 & 3/3 & 7.12 & 8.11 \\
+CREMA-D & COOL-inspired & 60 & 3/3 & 13.13 & 10.65 \\
+CREMA-D & COOL-inspired & 65 & 3/3 & 20.76 & 18.99 \\
+CREMA-D & COOL-inspired & 70 & 3/3 & 33.47 & 32.35 \\
+CREMA-D & COOL-inspired & 72 & 3/3 & 51.64 & 48.10 \\
+CREMA-D & COOL-inspired & 75 & 2/3 & 77.43 & 77.43 \\
+CREMA-D & MU-SplitFed & 50 & 3/3 & 2.42 & 2.64 \\
+CREMA-D & MU-SplitFed & 60 & 3/3 & 3.65 & 3.67 \\
+CREMA-D & MU-SplitFed & 65 & 3/3 & 5.22 & 5.30 \\
+CREMA-D & MU-SplitFed & 70 & 3/3 & 9.48 & 9.33 \\
+CREMA-D & MU-SplitFed & 72 & 3/3 & 13.48 & 12.22 \\
+CREMA-D & MU-SplitFed & 75 & 3/3 & 57.15 & 54.29 \\
+CREMA-D & CSFL-G & 50 & 3/3 & 4.78 & 4.88 \\
+CREMA-D & CSFL-G & 60 & 3/3 & 10.13 & 9.97 \\
+CREMA-D & CSFL-G & 65 & 3/3 & 18.29 & 20.96 \\
+CREMA-D & CSFL-G & 70 & 3/3 & 34.71 & 34.76 \\
+CREMA-D & CSFL-G & 72 & 3/3 & 41.75 & 41.78 \\
+CREMA-D & CSFL-G & 75 & 2/3 & 80.99 & 80.99 \\
+PAMAP2 & StatCluster-SL & 60 & 3/3 & 305.36 & 315.30 \\
+PAMAP2 & StatCluster-SL & 70 & 3/3 & 460.39 & 483.44 \\
+PAMAP2 & StatCluster-SL & 75 & 3/3 & 615.22 & 635.13 \\
+PAMAP2 & StatCluster-SL & 80 & 3/3 & 821.35 & 953.58 \\
+PAMAP2 & StatCluster-SL & 85 & 3/3 & 1349.38 & 1227.89 \\
+PAMAP2 & StatCluster-SL & 90 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 60 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 70 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 75 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 80 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 85 & 0/3 & -- & -- \\
+PAMAP2 & UpdateCluster-SL & 90 & 0/3 & -- & -- \\
+DSADS & StatCluster-SL & 60 & 3/3 & 43.61 & 43.50 \\
+DSADS & StatCluster-SL & 70 & 3/3 & 71.06 & 60.99 \\
+DSADS & StatCluster-SL & 75 & 3/3 & 101.86 & 83.49 \\
+DSADS & StatCluster-SL & 80 & 3/3 & 187.42 & 186.64 \\
+DSADS & StatCluster-SL & 82 & 3/3 & 228.56 & 212.09 \\
+DSADS & StatCluster-SL & 85 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 60 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 70 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 75 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 80 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 82 & 0/3 & -- & -- \\
+DSADS & UpdateCluster-SL & 85 & 0/3 & -- & -- \\
+CREMA-D & StatCluster-SL & 50 & 3/3 & 5.64 & 5.15 \\
+CREMA-D & StatCluster-SL & 60 & 3/3 & 11.64 & 12.66 \\
+CREMA-D & StatCluster-SL & 65 & 3/3 & 21.01 & 22.02 \\
+CREMA-D & StatCluster-SL & 70 & 3/3 & 40.15 & 41.39 \\
+CREMA-D & StatCluster-SL & 72 & 3/3 & 48.07 & 50.41 \\
+CREMA-D & StatCluster-SL & 75 & 0/3 & -- & -- \\
+CREMA-D & UpdateCluster-SL & 50 & 3/3 & 5.64 & 5.15 \\
+CREMA-D & UpdateCluster-SL & 60 & 3/3 & 11.64 & 12.66 \\
+CREMA-D & UpdateCluster-SL & 65 & 3/3 & 21.01 & 22.02 \\
+CREMA-D & UpdateCluster-SL & 70 & 3/3 & 40.15 & 41.39 \\
+CREMA-D & UpdateCluster-SL & 72 & 3/3 & 48.07 & 50.41 \\
+CREMA-D & UpdateCluster-SL & 75 & 0/3 & -- & -- \\
+PAMAP2 & MSL (Warm-20 + decay) & 60 & 3/3 & 39.54 & 33.53 \\
+PAMAP2 & MSL (Warm-20 + decay) & 70 & 3/3 & 52.17 & 51.21 \\
+PAMAP2 & MSL (Warm-20 + decay) & 75 & 3/3 & 81.40 & 84.83 \\
+PAMAP2 & MSL (Warm-20 + decay) & 80 & 3/3 & 108.27 & 112.65 \\
+PAMAP2 & MSL (Warm-20 + decay) & 85 & 3/3 & 172.90 & 130.02 \\
+PAMAP2 & MSL (Warm-20 + decay) & 90 & 1/3 & 400.74 & 400.74 \\
+DSADS & MSL (Warm-20 + decay) & 60 & 3/3 & 8.30 & 9.43 \\
+DSADS & MSL (Warm-20 + decay) & 70 & 3/3 & 11.56 & 9.45 \\
+DSADS & MSL (Warm-20 + decay) & 75 & 3/3 & 15.37 & 13.14 \\
+DSADS & MSL (Warm-20 + decay) & 80 & 3/3 & 46.92 & 27.64 \\
+DSADS & MSL (Warm-20 + decay) & 82 & 3/3 & 182.76 & 233.43 \\
+DSADS & MSL (Warm-20 + decay) & 85 & 0/3 & -- & -- \\
+CREMA-D & MSL (Warm-20 + decay) & 50 & 3/3 & 0.71 & 0.69 \\
+CREMA-D & MSL (Warm-20 + decay) & 60 & 3/3 & 1.24 & 1.03 \\
+CREMA-D & MSL (Warm-20 + decay) & 65 & 3/3 & 2.77 & 3.50 \\
+CREMA-D & MSL (Warm-20 + decay) & 70 & 3/3 & 5.95 & 6.07 \\
+CREMA-D & MSL (Warm-20 + decay) & 72 & 3/3 & 8.26 & 6.84 \\
+CREMA-D & MSL (Warm-20 + decay) & 75 & 3/3 & 52.06 & 57.57 \\
+UCI-HAR & MSL (Warm-20 + decay) & 70 & 3/3 & 3.19 & 4.16 \\
+UCI-HAR & MSL (Warm-20 + decay) & 75 & 3/3 & 3.19 & 4.16 \\
+UCI-HAR & MSL (Warm-20 + decay) & 80 & 3/3 & 3.63 & 4.16 \\
+UCI-HAR & MSL (Warm-20 + decay) & 85 & 3/3 & 14.15 & 8.89 \\
+UCI-HAR & MSL (Warm-20 + decay) & 90 & 3/3 & 57.37 & 64.31 \\
+UCI-HAR & MSL (Warm-20 + decay) & 92 & 2/3 & 244.03 & 244.03 \\
+UCI-HAR & RandomSL & 70 & 3/3 & 133.16 & 150.02 \\
+UCI-HAR & RandomSL & 75 & 3/3 & 225.19 & 284.91 \\
+UCI-HAR & RandomSL & 80 & 2/3 & 239.22 & 239.22 \\
+UCI-HAR & RandomSL & 85 & 1/3 & 303.95 & 303.95 \\
+UCI-HAR & RandomSL & 90 & 0/3 & -- & -- \\
+UCI-HAR & RandomSL & 92 & 0/3 & -- & -- \\
+UCI-HAR & FedAvg-LF & 70 & 3/3 & 19.49 & 16.30 \\
+UCI-HAR & FedAvg-LF & 75 & 3/3 & 22.22 & 21.73 \\
+UCI-HAR & FedAvg-LF & 80 & 3/3 & 26.24 & 26.76 \\
+UCI-HAR & FedAvg-LF & 85 & 3/3 & 31.15 & 29.31 \\
+UCI-HAR & FedAvg-LF & 90 & 3/3 & 75.75 & 71.84 \\
+UCI-HAR & FedAvg-LF & 92 & 0/3 & -- & -- \\
+UCI-HAR & COOL-inspired & 70 & 3/3 & 22.55 & 24.81 \\
+UCI-HAR & COOL-inspired & 75 & 3/3 & 24.70 & 25.94 \\
+UCI-HAR & COOL-inspired & 80 & 3/3 & 33.47 & 27.28 \\
+UCI-HAR & COOL-inspired & 85 & 3/3 & 38.01 & 34.71 \\
+UCI-HAR & COOL-inspired & 90 & 3/3 & 66.38 & 70.81 \\
+UCI-HAR & COOL-inspired & 92 & 1/3 & 229.01 & 229.01 \\
+UCI-HAR & MU-SplitFed & 70 & 3/3 & 5.50 & 3.94 \\
+UCI-HAR & MU-SplitFed & 75 & 3/3 & 6.95 & 6.94 \\
+UCI-HAR & MU-SplitFed & 80 & 3/3 & 6.95 & 6.94 \\
+UCI-HAR & MU-SplitFed & 85 & 3/3 & 22.86 & 14.01 \\
+UCI-HAR & MU-SplitFed & 90 & 3/3 & 77.69 & 73.28 \\
+UCI-HAR & MU-SplitFed & 92 & 2/3 & 229.06 & 229.06 \\
+UCI-HAR & CSFL-G & 70 & 3/3 & 18.05 & 21.60 \\
+UCI-HAR & CSFL-G & 75 & 3/3 & 20.25 & 22.78 \\
+UCI-HAR & CSFL-G & 80 & 3/3 & 32.26 & 28.33 \\
+UCI-HAR & CSFL-G & 85 & 3/3 & 59.14 & 47.21 \\
+UCI-HAR & CSFL-G & 90 & 3/3 & 196.73 & 216.32 \\
+UCI-HAR & CSFL-G & 92 & 0/3 & -- & -- \\
+UCI-HAR & StatCluster-SL & 70 & 3/3 & 21.94 & 24.21 \\
+UCI-HAR & StatCluster-SL & 75 & 3/3 & 24.14 & 24.21 \\
+UCI-HAR & StatCluster-SL & 80 & 3/3 & 38.97 & 29.76 \\
+UCI-HAR & StatCluster-SL & 85 & 3/3 & 71.85 & 55.79 \\
+UCI-HAR & StatCluster-SL & 90 & 3/3 & 234.95 & 279.50 \\
+UCI-HAR & StatCluster-SL & 92 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 70 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 75 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 80 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 85 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 90 & 0/3 & -- & -- \\
+UCI-HAR & UpdateCluster-SL & 92 & 0/3 & -- & -- \\
+KU-HAR & MSL (Warm-20 + decay) & 25 & 3/3 & 1.28 & 1.37 \\
+KU-HAR & MSL (Warm-20 + decay) & 30 & 3/3 & 1.75 & 1.37 \\
+KU-HAR & MSL (Warm-20 + decay) & 35 & 3/3 & 3.49 & 1.37 \\
+KU-HAR & MSL (Warm-20 + decay) & 40 & 3/3 & 12.20 & 15.48 \\
+KU-HAR & MSL (Warm-20 + decay) & 45 & 3/3 & 30.81 & 41.49 \\
+KU-HAR & MSL (Warm-20 + decay) & 50 & 3/3 & 80.53 & 86.02 \\
+KU-HAR & RandomSL & 25 & 3/3 & 53.50 & 65.52 \\
+KU-HAR & RandomSL & 30 & 3/3 & 83.17 & 87.60 \\
+KU-HAR & RandomSL & 35 & 3/3 & 144.69 & 147.01 \\
+KU-HAR & RandomSL & 40 & 3/3 & 242.23 & 298.61 \\
+KU-HAR & RandomSL & 45 & 1/3 & 329.01 & 329.01 \\
+KU-HAR & RandomSL & 50 & 0/3 & -- & -- \\
+KU-HAR & FedAvg-LF & 25 & 3/3 & 9.72 & 11.68 \\
+KU-HAR & FedAvg-LF & 30 & 3/3 & 15.38 & 13.45 \\
+KU-HAR & FedAvg-LF & 35 & 3/3 & 18.36 & 14.68 \\
+KU-HAR & FedAvg-LF & 40 & 3/3 & 32.01 & 35.80 \\
+KU-HAR & FedAvg-LF & 45 & 3/3 & 58.94 & 59.61 \\
+KU-HAR & FedAvg-LF & 50 & 3/3 & 171.49 & 209.86 \\
+KU-HAR & COOL-inspired & 25 & 3/3 & 2.02 & 2.28 \\
+KU-HAR & COOL-inspired & 30 & 3/3 & 5.46 & 3.80 \\
+KU-HAR & COOL-inspired & 35 & 3/3 & 10.04 & 5.33 \\
+KU-HAR & COOL-inspired & 40 & 3/3 & 24.10 & 20.60 \\
+KU-HAR & COOL-inspired & 45 & 3/3 & 39.59 & 32.62 \\
+KU-HAR & COOL-inspired & 50 & 3/3 & 118.04 & 123.81 \\
+KU-HAR & MU-SplitFed & 25 & 3/3 & 1.91 & 1.51 \\
+KU-HAR & MU-SplitFed & 30 & 3/3 & 3.89 & 1.51 \\
+KU-HAR & MU-SplitFed & 35 & 3/3 & 4.20 & 1.51 \\
+KU-HAR & MU-SplitFed & 40 & 3/3 & 13.86 & 9.60 \\
+KU-HAR & MU-SplitFed & 45 & 3/3 & 68.56 & 59.74 \\
+KU-HAR & MU-SplitFed & 50 & 3/3 & 198.33 & 178.46 \\
+KU-HAR & CSFL-G & 25 & 3/3 & 4.80 & 3.39 \\
+KU-HAR & CSFL-G & 30 & 3/3 & 10.49 & 8.30 \\
+KU-HAR & CSFL-G & 35 & 3/3 & 14.78 & 10.34 \\
+KU-HAR & CSFL-G & 40 & 3/3 & 52.04 & 37.18 \\
+KU-HAR & CSFL-G & 45 & 3/3 & 74.14 & 60.25 \\
+KU-HAR & CSFL-G & 50 & 1/3 & 163.79 & 163.79 \\
+KU-HAR & StatCluster-SL & 25 & 3/3 & 8.87 & 9.63 \\
+KU-HAR & StatCluster-SL & 30 & 3/3 & 15.93 & 17.49 \\
+KU-HAR & StatCluster-SL & 35 & 3/3 & 25.25 & 17.49 \\
+KU-HAR & StatCluster-SL & 40 & 3/3 & 46.48 & 52.23 \\
+KU-HAR & StatCluster-SL & 45 & 3/3 & 103.46 & 126.85 \\
+KU-HAR & StatCluster-SL & 50 & 2/3 & 213.98 & 213.98 \\
+KU-HAR & UpdateCluster-SL & 25 & 3/3 & 10.91 & 3.72 \\
+KU-HAR & UpdateCluster-SL & 30 & 3/3 & 29.93 & 29.02 \\
+KU-HAR & UpdateCluster-SL & 35 & 1/3 & 304.78 & 304.78 \\
+KU-HAR & UpdateCluster-SL & 40 & 0/3 & -- & -- \\
+KU-HAR & UpdateCluster-SL & 45 & 0/3 & -- & -- \\
+KU-HAR & UpdateCluster-SL & 50 & 0/3 & -- & -- \\
+MHEALTH & MSL (Warm-20 + decay) & 70 & 3/3 & 45.71 & 45.98 \\
+MHEALTH & MSL (Warm-20 + decay) & 80 & 3/3 & 50.92 & 51.39 \\
+MHEALTH & MSL (Warm-20 + decay) & 85 & 3/3 & 54.21 & 53.76 \\
+MHEALTH & MSL (Warm-20 + decay) & 90 & 3/3 & 65.25 & 62.35 \\
+MHEALTH & MSL (Warm-20 + decay) & 93 & 3/3 & 73.10 & 69.62 \\
+MHEALTH & MSL (Warm-20 + decay) & 95 & 3/3 & 107.83 & 118.60 \\
+MHEALTH & RandomSL & 70 & 1/3 & 258.32 & 258.32 \\
+MHEALTH & RandomSL & 80 & 0/3 & -- & -- \\
+MHEALTH & RandomSL & 85 & 0/3 & -- & -- \\
+MHEALTH & RandomSL & 90 & 0/3 & -- & -- \\
+MHEALTH & RandomSL & 93 & 0/3 & -- & -- \\
+MHEALTH & RandomSL & 95 & 0/3 & -- & -- \\
+MHEALTH & FedAvg-LF & 70 & 3/3 & 59.70 & 62.18 \\
+MHEALTH & FedAvg-LF & 80 & 3/3 & 89.99 & 95.43 \\
+MHEALTH & FedAvg-LF & 85 & 3/3 & 108.42 & 106.74 \\
+MHEALTH & FedAvg-LF & 90 & 3/3 & 116.27 & 112.49 \\
+MHEALTH & FedAvg-LF & 93 & 3/3 & 153.91 & 161.71 \\
+MHEALTH & FedAvg-LF & 95 & 3/3 & 170.53 & 171.38 \\
+MHEALTH & COOL-inspired & 70 & 3/3 & 34.26 & 32.22 \\
+MHEALTH & COOL-inspired & 80 & 3/3 & 61.74 & 53.25 \\
+MHEALTH & COOL-inspired & 85 & 3/3 & 81.94 & 79.82 \\
+MHEALTH & COOL-inspired & 90 & 3/3 & 107.18 & 107.55 \\
+MHEALTH & COOL-inspired & 93 & 3/3 & 133.61 & 126.97 \\
+MHEALTH & COOL-inspired & 95 & 3/3 & 155.84 & 153.70 \\
+MHEALTH & MU-SplitFed & 70 & 3/3 & 18.11 & 16.94 \\
+MHEALTH & MU-SplitFed & 80 & 3/3 & 26.47 & 26.78 \\
+MHEALTH & MU-SplitFed & 85 & 3/3 & 31.53 & 31.60 \\
+MHEALTH & MU-SplitFed & 90 & 3/3 & 42.30 & 42.36 \\
+MHEALTH & MU-SplitFed & 93 & 3/3 & 58.41 & 51.74 \\
+MHEALTH & MU-SplitFed & 95 & 3/3 & 62.71 & 58.95 \\
+MHEALTH & CSFL-G & 70 & 3/3 & 51.37 & 49.17 \\
+MHEALTH & CSFL-G & 80 & 3/3 & 104.06 & 104.07 \\
+MHEALTH & CSFL-G & 85 & 3/3 & 116.45 & 112.26 \\
+MHEALTH & CSFL-G & 90 & 3/3 & 144.02 & 131.88 \\
+MHEALTH & CSFL-G & 93 & 3/3 & 183.50 & 187.86 \\
+MHEALTH & CSFL-G & 95 & 3/3 & 217.19 & 195.00 \\
+MHEALTH & StatCluster-SL & 70 & 3/3 & 36.70 & 33.86 \\
+MHEALTH & StatCluster-SL & 80 & 3/3 & 166.24 & 168.56 \\
+MHEALTH & StatCluster-SL & 85 & 3/3 & 187.31 & 184.46 \\
+MHEALTH & StatCluster-SL & 90 & 3/3 & 229.51 & 244.94 \\
+MHEALTH & StatCluster-SL & 93 & 3/3 & 283.89 & 298.75 \\
+MHEALTH & StatCluster-SL & 95 & 3/3 & 349.96 & 363.26 \\
+MHEALTH & UpdateCluster-SL & 70 & 0/3 & -- & -- \\
+MHEALTH & UpdateCluster-SL & 80 & 0/3 & -- & -- \\
+MHEALTH & UpdateCluster-SL & 85 & 0/3 & -- & -- \\
+MHEALTH & UpdateCluster-SL & 90 & 0/3 & -- & -- \\
+MHEALTH & UpdateCluster-SL & 93 & 0/3 & -- & -- \\
+MHEALTH & UpdateCluster-SL & 95 & 0/3 & -- & -- \\
+\hline
+\end{tabular}
