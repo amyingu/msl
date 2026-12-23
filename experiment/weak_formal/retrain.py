@@ -141,6 +141,8 @@ def main():
         parser.error('--eval-every must be positive')
     if (args.aggregate_eval or args.eval_every!=10) and (args.replay or args.smoke):
         parser.error('Custom evaluation requires training. Omit --replay and --smoke.')
+    if args.clock and not (args.budget or args.replay):
+        parser.error('--clock requires --budget or --replay')
     if args.budget or args.replay or args.datasets:
         if args.datasets and not (args.budget or args.replay):
             parser.error("--datasets requires --budget or --replay")

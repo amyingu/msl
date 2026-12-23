@@ -20,6 +20,8 @@ DEFAULTS = {
 
 
 def options(parser):
+    parser.add_argument('--clock',choices=['end-to-end','training','legacy'],
+                        help='Budget origin (default: corrected end-to-end). Legacy replays old costs.')
     parser.add_argument('--datasets',nargs='+',choices=NAMES)
     parser.add_argument('--budget',help='auto or manual simulated seconds, e.g. dsads=1000,cremad=260. Training can exceed 200 rounds.')
     parser.add_argument('--targets',action='append',default=[],metavar='DATASET=PCT,PCT,...')
@@ -229,7 +231,7 @@ def method_curve(series,d,m,end):
     return [(t,mean(values.values())) for t,values in grid(runs,end)]
 
 
-def plot(root,series,limits):
+def plot(root,series,limits,clock="end-to-end"):
     n = len(limits)
     cols = min(2,n)
     rows = (n+cols-1)//cols
@@ -248,7 +250,8 @@ def plot(root,series,limits):
             x,y = zip(*curve)
             start = min(start,x[0])
             ax.step(x,y,where='post',markevery=[len(x)-1],**style(m))
-        ax.set(xlim=(start,end),ylim=(0,100),xlabel='Simulated time including startup (s)',
+        ax.set(xlim=(start,end),ylim=(0,100),xlabel=('Simulated collaborative training time (s)' if clock=='training'
+                         else 'Simulated time including startup (s)'),
                ylabel='Mean test accuracy (%)',title=f'{NAMES[d]}   |   {end:.2f} s')
         ax.grid(alpha=.22)
     for ax in list(axes.flat)[n:]:
@@ -279,6 +282,9 @@ def plot(root,series,limits):
 def run(args,train):
     datasets = args.datasets or list(DATA)
     archive = archived(datasets,args.all_folds)
+    from experiment.weak_formal.clocks import rebase
+    clock = args.clock or 'end-to-end'
+    archive,audit = rebase(archive,clock)
     limits = deadlines(args.budget or 'auto',archive,replay=args.replay)
     levels = targets(args.targets)
     if args.targets and any(item.split('=')[0] not in datasets for item in args.targets):
@@ -293,12 +299,16 @@ def run(args,train):
         return
     mode = 'replay' if args.replay else 'train'
     root = args.out/('budget_'+mode+('_all' if args.all_folds else '_fixed'))
+    if clock!='legacy':
+        root = root.with_name(root.name+'_'+clock)
     if args.eval_every!=10:
         root = root.with_name(f'{root.name}_eval{args.eval_every}')
     if args.aggregate_eval:
         root = root.with_name(root.name+'_aggregate')
     root.mkdir(parents=True,exist_ok=True)
     config = dict(budgets=limits,targets={d:list(levels[d]) for d in datasets})
+    if clock!='legacy':
+        config['clock'] = clock
     if args.eval_every!=10:
         config['eval_every'] = args.eval_every
     if args.aggregate_eval:
@@ -307,6 +317,7 @@ def run(args,train):
     if manifest.exists() and json.loads(manifest.read_text())!=config:
         raise ValueError('Different budgets or targets. Choose another --out directory.')
     manifest.write_text(json.dumps(config,indent=2)+'\n')
+    write_csv(root/'startup.csv',audit)
     results,records,series = [],[],{}
     for k,p in archive.items():
         d,m,f,s = k
@@ -331,5 +342,5 @@ def run(args,train):
         series[k] = [(r['seconds'],r['accuracy']) for r in tracker.rows]
         print('STOP',*k,f"round={rounds} last_s={last['seconds']:.6f} budget_s={end:.6f} acc={last['accuracy']:.4f}%",flush=True)
     summarize(root,results,records)
-    plot(root,series,limits)
+    plot(root,series,limits,clock)
     print('Completed',len(results),'runs in',root)

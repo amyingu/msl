@@ -153,3 +153,21 @@ class TimeBudgetTest(unittest.TestCase):
             for p in validate_formal_csv(path,20,1,include_final=True):
                 if p['round'] in control:
                     self.assertEqual(p,control[p['round']])
+
+    def test_corrected_clocks(self):
+        from experiment.weak_formal.clocks import rebase, frozen_costs
+        from experiment.weak_formal.budget import archived, NAMES, DATA
+        for raw in (archived(NAMES,False),archived(DATA,True)):
+            e,_ = rebase(raw,'end-to-end')
+            t,_ = rebase(raw,'training')
+            self.assertEqual(rebase(raw,'legacy')[0],raw)
+            for k,curve in raw.items():
+                d,m,f,s = k
+                full,refs = frozen_costs()[d,f,s]
+                saved = full-refs if m in ('fedavg_lf','cool_inspired') else 0
+                self.assertAlmostEqual(e[k][0][0],curve[0][0]-saved)
+                self.assertEqual(t[k][0][0],0)
+                for (old,a),(te,b),(tt,c) in zip(curve,e[k],t[k],strict=True):
+                    self.assertEqual((a,a),(b,c))
+                    self.assertAlmostEqual(te,old-saved)
+                    self.assertAlmostEqual(tt,old-curve[0][0])

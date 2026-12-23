@@ -2,6 +2,10 @@
 
 [六数据集等长曲线](results/budget/auto/budget.pdf) · [局部放大](results/budget/auto/budget_zoom.pdf) · [预算精度](results/budget/auto/summary.csv) · [多目标达标表](results/budget/auto/tta.csv) · [LaTeX 宽表](results/budget/auto/tta_wide.tex) · [CREMA-D 90 秒实训日志](results/budget/cremad90/train.txt)
 
+## 双计时结果
+
+[六数据集对照及复现](CLOCKS.md)使用修正后的端到端时间。本文顶部 auto 链接、下文逐轮及临时聚合对照均为旧版计时，仅供历史复现。指定预算或 --replay 时默认 --clock end-to-end，--clock training 从协同训练开始计时，--clock legacy 复现历史时间。不带预算的旧版 200 轮报告仍沿用历史计时。
+
 ## 运行
 
 在仓库根目录使用[重训环境与本地输入](REPRODUCE.md)。不带 --budget 和 --replay 时保留原 200 轮训练，同时新增达标日志。固定划分可指定六个数据集，默认前三个。--all-folds 仅支持原三数据集。额外三数据集的训练输入见[补充实验](EXTRA.md)，其中 KU-HAR 使用新分组的 balanced 目录。
@@ -37,7 +41,7 @@ python -m experiment.weak_formal.retrain --budget pamap2=6500,dsads=1000,cremad=
 
 # 任意正整数间隔，下面每轮评估，仍每 10 轮同步
 python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
-  --budget 90 --eval-every 1 --targets cremad=50,60,65,70,75 \
+  --clock legacy --budget 90 --eval-every 1 --targets cremad=50,60,65,70,75 \
   --out outputs/check-eval 2>&1 | tee outputs/time-study/cremad-dense.log
 
 # 将上面的逐轮记录与归档每 10 轮的结果比较，输出到 results/budget/cremad90_eval1
@@ -53,11 +57,11 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
   --datasets pamap2 dsads cremad uci_har kuhar mhealth --out outputs/time-study
 ```
 
-训练写入 budget_train_fixed，复算写入 budget_replay_fixed。多折将 fixed 换为 all。使用相同输出路径、参数和设备可续跑，已完成的训练会重放达标日志，修改配置时应更换 --out。只改变阈值时可直接用归档复算，--replay 读取仓库原始归档，不读取用户新训练目录。
+训练写入 budget_train_fixed，复算写入 budget_replay_fixed。多折将 fixed 换为 all。除 legacy 外，目录附加 _end-to-end 或 _training，再附加评估间隔等后缀。使用相同输出路径、参数和设备可续跑，已完成的训练会重放达标日志，修改配置时应更换 --out。只改变阈值时可直接用归档复算，--replay 读取仓库原始归档，不读取用户新训练目录。
 
 ## 计时与日志
 
-- 以系统启动为零点，使用已标定的模拟时间轴，包含初始化、规划、计算、通信和同步，排除测试时间。设定的秒数不控制本机 GPU 的实际运行时长。输入来自 extra_curves.csv，原三数据集多折使用 eight_curves.csv、fast_shared_runs.csv 和 decay_curves.csv 等归档。改动网络、硬件、调度或学习策略后需要重新生成时间轴。
+- 默认以系统启动为零点，使用已标定的模拟时间轴，包含初始化、规划、计算、通信和同步，排除测试时间。设定的秒数不控制本机 GPU 的实际运行时长。输入来自 extra_curves.csv，原三数据集多折使用 eight_curves.csv、fast_shared_runs.csv 和 decay_curves.csv 等归档。改动网络、硬件、调度或学习策略后需要重新生成时间轴。
 - auto 在同一数据集的全部方法和种子中取最早完成第 200 轮的时间。手动训练预算必须是大于最晚初始化时间的有限秒数，不受 200 轮上限约束。只有 --replay 仍受归档长度限制。旧实验按场景给不同截止点，本表按数据集共用一个截止点。
 - 默认按完整同步周期评估。若本次运行的第 200 轮晚于截止点，选择不超预算的最后一个评估点。若更早完成，则在线模拟后续轮次。第 0 轮也计入，未够一个周期只保留初始模型。保持原学习率曲线，不随预算压缩。使用 --eval-every 1 可以精确到单轮。
 - 各方法从本方法全部种子和划分就绪时起绘，截止点统一。每个时刻先取每次运行最近已评估的模型，再计算准确率均值。允许回落，不插值，不将截止点当成新的测量。图前已发生的命中仍记录。PAMAP2 共同窗口仅约 82 秒，其中种子 303 的四种方法赶不上首次同步。因此建议同时展示首次达标表和[完整训练曲线](results/extra_time.pdf)。
@@ -130,7 +134,7 @@ python -m experiment.weak_formal.compare_interval outputs/check-eval/budget_trai
 
 ```bash
 python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
-  --budget 90 --eval-every 1 --aggregate-eval --targets cremad=50,60,65,70,75 \
+  --clock legacy --budget 90 --eval-every 1 --aggregate-eval --targets cremad=50,60,65,70,75 \
   --out outputs/check-eval 2>&1 | tee outputs/time-study/cremad-aggregate.log
 python -m experiment.weak_formal.compare_aggregation outputs/check-eval/budget_train_fixed_eval1_aggregate
 ```
