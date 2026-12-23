@@ -1,5 +1,7 @@
 # 固定模拟时间预算与首次达标时间
 
+[六数据集实验操作手册](RUNBOOK.md)覆盖完整重训、时间预算、评估间隔、换种子、读取 CSV、绘图和制表。
+
 [六数据集等长曲线](results/budget/auto/budget.pdf) · [局部放大](results/budget/auto/budget_zoom.pdf) · [预算精度](results/budget/auto/summary.csv) · [多目标达标表](results/budget/auto/tta.csv) · [LaTeX 宽表](results/budget/auto/tta_wide.tex) · [CREMA-D 90 秒实训日志](results/budget/cremad90/train.txt)
 
 ## 双计时结果
