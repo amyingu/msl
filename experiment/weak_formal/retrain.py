@@ -46,19 +46,33 @@ def inputs(fixed):
     return clocks, limits, clusters, plans
 
 
-def train(k, root, device, rounds, clusters, plans):
+def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, extend_to=None):
     d,m,f,s = k
     source = paths(d,int(f))[1]
-    if d!='pamap2':
+    if d=='kuhar' and m in ('cycle','mu_splitfed','csfl_g'):
+        source = FAST/d/f/'balanced'
+    if d not in ('pamap2','uci_har','mhealth'):
         activate(d,int(f))
     dest = root/d/f/m/s
     dest.mkdir(parents=True,exist_ok=True)
     curve, stamp = dest/'curve.csv', dest/'complete.json'
-    interval = min(10,rounds)
+    interval = min(10,rounds) if rounds else 10
+    trace = dest/'extension.csv'
     if stamp.exists():
         meta = json.loads(stamp.read_text())
         assert meta['device']==device and meta['sha256']==digest(curve)
-        return validate_formal_csv(curve,rounds,interval)
+        if extend_to is not None:
+            if meta.get('extend_to')!=extend_to or meta['trace_sha']!=digest(trace):
+                raise ValueError(f'Incompatible extended run: {dest}')
+            extra = read_csv(trace)
+            on_evaluation.times.extend(float(r['cumulative_s']) for r in extra
+                if int(r['within_budget']) and int(r['round'])%interval==0)
+            rounds = interval*(len(on_evaluation.times)-1)
+        points = validate_formal_csv(curve,rounds,interval)
+        if on_evaluation is not None:
+            for point in points:
+                on_evaluation(point)
+        return points
     gc.collect()
     if device=='cuda':
         torch.cuda.empty_cache()
@@ -67,7 +81,7 @@ def train(k, root, device, rounds, clusters, plans):
             raise RuntimeError('Need 10500 MiB free GPU memory. Resume with the same command.')
         torch.cuda.set_per_process_memory_fraction(8000*2**20/total)
     method = m
-    opts = {}
+    opts = dict(on_evaluation=on_evaluation)
     if m=='cycle':
         method = 'isodata'
         policy = Policy('decay', NUM_CLASSES[d])
@@ -80,16 +94,27 @@ def train(k, root, device, rounds, clusters, plans):
             method = 'isodata'
         else:
             opts['predicted_partition'] = groups
+    if extend_to is not None:
+        from experiment.weak_formal.extension import Extension
+        extension = Extension(k,on_evaluation,extend_to,clusters)
+        opts['extension'] = extension
     fn = train_federated if method in FEDERATED_METHODS else train_formal
     print('TRAIN', *k, flush=True)
     with TemporaryDirectory(dir=dest) as tmp:
         result = fn(d,method,int(s),source,Path(tmp),device,rounds=rounds,eval_every=interval,**opts)
+        metadata = {}
+        if extend_to is not None:
+            rounds = interval*(len(on_evaluation.times)-1)
+            write_csv(trace,extension.trace)
+            metadata.update(extend_to=extend_to,trace_sha=digest(trace))
+            if m=='cycle':
+                del policy.events[rounds:]
         points = validate_formal_csv(result,rounds,interval)
-        if m=='cycle':
+        if m=='cycle' and rounds:
             assert len(policy.events)==rounds
             write_csv(dest/'events.csv',policy.events)
         write_csv(curve,points)
-    export_json(stamp,dict(device=device,sha256=digest(curve),method=method))
+    export_json(stamp,dict(device=device,sha256=digest(curve),method=method,**metadata))
     return points
 
 
@@ -101,24 +126,38 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--check',action='store_true')
     action.add_argument('--smoke',action='store_true')
+    from experiment.weak_formal import budget
+    budget.options(parser)
     args = parser.parse_args()
+    if args.budget or args.replay or args.datasets:
+        if args.datasets and not (args.budget or args.replay):
+            parser.error("--datasets requires --budget or --replay")
+        if args.smoke or (args.replay and args.check):
+            parser.error("Use --smoke or --check separately from replay")
+        budget.run(args,train)
+        return
     clocks,limits,clusters,plans = inputs(not args.all_folds)
     print('Verified inputs for',len(clocks),'runs',flush=True)
     if args.check:
         return
     stem = 'decay_eight' if args.all_folds else 'fixed_eight'
     root = args.out/('smoke' if args.smoke else stem)
-    series, scores = {}, {}
+    goals = budget.targets(args.targets)
+    series, scores, hits = {}, {}, []
     for k,times in clocks.items():
         if args.smoke and (k[2]!='0' or int(k[3])!=SEEDS[0]):
             continue
-        rows = train(k,root,args.device,2 if args.smoke else 200,clusters,plans)
+        tracker = None if args.smoke else budget.Tracker(k,times,goals[k[0]])
+        rows = train(k,root,args.device,2 if args.smoke else 200,clusters,plans,tracker)
+        if tracker:
+            hits.extend(tracker.save(root))
         series[k] = [(t,100*float(r['accuracy'])) for t,r in zip(times,rows)]
         scores[k] = 100*float(rows[-1]['macro_f1'])
     if args.smoke:
         assert len(series)==3*len(METHODS)
     else:
         report(series,limits,scores,root,stem)
+        budget.target_tables(root,hits)
     print('Completed',len(series),'runs in',root)
 
 

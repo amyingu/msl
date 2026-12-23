@@ -64,6 +64,12 @@ class FrozenWorld:
         return payload
 
 
+def round_fading(dataset, seed, direction, round_index, ids):
+    """Generate one deterministic channel draw without a fixed horizon."""
+    return {cid: random.Random(stable_seed(dataset, seed, direction, round_index, cid)
+                               ).expovariate(1.0) for cid in ids}
+
+
 def assign_physical_world(
     client_ids: list[str], seed: int, config: dict, dataset: str = ""
 ) -> FrozenWorld:
@@ -103,12 +109,7 @@ def assign_physical_world(
 
     def fading(direction: str) -> dict[int, dict[str, float]]:
         return {
-            round_index: {
-                client_id: random.Random(
-                    stable_seed(dataset, seed, direction, round_index, client_id)
-                ).expovariate(1.0)
-                for client_id in ids
-            }
+            round_index: round_fading(dataset, seed, direction, round_index, ids)
             for round_index in range(1, int(config["rounds"]) + 1)
         }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 from collections import defaultdict
+from itertools import count as round_numbers
 from pathlib import Path
 
 import torch
@@ -130,7 +131,8 @@ def _observe(mocs, cid, index, local, reference, hidden, labels, projection):
 
 def train_federated(dataset: str, method: str, seed: int, source_root: Path, results_root: Path,
                     device="auto", *, rounds=ROUNDS, eval_every=EVAL_EVERY, multiplier=1,
-                    budget_source="isodata", capture_heads=False, capture_history=False) -> Path:
+                    budget_source="isodata", capture_heads=False, capture_history=False,
+                    on_evaluation=None, extension=None) -> Path:
     if capture_history and not capture_heads:
         raise ValueError("history requires capture_heads")
     if method not in FEDERATED_METHODS:
@@ -201,9 +203,12 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
             history[index] = head_check["logits"]
         rows.append(dict(round=index, **metrics))
         audit["unimodal"].append(dict(round=index, metrics=single))
+        if on_evaluation is not None:
+            on_evaluation(rows[-1].copy())
 
     evaluate(0)
-    for index in range(1, rounds + 1):
+    indices = range(1, rounds + 1) if extension is None else round_numbers(1)
+    for index in indices:
         selected = uniform.sample_round() if mocs is None else mocs.select(index)
         pools, weights, observations = defaultdict(list), defaultdict(list), defaultdict(list)
         model_bytes = feature_bytes = 0
@@ -238,6 +243,11 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
                                     quotas={k: len(pools[k]) for k in names}, aggregation_weights=dict(weights),
                                     model_bytes_each_direction=model_bytes, feature_label_bytes=feature_bytes,
                                     synthetic_samples=count, fusion_updates=int(count > 0), skip_reason=reason))
+        # COOL's fusion cost is known only after forming this batch.
+        if extension is not None and index > rounds and not extension(index, selected, count > 0):
+            rounds = int(rows[-1]["round"])
+            del audit["rounds"][rounds:]
+            break
         if index % eval_every == 0:
             evaluate(index)
     save_audit(output, audit)

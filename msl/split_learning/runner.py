@@ -1,6 +1,7 @@
 """Formal MSL training: discovered groups, ten-round aggregation, paired testing."""
 from __future__ import annotations
 from dataclasses import asdict
+from itertools import count as round_numbers
 import json
 import math
 from pathlib import Path
@@ -92,7 +93,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  reference_ids: dict[int, str] | None = None,
                  predicted_partition: dict[str, int] | None = None,
                  cycle_feedback=None,
-                 update_policy=None,
+                 update_policy=None, on_evaluation=None, extension=None,
                  early_scores: list[dict] | None = None) -> Path:
     if int(rounds) < 0 or int(rounds) % int(eval_every):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
@@ -290,13 +291,21 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                                          head_diagnostics=head_check if capture_history or index == rounds else None)
         if capture_history:
             history[index] = head_check["logits"]
-        return {"round": index, **values}
+        row = {"round": index, **values}
+        if on_evaluation is not None:
+            on_evaluation(row.copy())
+        return row
 
     rows = [measure(0)]
     events = []
-    for round_index in range(1, int(rounds) + 1):
-        ids = (list(selection_plan[round_index - 1]) if selection_plan is not None
+    indices = range(1, int(rounds) + 1) if extension is None else round_numbers(1)
+    for round_index in indices:
+        ids = (list(selection_plan[(round_index - 1) % len(selection_plan)]) if selection_plan is not None
                else scheduler.sample_round())
+        if extension is not None and round_index > rounds and not extension(round_index, ids):
+            rounds = int(rows[-1]["round"])
+            del events[rounds:]
+            break
         if cycle_feedback is not None:
             ids = list(cycle_feedback.select(round_index))
             if [groups.get(cid) for cid in ids] != list(range(slot_count)):
@@ -353,7 +362,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
             if condition != "random" and not relay:
                 aggregate_predicted_clusters(clients, groups)
             rows.append(measure(round_index))
-            if predicted_partition is not None or cycle_feedback is not None or update_policy is not None:
+            if extension is None and (predicted_partition is not None or cycle_feedback is not None or update_policy is not None):
                 print(f"{dataset} {condition} seed={seed} round={round_index}/{rounds}", flush=True)
         elif early_scores is not None and round_index < eval_every:
             # Extra held-out probes must not alter aggregation or the next

@@ -1,0 +1,128 @@
+BUDGET cremad common_start=81.789998 deadline=90.000000 max=125.259789
+TRAIN cremad random 0 101
+STOP cremad random 0 101 round=10 last_s=86.968579 budget_s=90.000000 acc=19.5343%
+TRAIN cremad fedavg_lf 0 101
+STOP cremad fedavg_lf 0 101 round=10 last_s=87.375642 budget_s=90.000000 acc=44.9547%
+TRAIN cremad cool_inspired 0 101
+STOP cremad cool_inspired 0 101 round=10 last_s=89.288590 budget_s=90.000000 acc=49.9353%
+TRAIN cremad mu_splitfed 0 101
+TTA cremad mu_splitfed 0 101 target=50% round=10 simulated_s=60.800291 acc=68.9521%
+TTA cremad mu_splitfed 0 101 target=60% round=10 simulated_s=60.800291 acc=68.9521%
+TTA cremad mu_splitfed 0 101 target=65% round=10 simulated_s=60.800291 acc=68.9521%
+TTA cremad mu_splitfed 0 101 target=70% round=20 simulated_s=68.180438 acc=72.2510%
+STOP cremad mu_splitfed 0 101 round=40 last_s=82.964375 budget_s=90.000000 acc=73.9327%
+TRAIN cremad csfl_g 0 101
+TTA cremad csfl_g 0 101 target=50% round=10 simulated_s=59.542449 acc=62.8072%
+TTA cremad csfl_g 0 101 target=60% round=10 simulated_s=59.542449 acc=62.8072%
+TTA cremad csfl_g 0 101 target=65% round=20 simulated_s=65.682417 acc=66.5589%
+STOP cremad csfl_g 0 101 round=50 last_s=84.112712 budget_s=90.000000 acc=67.9819%
+TRAIN cremad random 0 202
+STOP cremad random 0 202 round=20 last_s=88.729059 budget_s=90.000000 acc=25.4851%
+TRAIN cremad fedavg_lf 0 202
+TTA cremad fedavg_lf 0 202 target=50% round=10 simulated_s=84.190101 acc=60.4787%
+TTA cremad fedavg_lf 0 202 target=60% round=10 simulated_s=84.190101 acc=60.4787%
+TTA cremad fedavg_lf 0 202 target=65% round=20 simulated_s=89.343596 acc=66.6235%
+STOP cremad fedavg_lf 0 202 round=20 last_s=89.343596 budget_s=90.000000 acc=66.6235%
+TRAIN cremad cool_inspired 0 202
+STOP cremad cool_inspired 0 202 round=10 last_s=89.406133 budget_s=90.000000 acc=45.4075%
+TRAIN cremad mu_splitfed 0 202
+TTA cremad mu_splitfed 0 202 target=50% round=10 simulated_s=59.709568 acc=67.5938%
+TTA cremad mu_splitfed 0 202 target=60% round=10 simulated_s=59.709568 acc=67.5938%
+TTA cremad mu_splitfed 0 202 target=65% round=10 simulated_s=59.709568 acc=67.5938%
+TTA cremad mu_splitfed 0 202 target=70% round=30 simulated_s=74.971737 acc=73.4799%
+STOP cremad mu_splitfed 0 202 round=40 last_s=82.597566 budget_s=90.000000 acc=71.9922%
+TRAIN cremad csfl_g 0 202
+TTA cremad csfl_g 0 202 target=50% round=10 simulated_s=58.164677 acc=52.0699%
+TTA cremad csfl_g 0 202 target=60% round=20 simulated_s=64.279821 acc=61.7723%
+TTA cremad csfl_g 0 202 target=65% round=50 simulated_s=82.536252 acc=67.5938%
+TTA cremad csfl_g 0 202 target=70% round=60 simulated_s=88.663662 acc=70.9573%
+STOP cremad csfl_g 0 202 round=60 last_s=88.663662 budget_s=90.000000 acc=70.9573%
+TRAIN cremad random 0 303
+STOP cremad random 0 303 round=10 last_s=84.832800 budget_s=90.000000 acc=20.6339%
+TRAIN cremad fedavg_lf 0 303
+STOP cremad fedavg_lf 0 303 round=10 last_s=85.128759 budget_s=90.000000 acc=45.5369%
+TRAIN cremad cool_inspired 0 303
+TTA cremad cool_inspired 0 303 target=50% round=10 simulated_s=87.849278 acc=52.5873%
+STOP cremad cool_inspired 0 303 round=10 last_s=87.849278 budget_s=90.000000 acc=52.5873%
+TRAIN cremad mu_splitfed 0 303
+TTA cremad mu_splitfed 0 303 target=50% round=10 simulated_s=40.908331 acc=67.4644%
+TTA cremad mu_splitfed 0 303 target=60% round=10 simulated_s=40.908331 acc=67.4644%
+TTA cremad mu_splitfed 0 303 target=65% round=10 simulated_s=40.908331 acc=67.4644%
+TTA cremad mu_splitfed 0 303 target=70% round=20 simulated_s=47.082121 acc=72.5744%
+STOP cremad mu_splitfed 0 303 round=80 last_s=84.065795 budget_s=90.000000 acc=74.4502%
+TRAIN cremad csfl_g 0 303
+TTA cremad csfl_g 0 303 target=50% round=10 simulated_s=40.453919 acc=53.1048%
+TTA cremad csfl_g 0 303 target=60% round=30 simulated_s=51.898174 acc=63.2600%
+TTA cremad csfl_g 0 303 target=65% round=40 simulated_s=57.602222 acc=66.6235%
+TTA cremad csfl_g 0 303 target=70% round=70 simulated_s=74.734641 acc=71.5395%
+STOP cremad csfl_g 0 303 round=90 last_s=86.151069 budget_s=90.000000 acc=72.5744%
+TRAIN cremad stat_cluster 0 101
+TTA cremad stat_cluster 0 101 target=50% round=10 simulated_s=73.171066 acc=62.8072%
+TTA cremad stat_cluster 0 101 target=60% round=10 simulated_s=73.171066 acc=62.8072%
+TTA cremad stat_cluster 0 101 target=65% round=20 simulated_s=80.364635 acc=66.5589%
+STOP cremad stat_cluster 0 101 round=30 last_s=87.565959 budget_s=90.000000 acc=65.9767%
+TRAIN cremad stat_cluster 0 202
+TTA cremad stat_cluster 0 202 target=50% round=10 simulated_s=62.310313 acc=52.0699%
+TTA cremad stat_cluster 0 202 target=60% round=20 simulated_s=69.755870 acc=61.7723%
+STOP cremad stat_cluster 0 202 round=40 last_s=84.638543 budget_s=90.000000 acc=64.8771%
+TRAIN cremad stat_cluster 0 303
+TTA cremad stat_cluster 0 303 target=50% round=10 simulated_s=47.628413 acc=53.1048%
+TTA cremad stat_cluster 0 303 target=60% round=30 simulated_s=59.595608 acc=63.2600%
+TTA cremad stat_cluster 0 303 target=65% round=40 simulated_s=65.567580 acc=66.6235%
+TTA cremad stat_cluster 0 303 target=70% round=70 simulated_s=83.503593 acc=71.5395%
+STOP cremad stat_cluster 0 303 round=80 last_s=89.479845 budget_s=90.000000 acc=72.3157%
+TRAIN cremad update_cluster 0 101
+TTA cremad update_cluster 0 101 target=50% round=10 simulated_s=88.982925 acc=62.8072%
+TTA cremad update_cluster 0 101 target=60% round=10 simulated_s=88.982925 acc=62.8072%
+STOP cremad update_cluster 0 101 round=10 last_s=88.982925 budget_s=90.000000 acc=62.8072%
+TRAIN cremad update_cluster 0 202
+TTA cremad update_cluster 0 202 target=50% round=10 simulated_s=89.221251 acc=52.0699%
+STOP cremad update_cluster 0 202 round=10 last_s=89.221251 budget_s=90.000000 acc=52.0699%
+TRAIN cremad update_cluster 0 303
+TTA cremad update_cluster 0 303 target=50% round=10 simulated_s=87.758655 acc=53.1048%
+STOP cremad update_cluster 0 303 round=10 last_s=87.758655 budget_s=90.000000 acc=53.1048%
+TRAIN cremad cycle 0 101
+TTA cremad cycle 0 101 target=50% round=10 simulated_s=58.389940 acc=66.8176%
+TTA cremad cycle 0 101 target=60% round=10 simulated_s=58.389940 acc=66.8176%
+TTA cremad cycle 0 101 target=65% round=10 simulated_s=58.389940 acc=66.8176%
+cremad isodata seed=101 round=10/70
+TTA cremad cycle 0 101 target=70% round=20 simulated_s=63.321429 acc=71.5395%
+cremad isodata seed=101 round=20/70
+cremad isodata seed=101 round=30/70
+cremad isodata seed=101 round=40/70
+cremad isodata seed=101 round=50/70
+cremad isodata seed=101 round=60/70
+cremad isodata seed=101 round=70/70
+STOP cremad cycle 0 101 round=70 last_s=87.059440 budget_s=90.000000 acc=74.0621%
+TRAIN cremad cycle 0 202
+TTA cremad cycle 0 202 target=50% round=10 simulated_s=57.123406 acc=66.7529%
+TTA cremad cycle 0 202 target=60% round=10 simulated_s=57.123406 acc=66.7529%
+TTA cremad cycle 0 202 target=65% round=10 simulated_s=57.123406 acc=66.7529%
+cremad isodata seed=202 round=10/70
+TTA cremad cycle 0 202 target=70% round=20 simulated_s=62.129542 acc=71.6688%
+cremad isodata seed=202 round=20/70
+cremad isodata seed=202 round=30/70
+cremad isodata seed=202 round=40/70
+cremad isodata seed=202 round=50/70
+cremad isodata seed=202 round=60/70
+cremad isodata seed=202 round=70/70
+STOP cremad cycle 0 202 round=70 last_s=86.278798 budget_s=90.000000 acc=73.4153%
+TRAIN cremad cycle 0 303
+TTA cremad cycle 0 303 target=50% round=10 simulated_s=39.457809 acc=68.3053%
+TTA cremad cycle 0 303 target=60% round=10 simulated_s=39.457809 acc=68.3053%
+TTA cremad cycle 0 303 target=65% round=10 simulated_s=39.457809 acc=68.3053%
+cremad isodata seed=303 round=10/120
+TTA cremad cycle 0 303 target=70% round=20 simulated_s=44.165222 acc=72.7038%
+cremad isodata seed=303 round=20/120
+cremad isodata seed=303 round=30/120
+cremad isodata seed=303 round=40/120
+cremad isodata seed=303 round=50/120
+cremad isodata seed=303 round=60/120
+cremad isodata seed=303 round=70/120
+cremad isodata seed=303 round=80/120
+cremad isodata seed=303 round=90/120
+cremad isodata seed=303 round=100/120
+cremad isodata seed=303 round=110/120
+cremad isodata seed=303 round=120/120
+STOP cremad cycle 0 303 round=120 last_s=89.140678 budget_s=90.000000 acc=74.6442%
+Completed 24 runs in outputs/check-budget/budget_train_fixed

@@ -1,0 +1,85 @@
+# 固定模拟时间预算与首次达标时间
+
+[六数据集等长曲线](results/budget/auto/budget.pdf) · [局部放大](results/budget/auto/budget_zoom.pdf) · [预算精度](results/budget/auto/summary.csv) · [多目标达标表](results/budget/auto/tta.csv) · [LaTeX 宽表](results/budget/auto/tta_wide.tex) · [CREMA-D 90 秒实训日志](results/budget/cremad90/train.txt)
+
+## 运行
+
+在仓库根目录使用[重训环境与本地输入](REPRODUCE.md)。不带 --budget 和 --replay 时保留原 200 轮训练，同时新增达标日志。固定划分可指定六个数据集，默认前三个。--all-folds 仅支持原三数据集。额外三数据集的训练输入见[补充实验](EXTRA.md)，其中 KU-HAR 使用新分组的 balanced 目录。
+
+```bash
+source /home/gming/miniconda3/etc/profile.d/conda.sh
+conda activate dev
+cd /home/gming/workspace/research/msl
+export CUDA_VISIBLE_DEVICES=0 MPLBACKEND=Agg
+export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+export MSL_CLUSTER_TRAIN=outputs/weak-cluster-gpu
+set -o pipefail
+mkdir -p outputs/time-study
+
+# 查看三数据集的可用预算范围，检查名单和分组
+python -m experiment.weak_formal.retrain --budget auto --check
+
+# 真正按时间预算截断训练，时间单位为模拟秒
+python -u -m experiment.weak_formal.retrain --device cuda \
+  --budget pamap2=4340,dsads=650,cremad=120 \
+  --targets pamap2=70,75,80,85,90 --targets dsads=70,75,80,82,85 \
+  --targets cremad=55,60,65,70,72,75 --out outputs/time-study \
+  2>&1 | tee -a outputs/time-study/train.log
+
+# 手动预算可超过原始 200 轮的完成时间，例如 DSADS 1000 模拟秒
+python -u -m experiment.weak_formal.retrain --device cuda --datasets dsads \
+  --budget 1000 --targets dsads=65,70,75,80,82,85 --out outputs/dsads-1000 \
+  2>&1 | tee outputs/time-study/dsads-1000.log
+
+# 各数据集独立指定超长预算，先检查配置，去掉 --check 后执行
+python -m experiment.weak_formal.retrain --budget pamap2=6500,dsads=1000,cremad=260 \
+  --device cuda --out outputs/long-study --check
+
+# 单个数据集，固定 90 秒，八种方法各三个种子
+python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
+  --budget 90 --targets cremad=50,60,65,70,75 --out outputs/cremad-90 \
+  2>&1 | tee outputs/time-study/cremad-90.log
+
+# 从 Git 中的归档曲线复算六个数据集，不进行 GPU 训练
+python -m experiment.weak_formal.retrain --replay --budget auto \
+  --datasets pamap2 dsads cremad uci_har kuhar mhealth --out outputs/time-study
+```
+
+训练写入 budget_train_fixed，复算写入 budget_replay_fixed。多折将 fixed 换为 all。使用相同输出路径、参数和设备可续跑，已完成的训练会重放达标日志，修改配置时应更换 --out。只改变阈值时可直接用归档复算，--replay 读取仓库原始归档，不读取用户新训练目录。
+
+## 计时与日志
+
+- 以系统启动为零点，使用已标定的模拟时间轴，包含初始化、规划、计算、通信和同步，排除测试时间。设定的秒数不控制本机 GPU 的实际运行时长。输入来自 extra_curves.csv，原三数据集多折使用 eight_curves.csv、fast_shared_runs.csv 和 decay_curves.csv 等归档。改动网络、硬件、调度或学习策略后需要重新生成时间轴。
+- auto 在同一数据集的全部方法和种子中取最早完成第 200 轮的时间。手动训练预算必须是大于最晚初始化时间的有限秒数，不受 200 轮上限约束。只有 --replay 仍受归档长度限制。旧实验按场景给不同截止点，本表按数据集共用一个截止点。
+- 按完整同步周期执行。若本次运行的第 200 轮晚于截止点，按归档时间轴选择不超预算的最后一个 10 轮检查点。若更早完成，则在线模拟后续轮次。第 0 轮也计入，未够一个周期只保留初始模型。保持原学习率曲线，不随预算压缩。若希望精确到单轮，需要逐轮计时和额外评估，不能直接把同步间隔改成 1。
+- 相同横轴范围从最晚初始化时刻到统一截止点。每个时刻先取每次运行最近已评估的模型，再计算准确率均值。允许回落，不插值，不将截止点当成新的测量。图前已发生的命中仍记录。PAMAP2 共同窗口仅约 82 秒，其中种子 303 的四种方法赶不上首次同步。因此建议同时展示首次达标表和[完整训练曲线](results/extra_time.pdf)。
+- TTA 表示第一次测得准确率大于等于目标的时刻，控制台实时打印目标、轮次、模拟秒和实测值。一次跨过多个目标时记录相同时间。达标不触发早停。未命中记空值，仅对成功运行求平均和中位数，需同时比较命中数。不同阈值的命中集合可能不同。阈值单位为百分数，各数据集默认设置见 [config.json](results/budget/auto/config.json)。
+
+|文件|用途|
+|---|---|
+|数据集/划分/方法/种子|含 checkpoints.csv 和 targets.csv|
+|runs.csv|每次停止轮次、末次实测时间、准确率、预算及未用秒数|
+|summary.csv|预算精度均值、样本标准差和平均完成轮次|
+|targets.csv|每次每个目标的命中标记、轮次、秒数和当时精度|
+|tta.csv、tta.tex、tta_wide.tex|达标统计及两种 LaTeX 表格，宽表单元格为平均秒数和命中数|
+|grid.csv、budget.pdf、budget_zoom.pdf|共同时间网格和全景、放大图|
+
+## 超出归档后的训练
+
+各次运行前 200 轮使用相应的原始时间轴。手动预算高于某一运行的第 200 轮时，在该次训练中直接延续模型、优化器、随机数和采样状态。MSL 的服务器学习率从第 200 轮起保持初始值的 10%，不重新预热。全周期名单按原顺序循环，不重复收取初始化或首轮规划开销。
+
+第 201 轮起根据数据集、种子、信道方向、轮次和客户端生成新衰落，保留设备算力和拓扑。用实际选择的客户端和原来的设备标定计算时延。MSL 和 CSFL-G 逐轮重算卸载，联邦基线按实际模型传输量和参与配额计费。选人及搜索的 CPU 开销采用各自归档第 21 至 200 轮均值。每次超长训练需要原设备配置、标定和时延记录，额外依赖 outputs/weak-cluster/timing 和各数据集 timing 目录。训练预检只检查预算、归档、分组与名单。
+
+每个延长运行的 extension.csv 从第 201 轮开始记录逐轮开销。最后一行为超预算边界探测，within_budget=0。分割学习在更新前判定，联邦学习在获得该轮实际融合状态后判定并舍弃越界更新。只发布完整同步周期，未完成周期的更新不进入精度和达标统计。runs.csv 的 unused_s 为截止点减最后一次评估时间。续跑时核验曲线和延长轨迹摘要。修改预算应使用新输出目录。
+
+## 验证
+
+CREMA-D 的 90 秒预算实际执行了 24 次 GPU 训练，完成 10 至 120 轮。预算内 115 个检查点的准确率与原归档逐一相同。MSL 平均完成 86.67 轮，准确率 74.04%，MU-SplitFed 平均完成 53.33 轮，准确率 73.46%。两者达到 70% 的均值为 56.54 和 63.41 秒，均为 3/3。自动预算 125.26 秒时分别为 74.90% 与 75.23%。不同预算会改变排名，论文应事先说明预算选择规则，报告多个目标，避免只展示获胜区间。
+
+[90 秒训练结果](results/budget/cremad90/summary.csv) · [90 秒逐次记录](results/budget/cremad90/runs.csv) · [90 秒达标表](results/budget/cremad90/tta.csv)
+
+### 超过 200 轮的 GPU 验证
+
+CREMA-D 固定划分，单种子 303，预算 260 模拟秒。调用与命令行相同的训练函数分别运行八种方法，初始至第 200 轮的 168 个检查点精度均与归档相同，所有方法最后发布的轮次在 280 至 490 之间。逐项重载完成记录并核对超时边界。MSL 的第 490 轮评估在 258.18 秒，第 496 轮预计需到 260.19 秒，故未纳入该轮，也没有发布第 500 轮评估。该单种子验证仅用于检查功能。完整命令默认运行全部三个种子。
+
+[停止轮次和超时边界](results/budget/long_check/summary.csv) · [全部评估记录](results/budget/long_check/checkpoints.csv)

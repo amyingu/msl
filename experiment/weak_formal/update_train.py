@@ -43,7 +43,7 @@ class Policy:
                 self.count=5
         self.server_scale = 1.
         if self.mode == 'decay' and i > 20:
-            self.server_scale = .55 + .45 * math.cos(math.pi * (i - 20) / 180)
+            self.server_scale = .55 + .45 * math.cos(math.pi * (min(i,200) - 20) / 180)
         self.select_s=process_time()-start
         return self.count
 
