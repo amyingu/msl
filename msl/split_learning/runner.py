@@ -94,8 +94,12 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                  predicted_partition: dict[str, int] | None = None,
                  cycle_feedback=None,
                  update_policy=None, on_evaluation=None, extension=None,
+                 sync_every=None, include_final=False,
                  early_scores: list[dict] | None = None) -> Path:
-    if int(rounds) < 0 or int(rounds) % int(eval_every):
+    sync_every = eval_every if sync_every is None else sync_every
+    if sync_every < 1 or eval_every < 1:
+        raise ValueError("Evaluation and synchronization intervals must be positive")
+    if int(rounds) < 0 or (extension is None and not include_final and int(rounds) % int(eval_every)):
         raise ValueError("rounds must be a non-negative multiple of eval_every")
     spec = DATASETS[dataset]
     multiplier = int(multiplier)
@@ -158,7 +162,7 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         # Offloaded and ordinary runs must never consume each other's results.
         output = output.with_suffix(".d2d.csv")
     if output.exists():
-        if existing_complete(output, int(rounds), int(eval_every)):
+        if existing_complete(output, int(rounds), int(eval_every), include_final=include_final):
             if sqrt_frequency:
                 audit = json.loads(output.with_suffix(".json").read_text())
                 if audit.get("loss_weighting") != "sqrt_frequency":
@@ -358,12 +362,21 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
                 events[-1]["offload"] = _offload_trace(result.trace)
             if condition in SCHEDULED:
                 events[-1].update(server_lr=server_lr * scale, client_lr=spec["client_lr"] * scale)
-        if round_index % int(eval_every) == 0:
-            if condition != "random" and not relay:
-                aggregate_predicted_clusters(clients, groups)
-            rows.append(measure(round_index))
+        sync = round_index % sync_every == 0
+        if sync and condition != "random" and not relay:
+            aggregate_predicted_clusters(clients, groups)
+        if round_index % eval_every == 0 or (include_final and round_index == rounds):
+            if sync:
+                rows.append(measure(round_index))
+            else:
+                # Evaluation's DataLoader consumes CPU randomness. Keep training unchanged.
+                with torch.random.fork_rng(devices=[]):
+                    rows.append(measure(round_index))
             if extension is None and (predicted_partition is not None or cycle_feedback is not None or update_policy is not None):
                 print(f"{dataset} {condition} seed={seed} round={round_index}/{rounds}", flush=True)
+        elif sync:
+            # Preserve the original DataLoader RNG draw even when not logging this sync.
+            torch.empty((), dtype=torch.int64).random_()
         elif early_scores is not None and round_index < eval_every:
             # Extra held-out probes must not alter aggregation or the next
             # dropout mask. DataLoader creation can consume the torch RNG.
@@ -410,5 +423,5 @@ def train_formal(dataset: str, condition: str, seed: int, source_root: Path,
         from msl.run import write_json
         write_json(output.with_suffix(".video.json"), dict(dataset=dataset, seed=seed, method=condition,
                                                             round=rounds, **video_check))
-    result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every))
+    result = write_formal_csv_atomic(output, rows, int(rounds), int(eval_every), include_final=include_final)
     return result

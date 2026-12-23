@@ -89,6 +89,6 @@ class Extension:
             pairs=pairs,round_s=duration,cumulative_s=end,within_budget=int(accepted)))
         if accepted:
             self.elapsed = end
-            if i%10==0:
+            if i%getattr(self.tracker,'stride',10)==0:
                 self.tracker.times.append(end)
         return accepted

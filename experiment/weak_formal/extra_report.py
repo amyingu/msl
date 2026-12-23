@@ -11,7 +11,7 @@ from experiment.weak_formal.time_accuracy import (curves, METHODS, OUT, read_csv
 from experiment.weak_formal.decay_eight import LABELS
 
 
-def matched_control(m, s, info, stages, world, initial):
+def matched_control(m, s, info, stages, world, initial, *, durations=None):
     """Recompute round-robin timing using KU-HAR's newly discovered groups."""
     folder = update_train.FAST/'kuhar'/'0'/'control'/'kuhar'
     method = 'mu_splitfed' if m=='mu_splitfed' else 'isodata'
@@ -33,7 +33,10 @@ def matched_control(m, s, info, stages, world, initial):
             assert audit[i-1]['selected']==ids
         work,_ = plan.costs(ids,offload,stages,batch,world,i)
         coord = max(plan.flow(world,i,dict.fromkeys(ids,512),'downlink').values())
-        elapsed += work+coord+server+overhead+plan.synchronization(info,world,i)[0]
+        duration = work+coord+server+overhead+plan.synchronization(info,world,i)[0]
+        elapsed += duration
+        if durations is not None:
+            durations.append(duration)
         if i%10==0:
             series.append((elapsed,100*float(metrics[i//10]['accuracy'])))
     return series

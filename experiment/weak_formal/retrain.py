@@ -56,7 +56,8 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
     dest = root/d/f/m/s
     dest.mkdir(parents=True,exist_ok=True)
     curve, stamp = dest/'curve.csv', dest/'complete.json'
-    interval = min(10,rounds) if rounds else 10
+    interval = on_evaluation.interval if on_evaluation else min(10,rounds) or 10
+    include_final = extend_to is None and rounds%interval!=0
     trace = dest/'extension.csv'
     if stamp.exists():
         meta = json.loads(stamp.read_text())
@@ -66,9 +67,9 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
                 raise ValueError(f'Incompatible extended run: {dest}')
             extra = read_csv(trace)
             on_evaluation.times.extend(float(r['cumulative_s']) for r in extra
-                if int(r['within_budget']) and int(r['round'])%interval==0)
-            rounds = interval*(len(on_evaluation.times)-1)
-        points = validate_formal_csv(curve,rounds,interval)
+                if int(r['within_budget']) and int(r['round'])%on_evaluation.stride==0)
+            rounds = on_evaluation.last_round()
+        points = validate_formal_csv(curve,rounds,interval,include_final=include_final)
         if on_evaluation is not None:
             for point in points:
                 on_evaluation(point)
@@ -81,7 +82,7 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
             raise RuntimeError('Need 10500 MiB free GPU memory. Resume with the same command.')
         torch.cuda.set_per_process_memory_fraction(8000*2**20/total)
     method = m
-    opts = dict(on_evaluation=on_evaluation)
+    opts = dict(on_evaluation=on_evaluation,include_final=include_final)
     if m=='cycle':
         method = 'isodata'
         policy = Policy('decay', NUM_CLASSES[d])
@@ -99,17 +100,19 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
         extension = Extension(k,on_evaluation,extend_to,clusters)
         opts['extension'] = extension
     fn = train_federated if method in FEDERATED_METHODS else train_formal
+    if fn is train_formal and on_evaluation:
+        opts['sync_every'] = 10
     print('TRAIN', *k, flush=True)
     with TemporaryDirectory(dir=dest) as tmp:
         result = fn(d,method,int(s),source,Path(tmp),device,rounds=rounds,eval_every=interval,**opts)
         metadata = {}
         if extend_to is not None:
-            rounds = interval*(len(on_evaluation.times)-1)
+            rounds = on_evaluation.last_round()
             write_csv(trace,extension.trace)
             metadata.update(extend_to=extend_to,trace_sha=digest(trace))
             if m=='cycle':
                 del policy.events[rounds:]
-        points = validate_formal_csv(result,rounds,interval)
+        points = validate_formal_csv(result,rounds,interval,include_final=include_final)
         if m=='cycle' and rounds:
             assert len(policy.events)==rounds
             write_csv(dest/'events.csv',policy.events)
@@ -127,8 +130,14 @@ def main():
     action.add_argument('--check',action='store_true')
     action.add_argument('--smoke',action='store_true')
     from experiment.weak_formal import budget
+    parser.add_argument('--eval-every',type=int,default=10,metavar='N',
+                        help='Evaluate every N rounds, keeping synchronization at 10 rounds')
     budget.options(parser)
     args = parser.parse_args()
+    if args.eval_every<1:
+        parser.error('--eval-every must be positive')
+    if args.eval_every!=10 and (args.replay or args.smoke):
+        parser.error('Custom evaluation requires training. Omit --replay and --smoke.')
     if args.budget or args.replay or args.datasets:
         if args.datasets and not (args.budget or args.replay):
             parser.error("--datasets requires --budget or --replay")
@@ -137,21 +146,26 @@ def main():
         budget.run(args,train)
         return
     clocks,limits,clusters,plans = inputs(not args.all_folds)
+    if args.eval_every!=10:
+        clocks = {k:budget.round_times(k,t) for k,t in clocks.items()}
     print('Verified inputs for',len(clocks),'runs',flush=True)
     if args.check:
         return
     stem = 'decay_eight' if args.all_folds else 'fixed_eight'
+    if args.eval_every!=10:
+        stem += f'_eval{args.eval_every}'
     root = args.out/('smoke' if args.smoke else stem)
     goals = budget.targets(args.targets)
     series, scores, hits = {}, {}, []
     for k,times in clocks.items():
         if args.smoke and (k[2]!='0' or int(k[3])!=SEEDS[0]):
             continue
-        tracker = None if args.smoke else budget.Tracker(k,times,goals[k[0]])
+        tracker = None if args.smoke else budget.Tracker(k,times,goals[k[0]],args.eval_every)
         rows = train(k,root,args.device,2 if args.smoke else 200,clusters,plans,tracker)
         if tracker:
             hits.extend(tracker.save(root))
-        series[k] = [(t,100*float(r['accuracy'])) for t,r in zip(times,rows)]
+        if tracker:
+            series[k] = [(r['seconds'],r['accuracy']) for r in tracker.rows]
         scores[k] = 100*float(rows[-1]['macro_f1'])
     if args.smoke:
         assert len(series)==3*len(METHODS)

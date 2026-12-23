@@ -7,6 +7,7 @@ from statistics import mean, median, stdev
 from experiment.weak_formal.time_accuracy import DATA, METHODS, OUT, curves, read_csv, write_csv, plt
 from experiment.weak_formal.decay_eight import LABELS
 from experiment.weak_formal.extra import DATA as MORE
+from experiment.weak_formal.round_clock import round_times
 from experiment.weak_formal.extra_zoom import style, WINDOWS
 from experiment.weak_formal.update_train import CYCLE, selection, SEEDS
 
@@ -62,30 +63,37 @@ def deadlines(spec, archive, *, replay=False):
     return limits
 
 
-def stop_round(times,limit):
+def stop_round(times,limit,interval=10):
     if not times[0]<=limit<=times[-1]:
         raise ValueError('Budget outside calibrated interval')
-    return (bisect_right(times,limit)-1)*10
+    i = bisect_right(times,limit)-1
+    return i*10 if interval==10 else i//interval*interval
 
 
 class Tracker:
-    def __init__(self,k,times,levels):
+    def __init__(self,k,times,levels,interval=10):
         d,m,f,s = k
         self.key = k
         self.ids = dict(dataset=d,method=m,fold=f,seed=s)
+        self.interval = interval
+        self.stride = 10 if interval==10 else 1
         self.times = times
         self.levels = levels
         self.deadline = None
         self.hits = {}
         self.rows = []
 
+    def last_round(self):
+        return (len(self.times)-1)*self.stride//self.interval*self.interval
+
     def __call__(self,row):
         self.record(int(row['round']),100*float(row['accuracy']))
 
     def record(self,index,acc):
-        if index!=10*len(self.rows) or not 0<=acc<=100:
+        terminal = self.deadline is None and index==200 and self.rows and self.rows[-1]['round']<200
+        if (index!=self.interval*len(self.rows) and not terminal) or not 0<=acc<=100:
             raise ValueError('Unexpected checkpoint or accuracy')
-        t = self.times[index//10]
+        t = self.times[index//self.stride]
         self.rows.append(dict(**self.ids,round=index,seconds=t,accuracy=acc))
         if self.deadline is not None:
             print('EVAL',*self.key,f'round={index} simulated_s={t:.6f} budget_s={self.deadline:.6f} acc={acc:.4f}%',flush=True)
@@ -243,6 +251,22 @@ def plot(root,series,limits):
         ax.set_ylim(*WINDOWS[d][1][2:])
     for ext in ('pdf','png'):
         fig.savefig(root/f'budget_zoom.{ext}',dpi=175)
+    # Connect only this method's published means. Other methods' timestamps
+    # must not introduce artificial horizontal segments into the line view.
+    for ax,d in zip(axes.flat,limits):
+        for m,line in zip(METHODS, ax.lines, strict=True):
+            observed = {t for k,p in series.items() if k[0]==d and k[1]==m for t,_ in p}
+            x,y = line.get_data()
+            keep = [i for i,t in enumerate(x) if t in observed or i in (0,len(x)-1)]
+            line.set_drawstyle('default')
+            line.set_data([x[i] for i in keep],[y[i] for i in keep])
+            line.set_markevery([len(keep)-1])
+    for ext in ('pdf','png'):
+        fig.savefig(root/f'budget_lines_zoom.{ext}',dpi=175)
+    for ax in list(axes.flat)[:n]:
+        ax.set_ylim(0,100)
+    for ext in ('pdf','png'):
+        fig.savefig(root/f'budget_lines.{ext}',dpi=175)
     plt.close(fig)
     write_csv(root/'grid.csv',points)
 
@@ -256,13 +280,20 @@ def run(args,train):
         raise ValueError('Thresholds specified for an unselected dataset')
     if not args.replay:
         clusters,plans = training_inputs(archive)
+    clocks = {k:[t for t,_ in p] for k,p in archive.items()}
+    if args.eval_every!=10:
+        clocks = {k:round_times(k,t) for k,t in clocks.items()}
     if args.check:
         print('Verified',len(archive),'clocks')
         return
     mode = 'replay' if args.replay else 'train'
     root = args.out/('budget_'+mode+('_all' if args.all_folds else '_fixed'))
+    if args.eval_every!=10:
+        root = root.with_name(f'{root.name}_eval{args.eval_every}')
     root.mkdir(parents=True,exist_ok=True)
     config = dict(budgets=limits,targets={d:list(levels[d]) for d in datasets})
+    if args.eval_every!=10:
+        config['eval_every'] = args.eval_every
     manifest = root/'config.json'
     if manifest.exists() and json.loads(manifest.read_text())!=config:
         raise ValueError('Different budgets or targets. Choose another --out directory.')
@@ -270,10 +301,10 @@ def run(args,train):
     results,records,series = [],[],{}
     for k,p in archive.items():
         d,m,f,s = k
-        times = [t for t,_ in p]
+        times = clocks[k]
         end = limits[d]
-        rounds = stop_round(times,min(end,times[-1]))
-        tracker = Tracker(k,times,levels[d])
+        rounds = 200 if end>times[-1] else stop_round(times,end,args.eval_every)
+        tracker = Tracker(k,times,levels[d],args.eval_every)
         if args.replay:
             for j,(_,a) in enumerate(p[:rounds//10+1]):
                 tracker.record(j*10,a)
@@ -283,7 +314,7 @@ def run(args,train):
             train(k,root,args.device,rounds,clusters,plans,tracker,
                   extend_to=end if extending else None)
             if extending:
-                rounds = 10*(len(tracker.times)-1)
+                rounds = tracker.last_round()
         last = tracker.rows[-1]
         assert last['round']==rounds and last['seconds']<=end
         records.extend(tracker.save(root))

@@ -77,3 +77,65 @@ class TimeBudgetTest(unittest.TestCase):
             if i>=200:
                 self.assertAlmostEqual(policy.server_scale,.1)
                 self.assertEqual(policy.count,1)
+
+    def test_fine_clock_stops_at_evaluation(self):
+        times = list(range(1,202))
+        self.assertEqual(stop_round(times,18.7,1),17)
+        self.assertEqual(stop_round(times,18.7,3),15)
+        t = Tracker(('dsads','cycle','0','101'),times,[75],3)
+        for i in range(0,201,3):
+            t.record(i,76 if i==9 else 60)
+        t.record(200,72)
+        self.assertEqual(t.hits[75],(9,10,76))
+        self.assertEqual(t.rows[-1]['seconds'],201)
+
+    def test_dense_extension_resume(self):
+        from experiment.weak_formal.retrain import train
+        from experiment.weak_formal.update_train import digest,export_json,write_csv
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp)/'pamap2/0/random/101'
+            rows = [dict(round=i,accuracy=.5,macro_f1=.5,weighted_f1=.5)
+                    for i in range(0,207,3)]
+            trace = [dict(round=i,cumulative_s=i,within_budget=int(i<=206)) for i in range(201,208)]
+            write_csv(dest/'curve.csv',rows)
+            write_csv(dest/'extension.csv',trace)
+            export_json(dest/'complete.json',dict(device='cpu',sha256=digest(dest/'curve.csv'),
+                        extend_to=206,trace_sha=digest(dest/'extension.csv')))
+            key = ('pamap2','random','0','101')
+            t = Tracker(key,list(range(201)),[60],3)
+            train(key,Path(tmp),'cpu',200,{}, {},t,extend_to=206)
+            self.assertEqual(t.rows[-1]['round'],204)
+            self.assertEqual(t.rows[-1]['seconds'],204)
+
+    def test_final_checkpoint_is_opt_in(self):
+        from msl.evaluation.csv import expected_rounds
+        with self.assertRaises(ValueError):
+            expected_rounds(10,3)
+        self.assertEqual(expected_rounds(10,3,include_final=True),[0,3,6,9,10])
+        self.assertEqual(expected_rounds(10,5,include_final=True),[0,5,10])
+
+    def test_dense_probes_do_not_change_updates_or_sync(self):
+        import torch
+        from unittest.mock import patch
+        from tests.test_encoder_ablation import _fixture
+        from msl.split_learning import runner
+        from msl.evaluation.csv import validate_formal_csv
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _fixture(root/'uci_har')
+            for n in (10,1,3,7,20):
+                with self.subTest(n=n), patch.object(runner,'aggregate_predicted_clusters',
+                        wraps=runner.aggregate_predicted_clusters) as sync:
+                    path = runner.train_formal('uci_har','isodata',101,root,root/str(n),'cpu',
+                        rounds=20,eval_every=n,sync_every=10,include_final=True)
+                    points = validate_formal_csv(path,20,n,include_final=True)
+                    self.assertEqual(sync.call_count,2)
+                    if n==10:
+                        state = torch.get_rng_state()
+                        control = {p['round']:p for p in points}
+                    else:
+                        self.assertTrue(torch.equal(state,torch.get_rng_state()))
+                        for p in points:
+                            if p['round'] in control:
+                                self.assertEqual(p,control[p['round']])

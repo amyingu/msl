@@ -35,6 +35,14 @@ python -u -m experiment.weak_formal.retrain --device cuda --datasets dsads \
 python -m experiment.weak_formal.retrain --budget pamap2=6500,dsads=1000,cremad=260 \
   --device cuda --out outputs/long-study --check
 
+# 任意正整数间隔，下面每轮评估，仍每 10 轮同步
+python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
+  --budget 90 --eval-every 1 --targets cremad=50,60,65,70,75 \
+  --out outputs/check-eval 2>&1 | tee outputs/time-study/cremad-dense.log
+
+# 将上面的逐轮记录与归档每 10 轮的结果比较，输出到 results/budget/cremad90_eval1
+python -m experiment.weak_formal.compare_interval outputs/check-eval/budget_train_fixed_eval1
+
 # 单个数据集，固定 90 秒，八种方法各三个种子
 python -u -m experiment.weak_formal.retrain --device cuda --datasets cremad \
   --budget 90 --targets cremad=50,60,65,70,75 --out outputs/cremad-90 \
@@ -51,7 +59,7 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
 
 - 以系统启动为零点，使用已标定的模拟时间轴，包含初始化、规划、计算、通信和同步，排除测试时间。设定的秒数不控制本机 GPU 的实际运行时长。输入来自 extra_curves.csv，原三数据集多折使用 eight_curves.csv、fast_shared_runs.csv 和 decay_curves.csv 等归档。改动网络、硬件、调度或学习策略后需要重新生成时间轴。
 - auto 在同一数据集的全部方法和种子中取最早完成第 200 轮的时间。手动训练预算必须是大于最晚初始化时间的有限秒数，不受 200 轮上限约束。只有 --replay 仍受归档长度限制。旧实验按场景给不同截止点，本表按数据集共用一个截止点。
-- 按完整同步周期执行。若本次运行的第 200 轮晚于截止点，按归档时间轴选择不超预算的最后一个 10 轮检查点。若更早完成，则在线模拟后续轮次。第 0 轮也计入，未够一个周期只保留初始模型。保持原学习率曲线，不随预算压缩。若希望精确到单轮，需要逐轮计时和额外评估，不能直接把同步间隔改成 1。
+- 默认按完整同步周期评估。若本次运行的第 200 轮晚于截止点，选择不超预算的最后一个评估点。若更早完成，则在线模拟后续轮次。第 0 轮也计入，未够一个周期只保留初始模型。保持原学习率曲线，不随预算压缩。使用 --eval-every 1 可以精确到单轮。
 - 相同横轴范围从最晚初始化时刻到统一截止点。每个时刻先取每次运行最近已评估的模型，再计算准确率均值。允许回落，不插值，不将截止点当成新的测量。图前已发生的命中仍记录。PAMAP2 共同窗口仅约 82 秒，其中种子 303 的四种方法赶不上首次同步。因此建议同时展示首次达标表和[完整训练曲线](results/extra_time.pdf)。
 - TTA 表示第一次测得准确率大于等于目标的时刻，控制台实时打印目标、轮次、模拟秒和实测值。一次跨过多个目标时记录相同时间。达标不触发早停。未命中记空值，仅对成功运行求平均和中位数，需同时比较命中数。不同阈值的命中集合可能不同。阈值单位为百分数，各数据集默认设置见 [config.json](results/budget/auto/config.json)。
 
@@ -64,13 +72,23 @@ python -m experiment.weak_formal.retrain --replay --budget auto \
 |tta.csv、tta.tex、tta_wide.tex|达标统计及两种 LaTeX 表格，宽表单元格为平均秒数和命中数|
 |grid.csv、budget.pdf、budget_zoom.pdf|共同时间网格和全景、放大图|
 
+## 自定义评估间隔
+
+训练入口支持 `--eval-every N`，N 是正整数，默认 10。该参数同时适用于固定 200 轮和按时间停止的训练。非默认结果目录增加 `_evalN` 后缀，例如 `budget_train_fixed_eval1`。不支持从旧的每十轮归档补出其间准确率，--replay 和 --smoke 沿用原频率。
+
+- 评估轮次为 0、N、2N 等。固定 200 轮模式始终评估末轮。预算模式取截止时间内最后一个完整评估点，例如预算可完成 17 轮，N=1、3、5、10 时分别取 17、15、15、10 轮。延长到第 200 轮之后仍沿用同一频率。多目标达标记录使用全部这些观测点。
+- 模型聚合独立保持每 10 轮一次，同步轮先聚合再评估。额外评估不触发聚合。分割学习的轮间精度由当时的服务器和固定测试代表客户端的本地编码器测得，此时同组客户端权重可能不同。测试集不用于调度、学习率和提前停止。计时仍排除评估，逐轮测试会增加真实 GPU 与墙钟开销。
+- 细粒度评估需要本地逐轮时延、标定文件和 decay/events.csv。按每轮成本分配归档中每个十轮时间段，保证同步点时间不变。KU-HAR 的两个新分组对照会重新回放调度成本，CPU 耗时可能有小幅波动。准确率必须重新训练实测。
+- 预算图 budget.pdf 和 budget_zoom.pdf 用阶梯表示当时已发布的结果。budget_lines.pdf 和 budget_lines_zoom.pdf 用直线连接观察点，便于读图。连线中间的数值不用于计算达标时间。预算图仅显示所有方法、种子均已完成初始化的共同时间段，首次命中可早于该窗口。
+- 对比不同评估频率时，预算内最后可评估轮次可能不同。验证不改变训练应比较相同轮次的精度。论文主表应在所有方法上使用相同评估频率，另保留同步点对照。
+
 ## 超出归档后的训练
 
 各次运行前 200 轮使用相应的原始时间轴。手动预算高于某一运行的第 200 轮时，在该次训练中直接延续模型、优化器、随机数和采样状态。MSL 的服务器学习率从第 200 轮起保持初始值的 10%，不重新预热。全周期名单按原顺序循环，不重复收取初始化或首轮规划开销。
 
 第 201 轮起根据数据集、种子、信道方向、轮次和客户端生成新衰落，保留设备算力和拓扑。用实际选择的客户端和原来的设备标定计算时延。MSL 和 CSFL-G 逐轮重算卸载，联邦基线按实际模型传输量和参与配额计费。选人及搜索的 CPU 开销采用各自归档第 21 至 200 轮均值。每次超长训练需要原设备配置、标定和时延记录，额外依赖 outputs/weak-cluster/timing 和各数据集 timing 目录。训练预检只检查预算、归档、分组与名单。
 
-每个延长运行的 extension.csv 从第 201 轮开始记录逐轮开销。最后一行为超预算边界探测，within_budget=0。分割学习在更新前判定，联邦学习在获得该轮实际融合状态后判定并舍弃越界更新。只发布完整同步周期，未完成周期的更新不进入精度和达标统计。runs.csv 的 unused_s 为截止点减最后一次评估时间。续跑时核验曲线和延长轨迹摘要。修改预算应使用新输出目录。
+每个延长运行的 extension.csv 从第 201 轮开始记录逐轮开销。最后一行为超预算边界探测，within_budget=0。分割学习在更新前判定，联邦学习在获得该轮实际融合状态后判定并舍弃越界更新。只发布已完成的评估点，最后一次评估后的更新不进入精度和达标统计。runs.csv 的 unused_s 为截止点减最后一次评估时间。续跑时核验曲线和延长轨迹摘要。修改预算应使用新输出目录。
 
 ## 验证
 
@@ -83,3 +101,24 @@ CREMA-D 的 90 秒预算实际执行了 24 次 GPU 训练，完成 10 至 120 �
 CREMA-D 固定划分，单种子 303，预算 260 模拟秒。调用与命令行相同的训练函数分别运行八种方法，初始至第 200 轮的 168 个检查点精度均与归档相同，所有方法最后发布的轮次在 280 至 490 之间。逐项重载完成记录并核对超时边界。MSL 的第 490 轮评估在 258.18 秒，第 496 轮预计需到 260.19 秒，故未纳入该轮，也没有发布第 500 轮评估。该单种子验证仅用于检查功能。完整命令默认运行全部三个种子。
 
 [停止轮次和超时边界](results/budget/long_check/summary.csv) · [全部评估记录](results/budget/long_check/checkpoints.csv)
+
+### CREMA-D 90 秒评估间隔对照
+
+固定划分、8 种方法、每种 3 个种子，逐轮实训共记录 1,034 个检查点（含初始模型）。与原归档重合的 115 个检查点，准确率和模拟时间全部一致。按每个种子首次实测达到 70% 的时间统计，均值只包含达标种子。
+
+| 方法 | 每 10 轮，秒（达标数） | 每轮，秒（达标数） |
+|---|---:|---:|
+| MSL | 56.54（3/3） | 52.70（3/3） |
+| MU-SplitFed | 63.41（3/3） | 56.23（3/3） |
+| CSFL-G | 81.70（2/3） | 81.46（3/3） |
+| StatCluster-SL | 83.50（1/3） | 78.27（1/3） |
+
+其余四种方法均为 0/3。MSL 与 MU-SplitFed 的平均首次达标时间差由 6.87 秒缩小到 3.53 秒。更密集的评估能捕捉短暂达标，不能将记录时间提前归因于训练提速。曲线展示跨种子平均精度，均值曲线越过阈值的时间与逐种子首次达标时间的均值可能不同。
+
+[间隔对照图](results/budget/cremad90_eval1/interval.pdf) · [逐轮折线图](results/budget/cremad90_eval1/budget_lines.pdf) · [局部放大](results/budget/cremad90_eval1/budget_lines_zoom.pdf) · [全部阈值](results/budget/cremad90_eval1/interval.csv) · [逐轮记录](results/budget/cremad90_eval1/checkpoints.csv)
+
+在仓库根目录运行以下命令可核对原归档并重建间隔对照图和表。
+
+```bash
+python -m experiment.weak_formal.compare_interval outputs/check-eval/budget_train_fixed_eval1
+```

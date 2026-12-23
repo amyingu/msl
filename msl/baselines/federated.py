@@ -132,7 +132,7 @@ def _observe(mocs, cid, index, local, reference, hidden, labels, projection):
 def train_federated(dataset: str, method: str, seed: int, source_root: Path, results_root: Path,
                     device="auto", *, rounds=ROUNDS, eval_every=EVAL_EVERY, multiplier=1,
                     budget_source="isodata", capture_heads=False, capture_history=False,
-                    on_evaluation=None, extension=None) -> Path:
+                    on_evaluation=None, extension=None, include_final=False) -> Path:
     if capture_history and not capture_heads:
         raise ValueError("history requires capture_heads")
     if method not in FEDERATED_METHODS:
@@ -141,10 +141,10 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
         raise ValueError("head diagnostics require fedavg_lf")
     if budget_source not in ("isodata", "robust"):
         raise ValueError(f"unknown budget source: {budget_source}")
-    expected_rounds(rounds, eval_every)
+    expected_rounds(rounds, eval_every, include_final=include_final or extension is not None)
     output = Path(results_root) / dataset / method / f"seed_{seed}.csv"
     heads = output.with_suffix(".heads.pt")
-    if existing_complete(output, rounds, eval_every):
+    if existing_complete(output, rounds, eval_every, include_final=include_final):
         audit_path = output.with_suffix(".json")
         audit = json.loads(audit_path.read_text()) if audit_path.is_file() else {}
         if audit.get("budget_source", "isodata") != budget_source:
@@ -248,7 +248,7 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
             rounds = int(rows[-1]["round"])
             del audit["rounds"][rounds:]
             break
-        if index % eval_every == 0:
+        if index % eval_every == 0 or (include_final and index == rounds):
             evaluate(index)
     save_audit(output, audit)
     if head_check is not None:
@@ -260,4 +260,4 @@ def train_federated(dataset: str, method: str, seed: int, source_root: Path, res
             tmp.chmod(0o600)
             torch.save(dict(**head_check, seed=seed, method=method, round=rounds), handle)
         tmp.replace(heads)
-    return write_formal_csv_atomic(output, rows, rounds, eval_every)
+    return write_formal_csv_atomic(output, rows, rounds, eval_every, include_final=include_final)
