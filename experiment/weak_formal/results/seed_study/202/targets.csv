@@ -1,0 +1,577 @@
+seed,dataset,method,clock,target,hit_round,first_s,within_budget
+202,pamap2,RandomSL,training,60,120,1926.3959159254546,1
+202,pamap2,RandomSL,training,70,,,0
+202,pamap2,RandomSL,training,75,,,0
+202,pamap2,RandomSL,training,80,,,0
+202,pamap2,RandomSL,training,85,,,0
+202,pamap2,RandomSL,training,90,,,0
+202,pamap2,UpdateCluster-SL,training,60,,,0
+202,pamap2,UpdateCluster-SL,training,70,,,0
+202,pamap2,UpdateCluster-SL,training,75,,,0
+202,pamap2,UpdateCluster-SL,training,80,,,0
+202,pamap2,UpdateCluster-SL,training,85,,,0
+202,pamap2,UpdateCluster-SL,training,90,,,0
+202,pamap2,StatCluster-SL,training,60,24,391.0724208682054,1
+202,pamap2,StatCluster-SL,training,70,28,483.4407651021529,1
+202,pamap2,StatCluster-SL,training,75,49,838.9029299618678,1
+202,pamap2,StatCluster-SL,training,80,56,953.579844018639,1
+202,pamap2,StatCluster-SL,training,85,104,1769.8857055913304,1
+202,pamap2,StatCluster-SL,training,90,,,0
+202,pamap2,FedAvg-LF,training,60,25,476.05171669980564,1
+202,pamap2,FedAvg-LF,training,70,31,585.4199677323336,1
+202,pamap2,FedAvg-LF,training,75,70,1331.1534232834229,1
+202,pamap2,FedAvg-LF,training,80,97,1818.0170325819809,1
+202,pamap2,FedAvg-LF,training,85,156,3004.69934339516,0
+202,pamap2,FedAvg-LF,training,90,,,0
+202,pamap2,COOL-inspired,training,60,40,651.3044750670251,1
+202,pamap2,COOL-inspired,training,70,50,814.1489054570438,1
+202,pamap2,COOL-inspired,training,75,82,1316.0411815906455,1
+202,pamap2,COOL-inspired,training,80,,,0
+202,pamap2,COOL-inspired,training,85,,,0
+202,pamap2,COOL-inspired,training,90,,,0
+202,pamap2,MU-SplitFed,training,60,6,91.90641387385494,1
+202,pamap2,MU-SplitFed,training,70,7,123.2287024701468,1
+202,pamap2,MU-SplitFed,training,75,12,202.13136924016862,1
+202,pamap2,MU-SplitFed,training,80,16,264.3663314608725,1
+202,pamap2,MU-SplitFed,training,85,19,322.08078889032504,1
+202,pamap2,MU-SplitFed,training,90,,,0
+202,pamap2,CSFL-G,training,60,24,299.66995775465693,1
+202,pamap2,CSFL-G,training,70,28,376.81099587443623,1
+202,pamap2,CSFL-G,training,75,49,653.5799962435267,1
+202,pamap2,CSFL-G,training,80,56,731.8094079232169,1
+202,pamap2,CSFL-G,training,85,104,1358.7414519944095,1
+202,pamap2,CSFL-G,training,90,,,0
+202,pamap2,MSL (Warm-20 + decay),training,60,6,52.60848946875376,1
+202,pamap2,MSL (Warm-20 + decay),training,70,7,62.43834206811289,1
+202,pamap2,MSL (Warm-20 + decay),training,75,10,97.91076386374789,1
+202,pamap2,MSL (Warm-20 + decay),training,80,15,139.58747805118583,1
+202,pamap2,MSL (Warm-20 + decay),training,85,30,290.8846211899381,1
+202,pamap2,MSL (Warm-20 + decay),training,90,,,0
+202,dsads,RandomSL,training,60,118,360.33940569131283,1
+202,dsads,RandomSL,training,70,162,514.218684737421,0
+202,dsads,RandomSL,training,75,,,0
+202,dsads,RandomSL,training,80,,,0
+202,dsads,RandomSL,training,82,,,0
+202,dsads,RandomSL,training,85,,,0
+202,dsads,UpdateCluster-SL,training,60,,,0
+202,dsads,UpdateCluster-SL,training,70,,,0
+202,dsads,UpdateCluster-SL,training,75,,,0
+202,dsads,UpdateCluster-SL,training,80,,,0
+202,dsads,UpdateCluster-SL,training,82,,,0
+202,dsads,UpdateCluster-SL,training,85,,,0
+202,dsads,StatCluster-SL,training,60,15,43.50308980942032,1
+202,dsads,StatCluster-SL,training,70,20,60.99450342400104,1
+202,dsads,StatCluster-SL,training,75,24,74.71612534217007,1
+202,dsads,StatCluster-SL,training,80,60,191.37870470378465,1
+202,dsads,StatCluster-SL,training,82,60,191.37870470378465,1
+202,dsads,StatCluster-SL,training,85,,,0
+202,dsads,FedAvg-LF,training,60,24,78.57986762645913,1
+202,dsads,FedAvg-LF,training,70,30,96.04505182460059,1
+202,dsads,FedAvg-LF,training,75,32,102.65691895562765,1
+202,dsads,FedAvg-LF,training,80,37,119.55593191813875,1
+202,dsads,FedAvg-LF,training,82,41,131.1672762502464,1
+202,dsads,FedAvg-LF,training,85,77,260.8657632097778,1
+202,dsads,COOL-inspired,training,60,21,58.9424486490484,1
+202,dsads,COOL-inspired,training,70,24,64.56819429937576,1
+202,dsads,COOL-inspired,training,75,26,68.96182287403701,1
+202,dsads,COOL-inspired,training,80,35,95.09000340910393,1
+202,dsads,COOL-inspired,training,82,45,123.92004677003979,1
+202,dsads,COOL-inspired,training,85,59,168.36272360190583,1
+202,dsads,MU-SplitFed,training,60,5,15.77574497923598,1
+202,dsads,MU-SplitFed,training,70,6,18.711217253164477,1
+202,dsads,MU-SplitFed,training,75,6,18.711217253164477,1
+202,dsads,MU-SplitFed,training,80,17,52.7335397375972,1
+202,dsads,MU-SplitFed,training,82,77,244.72397997501798,1
+202,dsads,MU-SplitFed,training,85,,,0
+202,dsads,CSFL-G,training,60,15,36.22271416198265,1
+202,dsads,CSFL-G,training,70,21,52.312026450269855,1
+202,dsads,CSFL-G,training,75,32,82.06795466318823,1
+202,dsads,CSFL-G,training,80,78,193.47893112277245,1
+202,dsads,CSFL-G,training,82,,,0
+202,dsads,CSFL-G,training,85,,,0
+202,dsads,MSL (Warm-20 + decay),training,60,5,9.44881467116494,1
+202,dsads,MSL (Warm-20 + decay),training,70,5,9.44881467116494,1
+202,dsads,MSL (Warm-20 + decay),training,75,7,13.138518451048867,1
+202,dsads,MSL (Warm-20 + decay),training,80,15,27.638810625381723,1
+202,dsads,MSL (Warm-20 + decay),training,82,129,233.42704146784854,1
+202,dsads,MSL (Warm-20 + decay),training,85,,,0
+202,cremad,RandomSL,training,50,50,23.92095166139029,1
+202,cremad,RandomSL,training,60,61,31.76886226453537,1
+202,cremad,RandomSL,training,65,121,66.11273623601824,1
+202,cremad,RandomSL,training,70,,,0
+202,cremad,RandomSL,training,72,,,0
+202,cremad,RandomSL,training,75,,,0
+202,cremad,UpdateCluster-SL,training,50,9,7.053356748540239,1
+202,cremad,UpdateCluster-SL,training,60,16,12.661443619576701,1
+202,cremad,UpdateCluster-SL,training,65,41,31.195427313779973,1
+202,cremad,UpdateCluster-SL,training,70,56,42.42589922871956,1
+202,cremad,UpdateCluster-SL,training,72,68,51.1894489395428,1
+202,cremad,UpdateCluster-SL,training,75,129,96.49258922936143,1
+202,cremad,StatCluster-SL,training,50,9,7.053357250540259,1
+202,cremad,StatCluster-SL,training,60,16,12.661443453576709,1
+202,cremad,StatCluster-SL,training,65,41,31.19542866078004,1
+202,cremad,StatCluster-SL,training,70,56,42.425883403719624,1
+202,cremad,StatCluster-SL,training,72,68,51.18943369754295,1
+202,cremad,StatCluster-SL,training,75,129,96.49258137436158,1
+202,cremad,FedAvg-LF,training,50,8,2.330569386507051,1
+202,cremad,FedAvg-LF,training,60,10,2.6742205218581887,1
+202,cremad,FedAvg-LF,training,65,17,6.040227171405938,1
+202,cremad,FedAvg-LF,training,70,83,45.956548805551236,1
+202,cremad,FedAvg-LF,training,72,114,66.92978538683757,1
+202,cremad,FedAvg-LF,training,75,,,0
+202,cremad,COOL-inspired,training,50,13,8.887203476212939,1
+202,cremad,COOL-inspired,training,60,28,20.13403754104022,1
+202,cremad,COOL-inspired,training,65,35,25.70243173198731,1
+202,cremad,COOL-inspired,training,70,56,42.066482599174975,1
+202,cremad,COOL-inspired,training,72,97,74.46967239504822,1
+202,cremad,COOL-inspired,training,75,117,90.24762461365204,1
+202,cremad,MU-SplitFed,training,50,2,3.3258668608974062,1
+202,cremad,MU-SplitFed,training,60,3,3.670612403967233,1
+202,cremad,MU-SplitFed,training,65,9,7.22130111290852,1
+202,cremad,MU-SplitFed,training,70,12,10.947980940245074,1
+202,cremad,MU-SplitFed,training,72,22,18.5809184990795,1
+202,cremad,MU-SplitFed,training,75,91,70.18951018222656,1
+202,cremad,CSFL-G,training,50,9,5.69455885688518,1
+202,cremad,CSFL-G,training,60,16,9.971978786254496,1
+202,cremad,CSFL-G,training,65,41,25.61859862915456,1
+202,cremad,CSFL-G,training,70,56,34.3576586218108,1
+202,cremad,CSFL-G,training,72,68,41.77595741402112,1
+202,cremad,CSFL-G,training,75,129,79.06572134874328,1
+202,cremad,MSL (Warm-20 + decay),training,50,2,0.6706785671877995,1
+202,cremad,MSL (Warm-20 + decay),training,60,5,1.9323025232494757,1
+202,cremad,MSL (Warm-20 + decay),training,65,8,3.497219393772731,1
+202,cremad,MSL (Warm-20 + decay),training,70,12,5.667229140496843,1
+202,cremad,MSL (Warm-20 + decay),training,72,24,11.399353144691752,1
+202,cremad,MSL (Warm-20 + decay),training,75,119,57.5697658670378,1
+202,uci_har,RandomSL,training,70,52,150.0236408143041,1
+202,uci_har,RandomSL,training,75,108,303.2118075871986,1
+202,uci_har,RandomSL,training,80,115,317.2272700416045,1
+202,uci_har,RandomSL,training,85,148,414.7862614916647,0
+202,uci_har,RandomSL,training,90,,,0
+202,uci_har,RandomSL,training,92,,,0
+202,uci_har,UpdateCluster-SL,training,70,,,0
+202,uci_har,UpdateCluster-SL,training,75,,,0
+202,uci_har,UpdateCluster-SL,training,80,,,0
+202,uci_har,UpdateCluster-SL,training,85,,,0
+202,uci_har,UpdateCluster-SL,training,90,,,0
+202,uci_har,UpdateCluster-SL,training,92,,,0
+202,uci_har,StatCluster-SL,training,70,5,13.93234382517781,1
+202,uci_har,StatCluster-SL,training,75,6,15.232139881271678,1
+202,uci_har,StatCluster-SL,training,80,8,19.846216706262567,1
+202,uci_har,StatCluster-SL,training,85,20,55.79083115741122,1
+202,uci_har,StatCluster-SL,training,90,100,279.937510408417,1
+202,uci_har,StatCluster-SL,training,92,152,427.9888036797148,0
+202,uci_har,FedAvg-LF,training,70,4,15.418145122995526,1
+202,uci_har,FedAvg-LF,training,75,6,21.72951640005934,1
+202,uci_har,FedAvg-LF,training,80,8,29.148381142571623,1
+202,uci_har,FedAvg-LF,training,85,8,29.148381142571623,1
+202,uci_har,FedAvg-LF,training,90,29,98.42492363522845,1
+202,uci_har,FedAvg-LF,training,92,,,0
+202,uci_har,COOL-inspired,training,70,17,34.13220362126049,1
+202,uci_har,COOL-inspired,training,75,18,36.91074571089439,1
+202,uci_har,COOL-inspired,training,80,20,47.24896820461734,1
+202,uci_har,COOL-inspired,training,85,22,49.36744189939017,1
+202,uci_har,COOL-inspired,training,90,30,70.81389337673843,1
+202,uci_har,COOL-inspired,training,92,181,425.9454301388714,0
+202,uci_har,MU-SplitFed,training,70,1,2.5844740413892,1
+202,uci_har,MU-SplitFed,training,75,2,6.935976368315551,1
+202,uci_har,MU-SplitFed,training,80,2,6.935976368315551,1
+202,uci_har,MU-SplitFed,training,85,5,14.012099539121692,1
+202,uci_har,MU-SplitFed,training,90,27,73.09561847674547,1
+202,uci_har,MU-SplitFed,training,92,177,496.57709431323116,0
+202,uci_har,CSFL-G,training,70,5,9.760540333950246,1
+202,uci_har,CSFL-G,training,75,6,11.060426501044134,1
+202,uci_har,CSFL-G,training,80,8,15.671255942229152,1
+202,uci_har,CSFL-G,training,85,20,47.20725249944803,1
+202,uci_har,CSFL-G,training,90,100,237.00250855280353,1
+202,uci_har,CSFL-G,training,92,152,360.85584698305814,0
+202,uci_har,MSL (Warm-20 + decay),training,70,1,1.1458185643800505,1
+202,uci_har,MSL (Warm-20 + decay),training,75,1,1.1458185643800505,1
+202,uci_har,MSL (Warm-20 + decay),training,80,2,2.4620502155810584,1
+202,uci_har,MSL (Warm-20 + decay),training,85,6,8.885276132114114,1
+202,uci_har,MSL (Warm-20 + decay),training,90,51,87.7727925489865,1
+202,uci_har,MSL (Warm-20 + decay),training,92,151,263.15832930524215,1
+202,kuhar,RandomSL,training,25,28,74.09011831777354,1
+202,kuhar,RandomSL,training,30,33,87.59711941937383,1
+202,kuhar,RandomSL,training,35,40,109.10603551387709,1
+202,kuhar,RandomSL,training,40,42,117.70846676611728,1
+202,kuhar,RandomSL,training,45,148,378.21869884950155,0
+202,kuhar,RandomSL,training,50,,,0
+202,kuhar,UpdateCluster-SL,training,25,0,0.0,1
+202,kuhar,UpdateCluster-SL,training,30,20,57.035433149164476,1
+202,kuhar,UpdateCluster-SL,training,35,144,392.0952125812611,0
+202,kuhar,UpdateCluster-SL,training,40,,,0
+202,kuhar,UpdateCluster-SL,training,45,,,0
+202,kuhar,UpdateCluster-SL,training,50,,,0
+202,kuhar,StatCluster-SL,training,25,2,7.294046686881956,1
+202,kuhar,StatCluster-SL,training,30,6,20.595151405032425,1
+202,kuhar,StatCluster-SL,training,35,14,48.55829054579675,1
+202,kuhar,StatCluster-SL,training,40,22,74.91912353153015,1
+202,kuhar,StatCluster-SL,training,45,37,126.85372714174369,1
+202,kuhar,StatCluster-SL,training,50,123,429.6448396587698,0
+202,kuhar,FedAvg-LF,training,25,0,0.0,1
+202,kuhar,FedAvg-LF,training,30,2,7.805787036616053,1
+202,kuhar,FedAvg-LF,training,35,3,9.491311782878839,1
+202,kuhar,FedAvg-LF,training,40,10,35.80094504164917,1
+202,kuhar,FedAvg-LF,training,45,19,59.60606330242736,1
+202,kuhar,FedAvg-LF,training,50,79,237.38849171444275,1
+202,kuhar,COOL-inspired,training,25,0,0.0,1
+202,kuhar,COOL-inspired,training,30,5,9.004685456896354,1
+202,kuhar,COOL-inspired,training,35,8,19.766078272856348,1
+202,kuhar,COOL-inspired,training,40,8,19.766078272856348,1
+202,kuhar,COOL-inspired,training,45,11,32.62209890586216,1
+202,kuhar,COOL-inspired,training,50,21,64.18706509409797,1
+202,kuhar,MU-SplitFed,training,25,1,2.715596846558313,1
+202,kuhar,MU-SplitFed,training,30,2,8.642283572044889,1
+202,kuhar,MU-SplitFed,training,35,3,9.596114859566441,1
+202,kuhar,MU-SplitFed,training,40,3,9.596114859566441,1
+202,kuhar,MU-SplitFed,training,45,21,59.736375869525844,1
+202,kuhar,MU-SplitFed,training,50,54,155.245245677404,1
+202,kuhar,CSFL-G,training,25,1,2.6977381274661383,1
+202,kuhar,CSFL-G,training,30,6,15.940771525600539,1
+202,kuhar,CSFL-G,training,35,11,25.686215085501075,1
+202,kuhar,CSFL-G,training,40,15,37.18312108802216,1
+202,kuhar,CSFL-G,training,45,25,60.24598567364221,1
+202,kuhar,CSFL-G,training,50,71,163.79484357063643,1
+202,kuhar,MSL (Warm-20 + decay),training,25,1,1.0929560954909618,1
+202,kuhar,MSL (Warm-20 + decay),training,30,2,2.495057251331346,1
+202,kuhar,MSL (Warm-20 + decay),training,35,5,7.724278137463429,1
+202,kuhar,MSL (Warm-20 + decay),training,40,11,19.764994239865118,1
+202,kuhar,MSL (Warm-20 + decay),training,45,23,41.491620460471054,1
+202,kuhar,MSL (Warm-20 + decay),training,50,47,86.02395335015554,1
+202,mhealth,RandomSL,training,70,154,512.7197523900669,0
+202,mhealth,RandomSL,training,80,189,626.955225784865,0
+202,mhealth,RandomSL,training,85,,,0
+202,mhealth,RandomSL,training,90,,,0
+202,mhealth,RandomSL,training,93,,,0
+202,mhealth,RandomSL,training,95,,,0
+202,mhealth,UpdateCluster-SL,training,70,,,0
+202,mhealth,UpdateCluster-SL,training,80,,,0
+202,mhealth,UpdateCluster-SL,training,85,,,0
+202,mhealth,UpdateCluster-SL,training,90,,,0
+202,mhealth,UpdateCluster-SL,training,93,,,0
+202,mhealth,UpdateCluster-SL,training,95,,,0
+202,mhealth,StatCluster-SL,training,70,9,29.46742335883974,1
+202,mhealth,StatCluster-SL,training,80,52,168.56117176676867,1
+202,mhealth,StatCluster-SL,training,85,56,184.46443698164188,1
+202,mhealth,StatCluster-SL,training,90,81,264.760581798744,1
+202,mhealth,StatCluster-SL,training,93,107,350.2280116298098,1
+202,mhealth,StatCluster-SL,training,95,116,383.7759293099395,1
+202,mhealth,FedAvg-LF,training,70,19,67.20887370330041,1
+202,mhealth,FedAvg-LF,training,80,27,95.43022725907986,1
+202,mhealth,FedAvg-LF,training,85,30,106.74390933161823,1
+202,mhealth,FedAvg-LF,training,90,31,112.48874574943221,1
+202,mhealth,FedAvg-LF,training,93,45,161.7136857205119,1
+202,mhealth,FedAvg-LF,training,95,51,184.61995407389233,1
+202,mhealth,COOL-inspired,training,70,17,42.74098413852258,1
+202,mhealth,COOL-inspired,training,80,34,91.52847912268393,1
+202,mhealth,COOL-inspired,training,85,37,100.11547505585457,1
+202,mhealth,COOL-inspired,training,90,49,137.78218601578234,1
+202,mhealth,COOL-inspired,training,93,57,157.32837980751134,1
+202,mhealth,COOL-inspired,training,95,67,185.8997974746304,1
+202,mhealth,MU-SplitFed,training,70,5,15.787585637656676,1
+202,mhealth,MU-SplitFed,training,80,8,22.988721804611046,1
+202,mhealth,MU-SplitFed,training,85,10,30.959322845082866,1
+202,mhealth,MU-SplitFed,training,90,13,42.36439988307468,1
+202,mhealth,MU-SplitFed,training,93,16,50.37522425791887,1
+202,mhealth,MU-SplitFed,training,95,19,58.94537097116027,1
+202,mhealth,CSFL-G,training,70,12,29.07501126952549,1
+202,mhealth,CSFL-G,training,80,41,104.06978978207063,1
+202,mhealth,CSFL-G,training,85,45,112.26000738295626,1
+202,mhealth,CSFL-G,training,90,51,129.7426200604923,1
+202,mhealth,CSFL-G,training,93,75,187.8559501541813,1
+202,mhealth,CSFL-G,training,95,78,195.00023544287615,1
+202,mhealth,MSL (Warm-20 + decay),training,70,5,45.97705904935286,1
+202,mhealth,MSL (Warm-20 + decay),training,80,8,51.564173543151966,1
+202,mhealth,MSL (Warm-20 + decay),training,85,9,53.63470868033555,1
+202,mhealth,MSL (Warm-20 + decay),training,90,14,62.351788598544616,1
+202,mhealth,MSL (Warm-20 + decay),training,93,18,69.61514878136275,1
+202,mhealth,MSL (Warm-20 + decay),training,95,57,140.22307160891506,1
+202,pamap2,RandomSL,end-to-end,60,120,5907.1250429893735,0
+202,pamap2,RandomSL,end-to-end,70,,,0
+202,pamap2,RandomSL,end-to-end,75,,,0
+202,pamap2,RandomSL,end-to-end,80,,,0
+202,pamap2,RandomSL,end-to-end,85,,,0
+202,pamap2,RandomSL,end-to-end,90,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,60,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,70,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,75,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,80,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,85,,,0
+202,pamap2,UpdateCluster-SL,end-to-end,90,,,0
+202,pamap2,StatCluster-SL,end-to-end,60,24,3830.639823088242,1
+202,pamap2,StatCluster-SL,end-to-end,70,28,3923.0081673221894,1
+202,pamap2,StatCluster-SL,end-to-end,75,49,4278.470332181904,1
+202,pamap2,StatCluster-SL,end-to-end,80,56,4393.1472462386755,1
+202,pamap2,StatCluster-SL,end-to-end,85,104,5209.453107811367,1
+202,pamap2,StatCluster-SL,end-to-end,90,,,0
+202,pamap2,FedAvg-LF,end-to-end,60,25,3913.3494448401266,1
+202,pamap2,FedAvg-LF,end-to-end,70,31,4022.7176958726545,1
+202,pamap2,FedAvg-LF,end-to-end,75,70,4768.451151423744,1
+202,pamap2,FedAvg-LF,end-to-end,80,97,5255.314760722302,1
+202,pamap2,FedAvg-LF,end-to-end,85,156,6441.997071535481,0
+202,pamap2,FedAvg-LF,end-to-end,90,,,0
+202,pamap2,COOL-inspired,end-to-end,60,40,4088.602203207346,1
+202,pamap2,COOL-inspired,end-to-end,70,50,4251.446633597365,1
+202,pamap2,COOL-inspired,end-to-end,75,82,4753.338909730966,1
+202,pamap2,COOL-inspired,end-to-end,80,,,0
+202,pamap2,COOL-inspired,end-to-end,85,,,0
+202,pamap2,COOL-inspired,end-to-end,90,,,0
+202,pamap2,MU-SplitFed,end-to-end,60,6,3535.757233420346,1
+202,pamap2,MU-SplitFed,end-to-end,70,7,3567.079522016638,1
+202,pamap2,MU-SplitFed,end-to-end,75,12,3645.9821887866597,1
+202,pamap2,MU-SplitFed,end-to-end,80,16,3708.2171510073636,1
+202,pamap2,MU-SplitFed,end-to-end,85,19,3765.931608436816,1
+202,pamap2,MU-SplitFed,end-to-end,90,,,0
+202,pamap2,CSFL-G,end-to-end,60,24,3743.520777301148,1
+202,pamap2,CSFL-G,end-to-end,70,28,3820.6618154209273,1
+202,pamap2,CSFL-G,end-to-end,75,49,4097.430815790018,1
+202,pamap2,CSFL-G,end-to-end,80,56,4175.660227469708,1
+202,pamap2,CSFL-G,end-to-end,85,104,4802.592271540901,1
+202,pamap2,CSFL-G,end-to-end,90,,,0
+202,pamap2,MSL (Warm-20 + decay),end-to-end,60,6,3496.459309015245,1
+202,pamap2,MSL (Warm-20 + decay),end-to-end,70,7,3506.289161614604,1
+202,pamap2,MSL (Warm-20 + decay),end-to-end,75,10,3541.761583410239,1
+202,pamap2,MSL (Warm-20 + decay),end-to-end,80,15,3583.438297597677,1
+202,pamap2,MSL (Warm-20 + decay),end-to-end,85,30,3734.735440736429,1
+202,pamap2,MSL (Warm-20 + decay),end-to-end,90,,,0
+202,dsads,RandomSL,end-to-end,60,118,719.8117068513261,0
+202,dsads,RandomSL,end-to-end,70,162,873.6909858974342,0
+202,dsads,RandomSL,end-to-end,75,,,0
+202,dsads,RandomSL,end-to-end,80,,,0
+202,dsads,RandomSL,end-to-end,82,,,0
+202,dsads,RandomSL,end-to-end,85,,,0
+202,dsads,UpdateCluster-SL,end-to-end,60,,,0
+202,dsads,UpdateCluster-SL,end-to-end,70,,,0
+202,dsads,UpdateCluster-SL,end-to-end,75,,,0
+202,dsads,UpdateCluster-SL,end-to-end,80,,,0
+202,dsads,UpdateCluster-SL,end-to-end,82,,,0
+202,dsads,UpdateCluster-SL,end-to-end,85,,,0
+202,dsads,StatCluster-SL,end-to-end,60,15,340.26207215910887,1
+202,dsads,StatCluster-SL,end-to-end,70,20,357.7534857736896,1
+202,dsads,StatCluster-SL,end-to-end,75,24,371.4751076918586,1
+202,dsads,StatCluster-SL,end-to-end,80,60,488.1376870534732,1
+202,dsads,StatCluster-SL,end-to-end,82,60,488.1376870534732,1
+202,dsads,StatCluster-SL,end-to-end,85,,,0
+202,dsads,FedAvg-LF,end-to-end,60,24,374.6251089238813,1
+202,dsads,FedAvg-LF,end-to-end,70,30,392.0902931220228,1
+202,dsads,FedAvg-LF,end-to-end,75,32,398.70216025304984,1
+202,dsads,FedAvg-LF,end-to-end,80,37,415.60117321556095,1
+202,dsads,FedAvg-LF,end-to-end,82,41,427.2125175476686,1
+202,dsads,FedAvg-LF,end-to-end,85,77,556.9110045072,1
+202,dsads,COOL-inspired,end-to-end,60,21,354.9876899464706,1
+202,dsads,COOL-inspired,end-to-end,70,24,360.61343559679796,1
+202,dsads,COOL-inspired,end-to-end,75,26,365.0070641714592,1
+202,dsads,COOL-inspired,end-to-end,80,35,391.1352447065261,1
+202,dsads,COOL-inspired,end-to-end,82,45,419.965288067462,1
+202,dsads,COOL-inspired,end-to-end,85,59,464.407964899328,1
+202,dsads,MU-SplitFed,end-to-end,60,5,318.3107125213407,1
+202,dsads,MU-SplitFed,end-to-end,70,6,321.2461847952692,1
+202,dsads,MU-SplitFed,end-to-end,75,6,321.2461847952692,1
+202,dsads,MU-SplitFed,end-to-end,80,17,355.2685072797019,1
+202,dsads,MU-SplitFed,end-to-end,82,77,547.2589475171227,1
+202,dsads,MU-SplitFed,end-to-end,85,,,0
+202,dsads,CSFL-G,end-to-end,60,15,338.75768170408736,1
+202,dsads,CSFL-G,end-to-end,70,21,354.84699399237456,1
+202,dsads,CSFL-G,end-to-end,75,32,384.60292220529294,1
+202,dsads,CSFL-G,end-to-end,80,78,496.01389866487716,1
+202,dsads,CSFL-G,end-to-end,82,,,0
+202,dsads,CSFL-G,end-to-end,85,,,0
+202,dsads,MSL (Warm-20 + decay),end-to-end,60,5,311.98378221326965,1
+202,dsads,MSL (Warm-20 + decay),end-to-end,70,5,311.98378221326965,1
+202,dsads,MSL (Warm-20 + decay),end-to-end,75,7,315.6734859931536,1
+202,dsads,MSL (Warm-20 + decay),end-to-end,80,15,330.17377816748643,1
+202,dsads,MSL (Warm-20 + decay),end-to-end,82,129,535.9620090099532,1
+202,dsads,MSL (Warm-20 + decay),end-to-end,85,,,0
+202,cremad,RandomSL,end-to-end,50,50,105.4282947918276,1
+202,cremad,RandomSL,end-to-end,60,61,113.27620539497268,1
+202,cremad,RandomSL,end-to-end,65,121,147.62007936645554,1
+202,cremad,RandomSL,end-to-end,70,,,0
+202,cremad,RandomSL,end-to-end,72,,,0
+202,cremad,RandomSL,end-to-end,75,,,0
+202,cremad,UpdateCluster-SL,end-to-end,50,9,88.83895900549395,1
+202,cremad,UpdateCluster-SL,end-to-end,60,16,94.44704587653041,1
+202,cremad,UpdateCluster-SL,end-to-end,65,41,112.98102957073368,1
+202,cremad,UpdateCluster-SL,end-to-end,70,56,124.21150148567327,1
+202,cremad,UpdateCluster-SL,end-to-end,72,68,132.9750511964965,1
+202,cremad,UpdateCluster-SL,end-to-end,75,129,178.27819148631514,0
+202,cremad,StatCluster-SL,end-to-end,50,9,61.92802042277184,1
+202,cremad,StatCluster-SL,end-to-end,60,16,67.53610662580829,1
+202,cremad,StatCluster-SL,end-to-end,65,41,86.07009183301162,1
+202,cremad,StatCluster-SL,end-to-end,70,56,97.3005465759512,1
+202,cremad,StatCluster-SL,end-to-end,72,68,106.06409686977453,1
+202,cremad,StatCluster-SL,end-to-end,75,129,151.36724454659316,0
+202,cremad,FedAvg-LF,end-to-end,50,8,35.05684331468544,1
+202,cremad,FedAvg-LF,end-to-end,60,10,35.400494450036575,1
+202,cremad,FedAvg-LF,end-to-end,65,17,38.766501099584325,1
+202,cremad,FedAvg-LF,end-to-end,70,83,78.68282273372962,1
+202,cremad,FedAvg-LF,end-to-end,72,114,99.65605931501595,1
+202,cremad,FedAvg-LF,end-to-end,75,,,0
+202,cremad,COOL-inspired,end-to-end,50,13,41.613477404391325,1
+202,cremad,COOL-inspired,end-to-end,60,28,52.86031146921861,1
+202,cremad,COOL-inspired,end-to-end,65,35,58.4287056601657,1
+202,cremad,COOL-inspired,end-to-end,70,56,74.79275652735336,1
+202,cremad,COOL-inspired,end-to-end,72,97,107.19594632322661,1
+202,cremad,COOL-inspired,end-to-end,75,117,122.97389854183042,1
+202,cremad,MU-SplitFed,end-to-end,50,2,55.41318022409784,1
+202,cremad,MU-SplitFed,end-to-end,60,3,55.75792576716767,1
+202,cremad,MU-SplitFed,end-to-end,65,9,59.30861447610896,1
+202,cremad,MU-SplitFed,end-to-end,70,12,63.03529430344551,1
+202,cremad,MU-SplitFed,end-to-end,72,22,70.66823186227994,1
+202,cremad,MU-SplitFed,end-to-end,75,91,122.27682354542699,1
+202,cremad,CSFL-G,end-to-end,50,9,57.78187222008562,1
+202,cremad,CSFL-G,end-to-end,60,16,62.05929214945493,1
+202,cremad,CSFL-G,end-to-end,65,41,77.705911992355,1
+202,cremad,CSFL-G,end-to-end,70,56,86.44497198501124,1
+202,cremad,CSFL-G,end-to-end,72,68,93.86327077722156,1
+202,cremad,CSFL-G,end-to-end,75,129,131.15303471194372,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,50,2,52.757991930388236,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,60,5,54.01961588644991,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,65,8,55.58453275697317,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,70,12,57.75454250369728,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,72,24,63.48666650789219,1
+202,cremad,MSL (Warm-20 + decay),end-to-end,75,119,109.65707923023824,1
+202,uci_har,RandomSL,end-to-end,70,52,485.02363174489085,1
+202,uci_har,RandomSL,end-to-end,75,108,638.2117985177854,0
+202,uci_har,RandomSL,end-to-end,80,115,652.2272609721913,0
+202,uci_har,RandomSL,end-to-end,85,148,749.7862524222514,0
+202,uci_har,RandomSL,end-to-end,90,,,0
+202,uci_har,RandomSL,end-to-end,92,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,70,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,75,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,80,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,85,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,90,,,0
+202,uci_har,UpdateCluster-SL,end-to-end,92,,,0
+202,uci_har,StatCluster-SL,end-to-end,70,5,225.393560981585,1
+202,uci_har,StatCluster-SL,end-to-end,75,6,226.69335703767888,1
+202,uci_har,StatCluster-SL,end-to-end,80,8,231.30743386266977,1
+202,uci_har,StatCluster-SL,end-to-end,85,20,267.2520483138184,1
+202,uci_har,StatCluster-SL,end-to-end,90,100,491.3987275648242,1
+202,uci_har,StatCluster-SL,end-to-end,92,152,639.450020836122,0
+202,uci_har,FedAvg-LF,end-to-end,70,4,226.70878846618427,1
+202,uci_har,FedAvg-LF,end-to-end,75,6,233.0201597432481,1
+202,uci_har,FedAvg-LF,end-to-end,80,8,240.43902448576037,1
+202,uci_har,FedAvg-LF,end-to-end,85,8,240.43902448576037,1
+202,uci_har,FedAvg-LF,end-to-end,90,29,309.7155669784172,1
+202,uci_har,FedAvg-LF,end-to-end,92,,,0
+202,uci_har,COOL-inspired,end-to-end,70,17,245.42284696444923,1
+202,uci_har,COOL-inspired,end-to-end,75,18,248.20138905408314,1
+202,uci_har,COOL-inspired,end-to-end,80,20,258.5396115478061,1
+202,uci_har,COOL-inspired,end-to-end,85,22,260.6580852425789,1
+202,uci_har,COOL-inspired,end-to-end,90,30,282.1045367199272,1
+202,uci_har,COOL-inspired,end-to-end,92,181,637.2360734820602,0
+202,uci_har,MU-SplitFed,end-to-end,70,1,218.42731551822587,1
+202,uci_har,MU-SplitFed,end-to-end,75,2,222.77881784515222,1
+202,uci_har,MU-SplitFed,end-to-end,80,2,222.77881784515222,1
+202,uci_har,MU-SplitFed,end-to-end,85,5,229.85494101595836,1
+202,uci_har,MU-SplitFed,end-to-end,90,27,288.93845995358214,1
+202,uci_har,MU-SplitFed,end-to-end,92,177,712.4199357900678,0
+202,uci_har,CSFL-G,end-to-end,70,5,225.6033818107869,1
+202,uci_har,CSFL-G,end-to-end,75,6,226.9032679778808,1
+202,uci_har,CSFL-G,end-to-end,80,8,231.51409741906582,1
+202,uci_har,CSFL-G,end-to-end,85,20,263.0500939762847,1
+202,uci_har,CSFL-G,end-to-end,90,100,452.8453500296402,1
+202,uci_har,CSFL-G,end-to-end,92,152,576.6986884598948,0
+202,uci_har,MSL (Warm-20 + decay),end-to-end,70,1,216.98866004121672,1
+202,uci_har,MSL (Warm-20 + decay),end-to-end,75,1,216.98866004121672,1
+202,uci_har,MSL (Warm-20 + decay),end-to-end,80,2,218.30489169241773,1
+202,uci_har,MSL (Warm-20 + decay),end-to-end,85,6,224.72811760895078,1
+202,uci_har,MSL (Warm-20 + decay),end-to-end,90,51,303.61563402582317,1
+202,uci_har,MSL (Warm-20 + decay),end-to-end,92,151,479.0011707820788,1
+202,kuhar,RandomSL,end-to-end,25,28,443.6716785901738,1
+202,kuhar,RandomSL,end-to-end,30,33,457.1786796917741,1
+202,kuhar,RandomSL,end-to-end,35,40,478.68759578627737,1
+202,kuhar,RandomSL,end-to-end,40,42,487.29002703851756,1
+202,kuhar,RandomSL,end-to-end,45,148,747.8002591219018,0
+202,kuhar,RandomSL,end-to-end,50,,,0
+202,kuhar,UpdateCluster-SL,end-to-end,25,0,370.31058731148244,1
+202,kuhar,UpdateCluster-SL,end-to-end,30,20,427.3460204606469,1
+202,kuhar,UpdateCluster-SL,end-to-end,35,144,762.4057998927435,0
+202,kuhar,UpdateCluster-SL,end-to-end,40,,,0
+202,kuhar,UpdateCluster-SL,end-to-end,45,,,0
+202,kuhar,UpdateCluster-SL,end-to-end,50,,,0
+202,kuhar,StatCluster-SL,end-to-end,25,2,129.13464794266827,1
+202,kuhar,StatCluster-SL,end-to-end,30,6,142.43575266081874,1
+202,kuhar,StatCluster-SL,end-to-end,35,14,170.39889180158306,1
+202,kuhar,StatCluster-SL,end-to-end,40,22,196.75972478731646,1
+202,kuhar,StatCluster-SL,end-to-end,45,37,248.69432839753,1
+202,kuhar,StatCluster-SL,end-to-end,50,123,551.4854409145561,0
+202,kuhar,FedAvg-LF,end-to-end,25,0,121.71806276780968,1
+202,kuhar,FedAvg-LF,end-to-end,30,2,129.52384980442574,1
+202,kuhar,FedAvg-LF,end-to-end,35,3,131.20937455068852,1
+202,kuhar,FedAvg-LF,end-to-end,40,10,157.51900780945886,1
+202,kuhar,FedAvg-LF,end-to-end,45,19,181.32412607023704,1
+202,kuhar,FedAvg-LF,end-to-end,50,79,359.1065544822524,1
+202,kuhar,COOL-inspired,end-to-end,25,0,121.71806276780968,1
+202,kuhar,COOL-inspired,end-to-end,30,5,130.72274822470604,1
+202,kuhar,COOL-inspired,end-to-end,35,8,141.48414104066603,1
+202,kuhar,COOL-inspired,end-to-end,40,8,141.48414104066603,1
+202,kuhar,COOL-inspired,end-to-end,45,11,154.34016167367184,1
+202,kuhar,COOL-inspired,end-to-end,50,21,185.90512786190766,1
+202,kuhar,MU-SplitFed,end-to-end,25,1,128.72328974879073,1
+202,kuhar,MU-SplitFed,end-to-end,30,2,134.6499764742773,1
+202,kuhar,MU-SplitFed,end-to-end,35,3,135.60380776179886,1
+202,kuhar,MU-SplitFed,end-to-end,40,3,135.60380776179886,1
+202,kuhar,MU-SplitFed,end-to-end,45,21,185.74406877175826,1
+202,kuhar,MU-SplitFed,end-to-end,50,54,281.2529385796364,1
+202,kuhar,CSFL-G,end-to-end,25,1,128.70543102969856,1
+202,kuhar,CSFL-G,end-to-end,30,6,141.94846442783296,1
+202,kuhar,CSFL-G,end-to-end,35,11,151.6939079877335,1
+202,kuhar,CSFL-G,end-to-end,40,15,163.19081399025458,1
+202,kuhar,CSFL-G,end-to-end,45,25,186.25367857587463,1
+202,kuhar,CSFL-G,end-to-end,50,71,289.80253647286884,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,25,1,127.10064899772338,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,30,2,128.50275015356377,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,35,5,133.73197103969585,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,40,11,145.77268714209754,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,45,23,167.49931336270348,1
+202,kuhar,MSL (Warm-20 + decay),end-to-end,50,47,212.03164625238796,1
+202,mhealth,RandomSL,end-to-end,70,154,697.0460239819049,0
+202,mhealth,RandomSL,end-to-end,80,189,811.281497376703,0
+202,mhealth,RandomSL,end-to-end,85,,,0
+202,mhealth,RandomSL,end-to-end,90,,,0
+202,mhealth,RandomSL,end-to-end,93,,,0
+202,mhealth,RandomSL,end-to-end,95,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,70,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,80,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,85,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,90,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,93,,,0
+202,mhealth,UpdateCluster-SL,end-to-end,95,,,0
+202,mhealth,StatCluster-SL,end-to-end,70,9,125.20157026668271,1
+202,mhealth,StatCluster-SL,end-to-end,80,52,264.2953186746116,1
+202,mhealth,StatCluster-SL,end-to-end,85,56,280.19858388948484,1
+202,mhealth,StatCluster-SL,end-to-end,90,81,360.49472870658695,1
+202,mhealth,StatCluster-SL,end-to-end,93,107,445.9621585376528,1
+202,mhealth,StatCluster-SL,end-to-end,95,116,479.51007621778245,1
+202,mhealth,FedAvg-LF,end-to-end,70,19,162.7246639547253,1
+202,mhealth,FedAvg-LF,end-to-end,80,27,190.94601751050473,1
+202,mhealth,FedAvg-LF,end-to-end,85,30,202.2596995830431,1
+202,mhealth,FedAvg-LF,end-to-end,90,31,208.0045360008571,1
+202,mhealth,FedAvg-LF,end-to-end,93,45,257.2294759719368,1
+202,mhealth,FedAvg-LF,end-to-end,95,51,280.1357443253172,1
+202,mhealth,COOL-inspired,end-to-end,70,17,138.25677438994745,1
+202,mhealth,COOL-inspired,end-to-end,80,34,187.0442693741088,1
+202,mhealth,COOL-inspired,end-to-end,85,37,195.63126530727945,1
+202,mhealth,COOL-inspired,end-to-end,90,49,233.29797626720722,1
+202,mhealth,COOL-inspired,end-to-end,93,57,252.84417005893621,1
+202,mhealth,COOL-inspired,end-to-end,95,67,281.41558772605526,1
+202,mhealth,MU-SplitFed,end-to-end,70,5,117.21850167919541,1
+202,mhealth,MU-SplitFed,end-to-end,80,8,124.41963784614978,1
+202,mhealth,MU-SplitFed,end-to-end,85,10,132.3902388866216,1
+202,mhealth,MU-SplitFed,end-to-end,90,13,143.79531592461342,1
+202,mhealth,MU-SplitFed,end-to-end,93,16,151.8061402994576,1
+202,mhealth,MU-SplitFed,end-to-end,95,19,160.376287012699,1
+202,mhealth,CSFL-G,end-to-end,70,12,130.50592731106423,1
+202,mhealth,CSFL-G,end-to-end,80,41,205.50070582360937,1
+202,mhealth,CSFL-G,end-to-end,85,45,213.690923424495,1
+202,mhealth,CSFL-G,end-to-end,90,51,231.17353610203105,1
+202,mhealth,CSFL-G,end-to-end,93,75,289.28686619572005,1
+202,mhealth,CSFL-G,end-to-end,95,78,296.4311514844149,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,70,5,147.4079750908916,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,80,8,152.9950895846907,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,85,9,155.0656247218743,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,90,14,163.78270464008335,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,93,18,171.04606482290149,1
+202,mhealth,MSL (Warm-20 + decay),end-to-end,95,57,241.65398765045381,1

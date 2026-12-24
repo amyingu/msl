@@ -14,9 +14,9 @@ from experiment.weak_formal.discovery import OUT, SEEDS
 MODES=('base','ref5','short','feedback','ref5_feedback')
 
 
-def startup(ds,f,s,info,world,epochs):
+def startup(ds,f,s,info,world,epochs, *, root=ROOT):
     src=paths(ds,f)[1]/ds
-    base=ROOT/ds/str(f)
+    base=root/ds/str(f)
     params=load(base/'client.json')
     assert digest(src/'partition.json')==params['partition']
     r=next(r for r in read_csv(base/'discovery.csv') if int(r['seed'])==s)

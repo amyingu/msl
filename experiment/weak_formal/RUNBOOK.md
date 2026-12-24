@@ -90,6 +90,8 @@ python -u -m experiment.weak_formal.retrain --device cuda \
 
 ## 3. 选择与更换随机种子
 
+新种子 1、42、7、3407 已有[独立完整实验入口和报告](SEED_STUDY.md)。本节的种子限制仅针对原有 dense_train 和 retrain。
+
 **已有场景**　以下命令查看协议和重跑单个场景。例如将 202 换成 101 或 303。既有缓存规则同第 1 节。预算入口 retrain 自动运行整套种子，没有单独的 --seed 参数。
 
 ```bash

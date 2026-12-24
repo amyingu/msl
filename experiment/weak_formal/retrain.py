@@ -46,7 +46,7 @@ def inputs(fixed):
     return clocks, limits, clusters, plans
 
 
-def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, extend_to=None, aggregate_eval=False):
+def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, extend_to=None, aggregate_eval=False, save_selection=False):
     d,m,f,s = k
     source = paths(d,int(f))[1]
     if d=='kuhar' and m in ('cycle','mu_splitfed','csfl_g'):
@@ -107,6 +107,9 @@ def train(k, root, device, rounds, clusters, plans, on_evaluation=None, *, exten
     with TemporaryDirectory(dir=dest) as tmp:
         result = fn(d,method,int(s),source,Path(tmp),device,rounds=rounds,eval_every=interval,**opts)
         metadata = {}
+        if save_selection and method in FEDERATED_METHODS:
+            audit = json.loads(result.with_suffix(".json").read_text())
+            export_json(dest/"audit.json",audit)
         if extend_to is not None:
             rounds = on_evaluation.last_round()
             write_csv(trace,extension.trace)

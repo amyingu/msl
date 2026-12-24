@@ -58,7 +58,7 @@ def main():
         print(ds,f,s,m,flush=True)
 
 
-def measure(ds,f,s,m,data,cycles):
+def measure(ds,f,s,m,data,cycles, *, root=ROOT):
     ids=list(data[m])
     order=Random(s).sample(range(len(ids)),len(ids))
     start=process_time()
@@ -67,7 +67,7 @@ def measure(ds,f,s,m,data,cycles):
     labels=predict(ds,a[order],'ward_sil' if m=='stat_cluster' else 'kmeans_sil',s)
     elapsed=process_time()-start
     groups=canonicalize_groups({ids[i]:int(k) for i,k in zip(order,labels,strict=True)})
-    export_json(ROOT/'cost'/ds/str(f)/str(s)/(m+'.json'),
+    export_json(root/'cost'/ds/str(f)/str(s)/(m+'.json'),
                 dict(cycles=cycles[m],server=elapsed,dim=x.shape[1],groups=groups))
     return groups
 

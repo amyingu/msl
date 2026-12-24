@@ -17,7 +17,7 @@ from experiment.weak_formal.representations import (PANELS, SEEDS, OUT, activate
 ROOT=Path('outputs/weak-fast')
 
 
-def panel(key):
+def panel(key, *, seeds=SEEDS, root=ROOT):
     ds,f,cpu=key
     os.sched_setaffinity(0,{cpu})
     if ds not in ('pamap2','uci_har','mhealth'):
@@ -37,11 +37,11 @@ def panel(key):
         scaled=(x-x.mean(0))/x.std(0).clip(min=1e-6)
         vectors.append(class_centroid_distance(scaled,y,part['num_classes'])/np.sqrt(x.shape[1]))
         cycles[c['client_id']]=(process_time()-start)*freq
-    folder=ROOT/ds/str(f)
+    folder=root/ds/str(f)
     folder.mkdir(parents=True,exist_ok=True)
     export_json(folder/'client.json',dict(cycles=cycles,partition=digest(src/'partition.json')))
     rows=[]
-    for s in SEEDS:
+    for s in seeds:
         order=Random(s).sample(range(len(ids)),len(ids))
         start=process_time()
         mat=standardize_fingerprints(np.stack(vectors))[0]

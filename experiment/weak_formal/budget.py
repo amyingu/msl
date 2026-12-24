@@ -231,20 +231,25 @@ def method_curve(series,d,m,end):
     return [(t,mean(values.values())) for t,values in grid(runs,end)]
 
 
-def plot(root,series,limits,clock="end-to-end"):
+def plot(root,series,limits,clock="end-to-end",*,seed=None):
     n = len(limits)
     cols = min(2,n)
     rows = (n+cols-1)//cols
     fig,axes = plt.subplots(rows,cols,figsize=(7*cols,4*rows+1),squeeze=False)
     points, curves_by_method = [], []
     for ax,(d,end) in zip(axes.flat,limits.items()):
-        g = list(grid({k:p for k,p in series.items() if k[0]==d},end))
+        g = list(grid({k:p for k,p in series.items() if k[0]==d},end)) if seed is None else []
+        missing = []
         start = end
         for m in METHODS:
             # Preserve the common grid for paired comparisons at identical times.
             points.extend(dict(dataset=d,method=m,seconds=t,
                                accuracy=mean(v for k,v in values.items() if k[1]==m))
                           for t,values in g)
+            if seed is not None and series[d,m][0][0]>end:
+                missing.append(LABELS[m])
+                ax.plot([],[],**style(m))
+                continue
             curve = method_curve(series,d,m,end)
             curves_by_method.extend(dict(dataset=d,method=m,seconds=t,accuracy=a) for t,a in curve)
             x,y = zip(*curve)
@@ -253,6 +258,12 @@ def plot(root,series,limits,clock="end-to-end"):
         ax.set(xlim=(start,end),ylim=(0,100),xlabel=('Simulated collaborative training time (s)' if clock=='training'
                          else 'Simulated time including startup (s)'),
                ylabel='Mean test accuracy (%)',title=f'{NAMES[d]}   |   {end:.2f} s')
+        if seed is not None:
+            ax.set_ylabel('Test accuracy (%)')
+            ax.set_title(f'{NAMES[d]}   |   seed {seed}   |   {end:.2f} s')
+        if missing:
+            ax.text(.02,.04,'Not initialized: '+', '.join(missing),transform=ax.transAxes,
+                    fontsize=8,bbox=dict(facecolor='white',alpha=.85,edgecolor='none'))
         ax.grid(alpha=.22)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
@@ -275,7 +286,8 @@ def plot(root,series,limits,clock="end-to-end"):
     for ext in ('pdf','png'):
         fig.savefig(root/f'budget_lines.{ext}',dpi=175)
     plt.close(fig)
-    write_csv(root/'grid.csv',points)
+    if seed is None:
+        write_csv(root/'grid.csv',points)
     write_csv(root/'method_grid.csv',curves_by_method)
 
 
