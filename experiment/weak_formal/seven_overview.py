@@ -14,10 +14,10 @@ LABELS = ['MSL'] + [b.LABELS[m] for m in METHODS[1:]]
 COLORS = ['#c61932','#64748b','#9163b6','#b88606','#009679','#da6814','#1462ba','#0d9cb6']
 
 
-def plot(clock, field, runs):
+def plot(clock, field, runs, dest=DEST, suffix=''):
     fig, axes = plt.subplots(3, 2, figsize=(15, 12))
     title = 'Collaborative training' if clock == 'training' else 'End-to-end'
-    fig.suptitle(title+'   |   Test accuracy over time', y=.986, size=19, weight='bold')
+    fig.suptitle(title+'   |   Test accuracy over time'+suffix, y=.986, size=19, weight='bold')
     records = []
     for ax, (d, name) in zip(axes.flat, b.NAMES.items()):
         start, end = [], []
@@ -55,12 +55,12 @@ def plot(clock, field, runs):
     fig.text(.5,.012,'Seven-seed mean within each method’s shared time range   |   Latest evaluation at each time   |   Shifted log time axis', ha='center')
     fig.tight_layout(rect=(.01,.033,.99,.907), h_pad=1.6, w_pad=2)
     for ext in ('png','pdf'):
-        fig.savefig(DEST/'curves'/f'{clock}.{ext}', dpi=165)
+        fig.savefig(dest/'curves'/f'{clock}.{ext}', dpi=165)
     plt.close(fig)
-    b.write_csv(DEST/'curves'/f'{clock}.csv', records)
+    b.write_csv(dest/'curves'/f'{clock}.csv', records)
 
 
-def table(clock, title, stats):
+def table(clock, title, stats, dest=DEST):
     lines = [f'# {title} · 七种子首次达标时延', '',
              '单位为模拟秒。各格为达标种子的平均时延，括号标明不足 7 次的达标数。'
              '— 表示全部未达标。粗体为全部七个种子均达标的方法中均值最小者。MSL 使用 Warm-20 + decay。','']
@@ -84,8 +84,8 @@ def table(clock, title, stats):
                          **{label:r['mean_s'] for label,r in zip(LABELS,group)},
                          **{label+' 达标数':r['hits'] for label,r in zip(LABELS,group)}})
         lines.append('')
-    (DEST/'tables'/f'{clock}.md').write_text('\n'.join(lines), encoding='utf-8')
-    b.write_csv(DEST/'tables'/f'{clock}.csv', rows)
+    (dest/'tables'/f'{clock}.md').write_text('\n'.join(lines), encoding='utf-8')
+    b.write_csv(dest/'tables'/f'{clock}.csv', rows)
 
 
 def main():

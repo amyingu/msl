@@ -37,9 +37,9 @@ def read(file):
         return list(csv.DictReader(f))
 
 
-def tables():
+def tables(out=out, prefix=""):
     c = Canvas(str(out/'target_latency.pdf'), pagesize=(1080,800))
-    c.setTitle('七种子首次达标时延')
+    c.setTitle(prefix+'七种子首次达标时延')
     def text(x,y,v,size=12,font='cn',color='#173652'):
         c.setFont(font,size)
         c.setFillColor(color)
@@ -49,7 +49,7 @@ def tables():
         key = str(c.getPageNumber())
         c.bookmarkPage(key)
         c.addOutlineEntry(title,key)
-        text(540,761,title,22)
+        text(540,761,prefix+title,22)
         text(540,735,'单位为模拟秒，取第 0 至 200 轮首次达标时间。均值仅计入达标种子，绿色标出每个种子的最短时间及全部达标方法中的最小均值。',13)
         text(540,17,'MSL 使用 Warm-20 + decay。横线表示未达标或统计量不可用。括号内为达标种子数，未标注时均值覆盖全部七个种子。       '+key+' / 26',12)
 

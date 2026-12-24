@@ -153,8 +153,8 @@ def latency_tables(stats):
         (OUT/(stem+'.md')).write_text(chr(10).join(lines)+chr(10),encoding='utf-8')
 
 
-def dataset_tables(stats):
-    folder = OUT/'by_dataset'
+def dataset_tables(stats, out=OUT):
+    folder = out/'by_dataset'
     folder.mkdir(exist_ok=True)
     lookup = {(r['dataset'], r['clock'], r['target'], r['method']): r for r in stats}
     methods = ['cycle'] + [m for m in b.METHODS if m != 'cycle']
@@ -198,6 +198,12 @@ def dataset_tables(stats):
 def main():
     times = collect()
     seed_reports(times)
+    stats, comparisons = summarize(times)
+    combined_table(comparisons)
+    latency_tables(stats)
+
+
+def summarize(times, out=OUT):
     stats, comparisons = [], []
     for clock in CLOCKS:
         lines = ['# '+clock+' · 七种子首次达标时间','',
@@ -237,13 +243,12 @@ def main():
                     faster=int(ours<other) if ok else None))
             lines.extend('|'+b.LABELS[m]+'|'+'|'.join(cells[m])+'|' for m in b.METHODS)
             lines.append('')
-        OUT.mkdir(exist_ok=True)
-        (OUT/(clock+'.md')).write_text('\n'.join(lines),encoding='utf-8')
-    b.write_csv(OUT/'summary.csv',stats)
-    b.write_csv(OUT/'comparison.csv',comparisons)
-    combined_table(comparisons)
-    latency_tables(stats)
-    dataset_tables(stats)
+        out.mkdir(exist_ok=True)
+        (out/(clock+'.md')).write_text('\n'.join(lines),encoding='utf-8')
+    b.write_csv(out/'summary.csv',stats)
+    b.write_csv(out/'comparison.csv',comparisons)
+    dataset_tables(stats,out)
+    return stats,comparisons
 
 
 if __name__=='__main__':
