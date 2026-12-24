@@ -14,10 +14,9 @@ from experiment.weak_formal.seed_study import ROOT, SEEDS, DATA, b, context, pla
 DEST = b.OUT/'seed_study'
 
 
-def replay(d,s,m,info,stages,world):
+def initialize(d,s,m,info,stages,world, *, cost_root=ROOT, discovery_root=ROOT):
     info = info.copy()
     root,source,_ = plan.paths(d,0)
-    local = ROOT/d/'0'/m/str(s)
     p = plan.load(root/'calibration'/f'{d}.json')
     names = {r['client_id']:r['true_modality_name'] for r in b.read_csv(source/d/'formal_modality.csv')}
     counts = {c['client_id']:len(c['sample_indices']) for c in plan.load(source/d/'partition.json')['clients']}
@@ -26,19 +25,13 @@ def replay(d,s,m,info,stages,world):
     groups = info['groups']
     members = {g:sorted(k for k in groups if groups[k]==g) for g in set(groups.values())}
     n = len(members)
-    batch = dict.fromkeys(names,64)
-    sched = RandomScheduler(sorted(names),n,s)
     if m in FED or m=='random':
         init = plan.startup(m,world,stages,clients,p,members,counts)
         start = init['init_s']
         if m in FED:
             start = init['init_network_s']+max(pre[v[0]] for v in members.values())
-            audit = plan.load(local/'audit.json')
-            if m=='cool_inspired':
-                assert audit['world_sha256']==world.digest()
-            ctx = SimpleNamespace(method=m,profile=p,names=names,world=world)
     elif m in ('stat_cluster','update_cluster'):
-        data = plan.load(ROOT/'cost'/d/'0'/str(s)/(m+'.json'))
+        data = plan.load(cost_root/'cost'/d/'0'/str(s)/(m+'.json'))
         groups = data['groups']
         payload = group_payloads(SimpleNamespace(source=source,dataset=d),groups)
         info['sync_bytes'] = payload['sync']
@@ -55,7 +48,20 @@ def replay(d,s,m,info,stages,world):
             start += max(pre.values())
     else:
         info.update(plan.startup('msl',world,stages,clients,p,members,counts))
-        start,_ = fast_report.startup(d,0,s,info,world,5,root=ROOT)
+        start,_ = fast_report.startup(d,0,s,info,world,5,root=discovery_root)
+    return start,info,groups,p,names,n
+
+
+def replay(d,s,m,info,stages,world):
+    start,info,groups,p,names,n = initialize(d,s,m,info,stages,world)
+    local = ROOT/d/'0'/m/str(s)
+    batch = dict.fromkeys(names,64)
+    sched = RandomScheduler(sorted(names),n,s)
+    if m in FED:
+        audit = plan.load(local/'audit.json')
+        if m=='cool_inspired':
+            assert audit['world_sha256']==world.digest()
+        ctx = SimpleNamespace(method=m,profile=p,names=names,world=world)
     if m=='cycle':
         schedule = b.read_csv(local/'schedule.csv')
         events = b.read_csv(local/'events.csv')
