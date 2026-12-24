@@ -113,7 +113,7 @@ def paired(comparisons):
                          new_win=r['faster']))
     b.write_csv(DEST/'paired.csv',rows)
     lines = ['# 综合受限场景与原配置对照','',
-             '[实验与复现说明](../../CONSTRAINED.md) · [平均曲线](accuracy_curves.pdf) · [达标时间](target_latency.pdf) · [共同目标对照](paired.csv)','',
+             '[实验与复现说明](../../CONSTRAINED.md) · [平均与逐种子曲线](accuracy_curves.pdf) · [汇总与逐种子达标时间](target_latency.pdf) · [共同目标对照](paired.csv)','',
              '每种环境分别选择该环境下最快的七种子全部达标基线。下表按共同可比较目标计算胜出次数，分母为该数据集共同目标数。'
              '原配置与重新调度后的基线排序可以不同。固定回放保留原顺序、原卸载及原精度，重新调度包含必要的 GPU 重训。','']
     for clock,title in [('training','协同训练'),('end-to-end','端到端')]:
@@ -158,11 +158,18 @@ def report(runs):
             overview.table(clock,clock,lookup,out/'overview')
             valid = [r for r in comparisons if r['clock']==clock and r['faster'] is not None]
             print(clock,sum(r['faster'] for r in valid),len(valid))
-        subprocess.run(['pdfunite',*[out/'overview/curves'/(k+'.pdf') for k in tta.CLOCKS],
-                        out/'accuracy_curves.pdf'],check=True)
+        for s in SEEDS:
+            for clock,field in tta.CLOCKS.items():
+                series = {(d,m):[(float(r[field]),float(r['accuracy'])) for r in runs[d,m,s]]
+                          for d in b.NAMES for m in b.METHODS}
+                limits = {d:min(series[d,m][-1][0] for m in b.METHODS) for d in b.NAMES}
+                dest = out/str(s)/clock
+                dest.mkdir(parents=True)
+                sr.full_plot(dest,series,clock+' | 20% resources',s)
+                b.plot(dest,series,limits,clock,seed=s,formats=('pdf',),suffix='   |   20% resources')
         subprocess.run(['/usr/bin/python3','-c',
-                        'import sys; from experiment.weak_formal.merge_reports import tables,Path; '
-                        'tables(Path(sys.argv[1]),"算力与带宽均为 20%   /   ")',out],check=True)
+                        'import sys; from experiment.weak_formal.merge_reports import tables,curves,Path; '
+                        'out=Path(sys.argv[1]); curves(out,out); tables(out,"算力与带宽均为 20%   /   ")',out],check=True)
         for file in ('accuracy_curves.pdf','target_latency.pdf'):
             (out/file).replace(DEST/file)
 

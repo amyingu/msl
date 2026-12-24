@@ -231,7 +231,7 @@ def method_curve(series,d,m,end):
     return [(t,mean(values.values())) for t,values in grid(runs,end)]
 
 
-def plot(root,series,limits,clock="end-to-end",*,seed=None):
+def plot(root,series,limits,clock="end-to-end",*,seed=None,formats=('pdf','png'),suffix=''):
     n = len(limits)
     cols = min(2,n)
     rows = (n+cols-1)//cols
@@ -260,7 +260,7 @@ def plot(root,series,limits,clock="end-to-end",*,seed=None):
                ylabel='Mean test accuracy (%)',title=f'{NAMES[d]}   |   {end:.2f} s')
         if seed is not None:
             ax.set_ylabel('Test accuracy (%)')
-            ax.set_title(f'{NAMES[d]}   |   seed {seed}   |   {end:.2f} s')
+            ax.set_title(f'{NAMES[d]}   |   seed {seed}   |   {end:.2f} s{suffix}')
         if missing:
             ax.text(.02,.04,'Not initialized: '+', '.join(missing),transform=ax.transAxes,
                     fontsize=8,bbox=dict(facecolor='white',alpha=.85,edgecolor='none'))
@@ -270,20 +270,20 @@ def plot(root,series,limits,clock="end-to-end",*,seed=None):
     fig.legend(*axes.flat[0].get_legend_handles_labels(),loc='lower center',ncol=4 if cols==2 else 2,
                frameon=False)
     fig.tight_layout(rect=(0,.85/(4*rows+1),1,1))
-    for ext in ('pdf','png'):
+    for ext in formats:
         fig.savefig(root/f'budget.{ext}',dpi=175)
     for ax,d in zip(axes.flat,limits):
         ax.set_ylim(*WINDOWS[d][1][2:])
-    for ext in ('pdf','png'):
+    for ext in formats:
         fig.savefig(root/f'budget_zoom.{ext}',dpi=175)
     for ax in axes.flat:
         for line in ax.lines:
             line.set_drawstyle('default')
-    for ext in ('pdf','png'):
+    for ext in formats:
         fig.savefig(root/f'budget_lines_zoom.{ext}',dpi=175)
     for ax in list(axes.flat)[:n]:
         ax.set_ylim(0,100)
-    for ext in ('pdf','png'):
+    for ext in formats:
         fig.savefig(root/f'budget_lines.{ext}',dpi=175)
     plt.close(fig)
     if seed is None:

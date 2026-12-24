@@ -1,6 +1,6 @@
 # 综合受限场景与原配置对照
 
-[实验与复现说明](../../CONSTRAINED.md) · [平均曲线](accuracy_curves.pdf) · [达标时间](target_latency.pdf) · [共同目标对照](paired.csv)
+[实验与复现说明](../../CONSTRAINED.md) · [平均与逐种子曲线](accuracy_curves.pdf) · [汇总与逐种子达标时间](target_latency.pdf) · [共同目标对照](paired.csv)
 
 每种环境分别选择该环境下最快的七种子全部达标基线。下表按共同可比较目标计算胜出次数，分母为该数据集共同目标数。原配置与重新调度后的基线排序可以不同。固定回放保留原顺序、原卸载及原精度，重新调度包含必要的 GPU 重训。
 

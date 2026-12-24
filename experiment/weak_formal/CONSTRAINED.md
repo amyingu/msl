@@ -1,6 +1,12 @@
 # 综合受限场景的重新调度和训练
 
-[两种时钟的平均精度曲线](results/constrained/accuracy_curves.pdf) · [首次达标时延与种子明细](results/constrained/target_latency.pdf) · [逐目标比较](results/constrained/comparison.csv) · [逐方法统计](results/constrained/summary.csv)
+[平均与逐种子精度曲线](results/constrained/accuracy_curves.pdf) · [首次达标时延与种子明细](results/constrained/target_latency.pdf) · [逐目标比较](results/constrained/comparison.csv) · [逐方法统计](results/constrained/summary.csv)
+
+## PDF 页码
+
+两份文件均先列协同训练，再列端到端时间，附 PDF 书签。曲线文件第 1–2 页为七种子均值，第 3–16 页为逐种子完整 200 轮，第 17–30 页为共同预算阶梯图，第 31–44 页为阶梯图纵轴放大，第 45–58 页为折线图，第 59–72 页为折线图纵轴放大。每个区段依次展示 1、42、7、3407、101、202、303，每个种子两页。共同预算取同一数据集、种子和计时方式下八种方法最早完成 200 轮的时间，尚未初始化的方法留空。连线只辅助查看趋势。
+
+时延文件第 1–2 页为七种子汇总，第 3–26 页依次展示 PAMAP2、DSADS、CREMA-D、UCI-HAR、KU-HAR、MHEALTH，每数据集四页。每个目标以种子为行、方法为列。首次达标取完整 200 轮内的实际评估记录，不按预算截断，也不从连线插值。
 
 ## 问题与设置
 
@@ -26,7 +32,7 @@
 
 [训练来源与校验值](results/constrained/sources.csv)中 retrained=1 表示本次重训，其他行来自原七种子档案。[逐轮调度与开销](results/constrained/schedules.csv)包含选人、卸载、服务器、同步及 CSFL-G 代价修正。[全部检查点](results/constrained/checkpoints.csv)中的 accuracy 为百分数，两列 F1 为 0 到 1 之间的值。
 
-在仓库根目录使用 dev 环境。需要[上轮回放](RESOURCE_REPLAY.md)的本地物理档案和 outputs/resource-replay-v1，并保留 outputs/dense-clocks 和 outputs/seed-study-v1。绘图使用 Matplotlib、pdfunite 及系统 Python 的 ReportLab。以下命令按顺序执行。
+在仓库根目录使用 dev 环境。需要[上轮回放](RESOURCE_REPLAY.md)的本地物理档案和 outputs/resource-replay-v1，并保留 outputs/dense-clocks 和 outputs/seed-study-v1。绘图使用 Matplotlib、Ghostscript 及系统 Python 的 ReportLab。以下命令按顺序执行。
 
 ```bash
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1

@@ -16,7 +16,7 @@ seeds = [1,42,7,3407,101,202,303]
 pdfmetrics.registerFont(TTFont('cn','/usr/share/fonts/truetype/arphic/ukai.ttc'))
 
 
-def curves():
+def curves(root=root, out=out):
     files = [out/'overview/curves'/f'{k}.pdf' for k in clocks]
     titles = ['Mean | '+k for k in clocks]
     for variant in ['full200','budget','budget_zoom','budget_lines','budget_lines_zoom']:
